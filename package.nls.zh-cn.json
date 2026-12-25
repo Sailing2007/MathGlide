@@ -26,7 +26,7 @@
   "ultraSnips.snippets.wordDelimitersHelp": "用于判断单词边界的字符。",
   "ultraSnips.doubleSpaceHelp": "在公式最外层连按两次空格提交没有待填位置的参数模板或上下标组合，留下一个空格。关闭后仍可按 Tab。",
   "ultraSnips.parameterHintsHelp": "公式模板名后输入空格，显示参数顺序并高亮当前项。",
-  "ultraSnips.parameterHints.0": "在行尾显示，长行或有虚拟右花括号时改用状态栏",
+  "ultraSnips.parameterHints.0": "在行尾显示，长行或有淡色虚拟右花括号时改用状态栏",
   "ultraSnips.parameterHints.1": "仅在状态栏显示",
   "ultraSnips.parameterHints.2": "关闭参数提示",
   "ultraSnips.nearbyHintsHelp": "在公式内使用 VS Code 原生补全列表，推荐当前文档的变量和相关片段。",

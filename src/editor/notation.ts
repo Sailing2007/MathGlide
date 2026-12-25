@@ -53,6 +53,8 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 
 export class NotationHints {
 	private readonly palette=[1,2,3].map(n=>new vscode.ThemeColor("editorBracketHighlight.foreground"+n));
+	private readonly faintPalette=this.palette.map(color=>
+		`color-mix(in srgb, var(--vscode-${color.id.replaceAll(".","-")}) 42%, transparent)`);
 	private readonly colors=this.palette.map(color=>vscode.window.createTextEditorDecorationType({
 		color,fontWeight:"bold"
 	}));
@@ -80,8 +82,8 @@ export class NotationHints {
 		const range=new vscode.Range(anchor,anchor);
 		// VS Code groups injected text at the caret into the width of a
 		// block cursor. Anchor after its cell, in inside-out pairing order.
-		const marks=open.map(d=>({contentText:"}",color:this.palette[d.depth%this.palette.length]}));
-		if(pad && marks.length){marks.unshift({contentText:"\u00a0",color:this.palette[0]});}
+		const marks=open.map(d=>({contentText:"}",color:this.faintPalette[d.depth%this.faintPalette.length]}));
+		if(pad && marks.length){marks.unshift({contentText:"\u00a0",color:this.faintPalette[0]});}
 		for(let n=0;n<Math.max(marks.length,this.shown);n++){
 			const style=this.hints[n]??=vscode.window.createTextEditorDecorationType({after:{}});
 			editor.setDecorations(style,marks[n]?[{range,renderOptions:{after:marks[n]}}]:[]);

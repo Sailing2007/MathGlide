@@ -65,7 +65,7 @@ Use `j` for a subscript and `k` for a superscript. One space starts a new segmen
 ### Control the scope
 
 - **Continue a segment.** Use `x jikn` for `x_{ikn}`. The space before the segment keeps the interior `k` literal.
-- **Close a group.** Matching colors indicate depth. Virtual closing braces show what Tab will complete. Type `i ji{jj{jk` and press Tab to get `i_{i_{j_{k}}}`. Type a closing brace yourself to resume at the outer level.
+- **Close a group.** Matching colors indicate depth. Fainter virtual closing braces show what Tab will complete. Type `i ji{jj{jk` and press Tab to get `i_{i_{j_{k}}}`. Type a closing brace yourself to resume at the outer level.
 - **Finish a complete expression.** At the outermost level, two spaces expand and leave one ordinary space. Use Tab inside parentheses, unfinished groups or template fields. Plain text, decimal points and `\text{…}` stay literal.
 - **Work inside a field.** Type `xsb` to enter the subscript, then `y ji kn` and Tab for `x_{y_{i}^{n}}`. Press Tab again to leave. Use `sp` for superscripts.
 

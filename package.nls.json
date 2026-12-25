@@ -26,7 +26,7 @@
   "ultraSnips.snippets.wordDelimitersHelp": "Characters that count as word boundaries for snippets with the `w` option. Write `\\n` and `\\t` for newline and tab.",
   "ultraSnips.doubleSpaceHelp": "At the outermost level, double-space to expand a complete expression and leave a space. Tab always works.",
   "ultraSnips.parameterHintsHelp": "Show the argument order and highlight the current field after a space.",
-  "ultraSnips.parameterHints.0": "At the line end or in the status bar when space is limited",
+  "ultraSnips.parameterHints.0": "At the line end, or in the status bar when space is limited or faint virtual braces are visible",
   "ultraSnips.parameterHints.1": "Status bar only",
   "ultraSnips.parameterHints.2": "Off",
   "ultraSnips.nearbyHintsHelp": "Suggest nearby variables and snippets in the VS Code completion list.",
