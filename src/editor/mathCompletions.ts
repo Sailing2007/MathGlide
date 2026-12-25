@@ -1,0 +1,75 @@
+import * as vscode from "vscode";
+import { acceptsMath, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
+import { catalog, shortMeaning } from "../core/catalog";
+import { canMatchAnySnippet, matchSnippet } from "../core/snippets";
+import { toVscodeSnippet } from "../core/vscodeSnippet";
+import type { CursorContext } from "../core/context";
+import type { SnippetBundle } from "../snippetRepository";
+
+// Only static templates can appear in suggestions. Browsing never executes
+// a replacement function from the user's snippet files.
+const cache=new WeakMap<SnippetBundle,ReturnType<typeof index>>();
+function index(bundle:SnippetBundle){
+	const entries=catalog(bundle.snippets,false);
+	const templates=new Map<string,SnippetBundle["snippets"][number]>();
+	for(const s of bundle.snippets){
+		const name=s.description.split(" | ")[0];
+		if(typeof s.source.replacement!=="function" && !templates.has(name)){templates.set(name,s);}
+	}
+	return {entries,templates};
+}
+
+export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,source:string,
+	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean){
+	const end=doc.offsetAt(pos), context=at(end);
+	if(!acceptsMath(context)){return;}
+	const before=source.slice(0,end);
+	const scope={mode:context.mode,scopes:context.latexStack};
+	if(!manual && canMatchAnySnippet(bundle.snippets,{...scope,before,automatic:false})){return;}
+	const {start,items}=nearbyTerms(source,end,at);
+	const prefix=source.slice(start,end);
+	const query=prefix.replace(/^\\/,"").trim();
+	if(!manual && query.length<2){return;}
+	const data=cache.get(bundle)??index(bundle);
+	cache.set(bundle,data);
+	const {entries,templates}=data;
+	const range=new vscode.Range(doc.positionAt(start),pos);
+	const results:vscode.CompletionItem[]=[];
+	const add=(label:string,detail:string,insert:string|vscode.SnippetString,filter:string)=>{
+		const item=new vscode.CompletionItem({label,description:detail},
+			typeof insert==="string"?vscode.CompletionItemKind.Variable:vscode.CompletionItemKind.Snippet);
+		item.range=range;
+		item.filterText=filter;
+		item.sortText="0"+String(results.length).padStart(2,"0");
+		item.insertText=insert;
+		results.push(item);
+	};
+	for(const value of items.slice(0,6)){
+		if(value===prefix){continue;}
+		const keys=termCommands(value).map(cmd=>entries.find(e=>e.preview===cmd || e.preview===cmd+"{□}□")?.label)
+			.filter(Boolean).join(" ");
+		add(value,keys,value,prefix+value);
+		if(results.length===1){
+			const fields=editableTerm(value);
+			if(fields.tabstops.length){add(value+"  ·  改写","Tab 换字段",new vscode.SnippetString(toVscodeSnippet(fields)),prefix+value);}
+		}
+	}
+	if(query){
+		const matches=entries.filter(e=>e.label.startsWith(query) || e.preview.startsWith("\\"+query));
+		for(const e of matches){
+			const snippet=templates.get(e.label);
+			if(!snippet || snippet.source.lineBlock || snippet.source.indexedSeries){continue;}
+			const hit=matchSnippet(snippet,{...scope,before:e.label});
+			if(!hit || hit.replaceStart!==0){continue;}
+			const result=hit.replacement;
+			if(!result.insert || result.insert.includes("\n") || result.insert===prefix){continue;}
+			const command=e.preview.match(/^\\[A-Za-z]+/)?.[0];
+			const filter=e.label.startsWith(query)?e.label:command?.slice(1);
+			add(command??e.label,e.label+" · "+shortMeaning(e.description),
+				result.tabstops.length?new vscode.SnippetString(toVscodeSnippet(result)):result.insert,
+				(prefix.startsWith("\\")?"\\":"")+(filter??query));
+			if(results.length>=10){break;}
+		}
+	}
+	return results.length?new vscode.CompletionList(results,true):undefined;
+}

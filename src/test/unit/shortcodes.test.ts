@@ -1,0 +1,195 @@
+import {parameterLabels} from "../../snippets/parameterLabels";
+import {parameterTemplates,parseParameters,parameterPath} from "../../core/parameters";
+import {notation} from "../../snippets/notation";
+import * as assert from "node:assert/strict";
+import {parseSnippets,matchFirstSnippet} from "../../core/snippets";
+import {createLatexSuiteApi} from "../../core/nodes";
+import {scanContext} from "../../core/context";
+import {catalog} from "../../core/catalog";
+
+suite("Short math codes",()=>{
+ const [data,codes]=new Function("require","module",require("../../snippets/mathsnip.js")+
+  "\nreturn [module.exports,shortCodes];")(()=>createLatexSuiteApi(),{});
+ const snippets=parseSnippets(data);
+ const items=catalog(snippets);
+ const math=scanContext("$x$",1).mode;
+ const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
+ const templates=parameterTemplates(snippets);
+ const params=(s:string)=>parseParameters(s,templates,notation);
+ test("parameter guides follow every template, preset, nested group and exit",()=>{
+  const path=(s:string)=>parameterPath(s,templates).map(x=>x.code+"."+parameterLabels.get(x.code)?.[x.index]);
+  for(const [name,t] of templates){
+   const names=parameterLabels.get(name)!;
+   assert.equal(names.length,t.count+Number(t.kind==="index" || t.kind==="limit"),name);
+   names.forEach((label,i)=>assert.deepEqual(path(name+" "+"? ".repeat(i)),[name+"."+label],name));
+  }
+  for(const [input,want] of [
+   ["log ","log.底数"],["log e ","log.真数"],["int01 ","int.被积函数"],["int01 ? ","int.变量"],["int {a ji + 1} {b k2 - ","int.上限"],
+   ["sum k 0 ","sum.上限"],["pd 3 ","pdn.函数"],["limnoo sum1n binom n ","lim.表达式 sum.通项 binom.下项"],
+   ["int 0 {sum 1 {binom n ","int.上限 sum.上限 binom.下项"],
+   ["int 0 {sum 1 {binom n i} ","int.上限 sum.通项"],
+   ["int 0 {sum 1 {binom n i} aji} ","int.被积函数"],
+   ["int 0 1 f x ",""],["\\int ",""],["print ",""],["sum 1  ",""],["int 0 } ",""]
+  ]){assert.equal(path(input).join(" "),want,input);}
+ });
+ test("boundaries accept complex terms and keep grouped TeX intact",()=>{
+  for(const [input,want] of [
+   ["log e {x+1}","\\ln \\left(x+1\\right)"],["log 10 xj{i+1}","\\lg x_{i+1}"],
+   ["sum {i=m+1} {n k2 + 1} aji","\\sum_{i=m+1}^{n^{2} + 1} a_{i}"],
+   ["int {a ji + 1} {b k2 - 1} t t","\\int_{a_{i} + 1}^{b^{2} - 1} t\\mathrm{d}t"],
+   ["int {\\frac{1}{n}} {\\sqrt{n+1}} f(t) t","\\int_{\\frac{1}{n}}^{\\sqrt{n+1}} f(t)\\mathrm{d}t"],
+   ["int 0 {sum 1 n {binom n i}} t t","\\int_{0}^{\\sum_{i=1}^{n} \\binom{n}{i}} t\\mathrm{d}t"],
+  ]){assert.equal(params(input)?.insert,want,input);}
+  for(const [input,active] of [["log e ","x"],["log 10 ?","x"],["int ","a"],["int 0 ","b"],["sum1n binom ","n"]]){
+   const result=params(input)!;
+   assert.equal(result.insert.slice(result.tabstops[0].from,result.tabstops[0].to),active,input);
+  }
+ });
+ test("parameter binding preserves every linked reference and leaves only skipped fields",()=>{
+  assert.ok(templates.size>60);
+  for(const [name,t] of templates){
+   const keys=Array.from({length:t.count},(_,i)=>"abcde"[i]);
+   for(let gap=-1;gap<t.count;gap++){
+    const input=name+" "+keys.map((k,i)=>i===gap?"?":k).join(" ");
+    const result=params(input);
+    assert.equal(result?.start,0,input);
+    let expected=t.insert;
+    for(const {index:[id],from,to} of [...t.tabstops].reverse()){
+     if(id!==gap && id<t.count){expected=expected.slice(0,from)+keys[id]+expected.slice(to);}
+    }
+    assert.equal(result?.insert,expected,input);
+    const stops=result!.tabstops;
+    assert.equal(stops.length,gap<0?0:t.tabstops.filter(x=>x.index[0]===gap).length+1,input);
+    assert.equal(result?.safe,gap<0,input);
+    if(gap>=0){
+     assert.equal(stops.at(-1)?.from,expected.length,input);
+     assert.ok(stops.slice(0,-1).every(x=>x.index[0]===0),input);
+    }
+   }
+  }
+ });
+ test("search migrations have no standalone, compact or parameter trigger",()=>{
+  const retired=items.filter(e=>e.redirect);
+  assert.ok(retired.length>=18);
+  for(const {label} of retired){
+   assert.equal(match(label),null,label);
+   assert.equal(match(label,true),null,label);
+   assert.equal(templates.has(label),false,label);
+   assert.deepEqual(parameterPath(label+" ",templates),[],label);
+   for(const suffix of [" "," x"," x y"," 2 f x"]){assert.equal(params(label+suffix),undefined,label);}
+  }
+  for(const [keys,expected] of [
+   ["norm x p","\\left\\lVert x\\right\\rVert_{p}"],["sqrt 3 x","\\sqrt[3]{x}"],
+   ["ev X Y","\\operatorname{E}\\left[X\\mid Y\\right]"],["prob A B","\\Pr\\left(A\\mid B\\right)"],
+   ["set x {x>0}","\\left\\{x\\mid x>0\\right\\}"],["part x","\\partial x"],["dif t","\\mathrm{d}t"],
+   ["lim x a+","\\lim_{x\\to a^{+}} "],["dd n y t","\\frac{\\mathrm{d}^{n}y}{\\mathrm{d}t^{n}}"],
+   ["pd2fx","\\frac{\\partial^{2} f}{\\partial x^{2}}"],["int 0 1 {sqrt 3 x} x","\\int_{0}^{1} \\sqrt[3]{x}\\mathrm{d}x"]
+  ]){assert.equal(params(keys)?.insert,expected,keys);}
+  assert.equal(params("pd ? f x")?.tabstops.length,3);
+  for(const keys of ["prob ??","pd ???","iint D ?? y","log ??","int ?? f x"]){
+   assert.deepEqual(params(keys)?.tabstops,params(keys.replace(/\?{2,}/g,s=>s.split("").join(" ")))?.tabstops,keys);
+  }
+  assert.equal(params("prob ??")?.tabstops.length,3);
+  assert.equal(params("lim x {a+b}+")?.insert,"\\lim_{x\\to \\left(a+b\\right)^{+}} ");
+  assert.equal(params("lim ? ?-")?.tabstops.length,3);
+ });
+ test("compose parameterized templates without consuming unrelated text",()=>{
+  for(const [keys,expected] of [
+   ["sum1n binom n i","\\sum_{i=1}^{n} \\binom{n}{i}"],
+   ["sum 1 n {binom n i}","\\sum_{i=1}^{n} \\binom{n}{i}"],
+   ["sum k 0 oo ajk","\\sum_{k=0}^{\\infty} a_{k}"],
+   ["prod i0 n aji k2","\\prod_{i=0}^{n} a_{i}^{2}"],
+   ["limnoo sum1n aji","\\lim_{n\\to \\infty} \\sum_{i=1}^{n} a_{i}"],
+   ["int -oo oo {pd f t} t","\\int_{-\\infty}^{\\infty} \\frac{\\partial f}{\\partial t}\\mathrm{d}t"],
+   ["pd3fx","\\frac{\\partial^{3} f}{\\partial x^{3}}"],
+   ["dd 12 y t","\\frac{\\mathrm{d}^{12}y}{\\mathrm{d}t^{12}}"],
+   ["lim x 0-","\\lim_{x\\to 0^{-}} "],
+   ["pd 2 f xji","\\frac{\\partial^{2} f}{\\partial x_{i}^{2}}"],
+   ["sum1n pd2fx","\\sum_{i=1}^{n} \\frac{\\partial^{2} f}{\\partial x^{2}}"],
+   ["fint 0 oo f t","\\int_{0}^{\\infty} f(t)\\mathrm{d}t"]
+  ]){
+   const hit=params("A+"+keys);
+   assert.equal(hit?.start,2,keys);
+   assert.equal(hit?.insert,expected,keys);
+   assert.equal(hit?.tabstops.length,0,keys);
+  }
+  const open=params("sum 1 n xji{jk}");
+  assert.equal(open?.missing,0);
+  assert.equal(open?.safe,true);
+  assert.equal(open?.dots[0].offset,11);
+  for(const raw of ["sum1n ddel","sum1n ddot","\\pd f x","otherpd f x","pd f x t","pd f  x","pd {f x","int 0 1 {a+b","\\sum 1 n","x.pd f x"]){
+   assert.equal(params(raw),undefined,raw);
+  }
+ });
+ test("short names are unique and retired triggers stay inactive",()=>{
+  const labels=new Set(items.map(e=>e.label));
+  for(const old of ["card","avg","surfaceint","anticomm","sim",...codes.keys()]){
+   assert.equal(match(old),null,old);
+   assert.ok(!labels.has(old),old);
+  }
+  for(const [long,short] of codes){
+   assert.ok(short.length<long.length,short);
+   if(items.some(i=>i.label===short && i.redirect)){assert.equal(match(short),null);continue;}
+   assert.equal(match(short)?.snippet.description.split(" | ")[0],short,long);
+  }
+ });
+ test("manual and automatic triggers share the same math boundaries",()=>{
+  const regions=[
+   ...["bmatrix*","psmallmatrix","Vmatrix*","rcases","drcases*","multlined","xalignat*","alignedat"]
+    .map(env=>"\\begin{"+env+"}\n§\n\\end{"+env+"}"),
+   "$\\boxed{\\frac{§}{y}}$","$\\overset{§}{x}$","\\[\\sqrt{§}\\]","$\\mathbf{§}$",
+   "$\\textcolor{blue}{§}$","\u0060\u0060\u0060math\n§\n\u0060\u0060\u0060"
+  ];
+  const protectedText=["$\\text{§}$","$\\operatorname{§}$","$\\textcolor{§}{x}$","$\\ce{§}$",
+   "$\\pu{§}$","$x % §\n$","\\begin{§}","\u0060$§$\u0060","\u0060\u0060\u0060js\n$§$\n\u0060\u0060\u0060"];
+  for(const region of [...regions,...protectedText]){
+   for(const [key,command] of [["<->","\\leftrightarrow"],[";s","\\sigma"],["cong","\\cong"],["hom","\\operatorname{Hom}"],["wt","\\widetilde"],["wd","\\wedge"],["sqrt","\\sqrt"]]){
+    const source=region.replace("§",key),at=region.indexOf("§")+key.length;
+    const {mode,latexStack}=scanContext(source,at);
+    const hit=matchFirstSnippet(snippets,{before:source.slice(0,at),after:source.slice(at),mode,scopes:latexStack,automatic:key==="<->"||key===";s"});
+    assert.equal(hit?.replacement.insert.startsWith(command)??false,regions.includes(region),source);
+   }
+  }
+ });
+ test("short postfixes wrap a variable without touching words or TeX commands",()=>{
+  for(const [key,cmd] of [["wt","widetilde"],["wh","widehat"],["til","tilde"]]){
+   assert.equal(match("x"+key,true)?.replacement.insert,"\\"+cmd+"{x}");
+   assert.equal(match("\\alpha "+key,true)?.replacement.insert,"\\"+cmd+"{\\alpha}");
+   assert.equal(match(key)?.replacement.insert,"\\"+cmd+"{}");
+   for(const prefix of ["abc","\\x"]){assert.equal(match(prefix+key,true),null);}
+  }
+ });
+ test("explicit template arguments skip filled fields and keep the originals",()=>{
+  for(const [keys,expected] of [
+   ["xji","x_{i}"],["xkn","x^{n}"],["xjik2","x_{i}^{2}"],["xk2ji","x^{2}_{i}"],
+   ["ccf","\\mathcal{F}"],["bfx","\\mathbf{x}"],["\\alpha jn","\\alpha_{n}"],
+   ["ddxt","\\frac{\\mathrm{d}x}{\\mathrm{d}t}"],
+   ["sum1n","\\sum_{i=1}^{n} "],["prodk0oo","\\prod_{k=0}^{\\infty} "],["limx0","\\lim_{x\\to 0} "],
+   ["ABbar","\\overline{AB}"],["(a+b)inv","(a+b)^{-1}"],["xabs","\\left|x\\right|"],
+   ["\\boldsymbol{F}_{i}norm","\\left\\lVert \\boldsymbol{F}_{i}\\right\\rVert"],
+  ]){
+   const hit=match(keys);
+   assert.equal(hit?.replacement.insert,expected,keys);
+   assert.equal(hit?.replacement.tabstops.length,0,keys);
+   assert.equal(match(keys,true),null,keys);
+   for(const source of ["abc","`x`"]){assert.equal(match(keys,false,scanContext(source,1).mode),null);}
+  }
+  for(const {label} of items){
+   const hit=match(label);
+   if(hit){assert.equal(hit.snippet.description.split(" | ")[0],label,label);}
+  }
+  assert.equal(match("int01")?.replacement.tabstops.length,3);
+
+  for(const text of ["\\pd2fx","otherpdxy","\\xinv","absent","limit","\\int01","xsi","xpn"]){
+   assert.equal(match(text),null,text);
+  }
+ });
+ test("no premature or out-of-context expansion",()=>{
+  const modes=["abc","\u0060abc\u0060"].map(source=>scanContext(source,2).mode);
+  for(const name of [...codes.keys(),...codes.values()]){
+   for(let n=1;n<=name.length;n++){assert.equal(match(name.slice(0,n),true),null,name);}
+   for(const prefix of ["\\","abc"]){assert.equal(match(prefix+name),null,name);}
+   for(const mode of modes){assert.equal(match(name,false,mode),null,name);}
+  }
+ });
+});

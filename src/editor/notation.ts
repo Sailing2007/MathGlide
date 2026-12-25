@@ -1,0 +1,91 @@
+import {parseParameters,withGroups,type Templates} from "../core/parameters";
+import * as vscode from "vscode";
+import type { LatexSuiteConfig } from "../config";
+import type { CursorContext } from "../core/context";
+import { acceptsMath } from "../core/nearby";
+import { parseNotation,outerLevel,hintPosition } from "../core/notation";
+import { notation } from "../snippets/notation";
+
+export function notationEnabled(config:LatexSuiteConfig){
+	const options=config.snippets;
+	return config.enabled && options.enabled && options.compactInput &&
+		(!vscode.workspace.isTrusted || !(options.source.trim() || options.files.some(f=>f.trim())));
+}
+
+export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number){
+	if(!notationEnabled(config) || !acceptsMath(context)){return;}
+	const from=context.mathBounds!.inner_start;
+	const end=context.offset-(space?1:0);
+	if(space && (source[end]!==" " || context.macros.length || context.environments.length ||
+		context.innerMathBounds?.inner_start!==from || end-from>4096)){return;}
+	const selected=selectionStart!==undefined;
+	if(selected && (selectionStart<from || end-selectionStart>256 ||
+		/[a-zA-Z0-9\\]/.test(source[selectionStart-1]??"") || /[a-zA-Z0-9]/.test(source[end]??""))){return;}
+	const begin=selectionStart??Math.max(from,end-257);
+	const input=source.slice(begin,end);
+	const text=!space && /\\[a-zA-Z]+ $/.test(input)?input.slice(0,-1):input;
+	const vocabulary=withGroups(templates,notation);
+	// Only take a closing brace if it completes a group inside the match.
+	// A following outer template delimiter must remain in the document.
+	function read(value:string){
+		const params=parseParameters(value,templates,vocabulary);
+		const script=parseNotation(value,vocabulary,selected && source[begin-1]==="{");
+		if(params && (!script || params.start<=script.start)){return {...params};}
+		if(script){return {...script,tabstops:[]};}
+	}
+	let result=read(text),finish=end;
+	if(!space && !selected && source[end]==="}" && text.includes("{")){
+		const closes=source.slice(end,end+12).match(/^}+/)?.[0]??"";
+		for(let n=1;n<=closes.length;n++){
+			const option=read(text+closes.slice(0,n));
+			if(option && (!result || option.start<result.start ||
+				(option.start===result.start && option.missing<result.missing))){
+				result=option;finish=end+n;
+			}
+		}
+	}
+	if(!result || (selected && result.start!==0)){return;}
+	if(space && (!result.safe || result.missing || !outerLevel(source.slice(from,end)))){return;}
+	result.start+=begin;
+	for(const mark of result.dots){mark.offset+=begin;}
+	return {...result,finish};
+}
+
+export class NotationHints {
+	private readonly palette=[1,2,3].map(n=>new vscode.ThemeColor("editorBracketHighlight.foreground"+n));
+	private readonly colors=this.palette.map(color=>vscode.window.createTextEditorDecorationType({
+		color,fontWeight:"bold"
+	}));
+	private readonly hints:vscode.TextEditorDecorationType[]=[];
+	private shown=0;
+	private previous?:vscode.TextEditor;
+	dispose(){for(const d of [...this.colors,...this.hints]){d.dispose();}}
+	show(editor?:vscode.TextEditor,parsed?:ReturnType<typeof formulaInput>){
+		if(this.previous && (this.previous!==editor || !parsed?.dots.length)){
+			for(const d of [...this.colors,...this.hints]){this.previous.setDecorations(d,[]);}
+			this.previous=undefined;
+			this.shown=0;
+		}
+		if(!editor || !parsed?.dots.length){return;}
+		this.previous=editor;
+		const at=(n:number)=>editor.document.positionAt(n);
+		this.colors.forEach((style,n)=>editor.setDecorations(style,parsed.dots.filter(d=>d.depth%3===n)
+			.map(d=>new vscode.Range(at(d.offset),at(d.offset+1)))));
+		const open=parsed.dots.filter(d=>d.open).reverse();
+		const caret=editor.selection.active;
+		const cursor=editor.options.cursorStyle;
+		const block=cursor!==vscode.TextEditorCursorStyle.Line && cursor!==vscode.TextEditorCursorStyle.LineThin;
+		const {column,pad}=hintPosition(editor.document.lineAt(caret.line).text,caret.character,block);
+		const anchor=caret.with({character:column});
+		const range=new vscode.Range(anchor,anchor);
+		// VS Code groups injected text at the caret into the width of a
+		// block cursor. Anchor after its cell, in inside-out pairing order.
+		const marks=open.map(d=>({contentText:"}",color:this.palette[d.depth%this.palette.length]}));
+		if(pad && marks.length){marks.unshift({contentText:"\u00a0",color:this.palette[0]});}
+		for(let n=0;n<Math.max(marks.length,this.shown);n++){
+			const style=this.hints[n]??=vscode.window.createTextEditorDecorationType({after:{}});
+			editor.setDecorations(style,marks[n]?[{range,renderOptions:{after:marks[n]}}]:[]);
+		}
+		this.shown=marks.length;
+	}
+}

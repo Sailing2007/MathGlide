@@ -1,0 +1,637 @@
+{
+  "name": "mathglide",
+  "displayName": "MathGlide",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#101D36",
+    "theme": "dark"
+  },
+  "description": "Compose LaTeX in Markdown, Quarto and LaTeX with bilingual search and nested Tab navigation. 中英双语公式检索、嵌套跳位与自动排版。",
+  "version": "1.3.30",
+  "publisher": "zhengze",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.137.0",
+    "node": ">=24"
+  },
+  "categories": [
+    "Snippets",
+    "Other"
+  ],
+  "keywords": [
+    "latex",
+    "markdown",
+    "math",
+    "snippets",
+    "formula",
+    "quarto"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Built-in snippets remain available. Custom snippet source and files are disabled because snippet files execute JavaScript.",
+      "restrictedConfigurations": [
+        "ultraSnips.snippets.source",
+        "ultraSnips.snippets.files",
+        "ultraSnips.snippets.variablesSource",
+        "ultraSnips.snippets.variableFiles"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": true,
+      "description": "Built-in and self-contained snippets work in virtual workspaces. Relative Node.js imports from virtual snippet files are not supported."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "ultraSnips.addSnippetFile",
+        "category": "MathGlide",
+        "title": "Add Snippet File…"
+      },
+      {
+        "command": "ultraSnips.addVariableFile",
+        "category": "MathGlide",
+        "title": "Add Variable File…"
+      },
+      {
+        "command": "ultraSnips.expandSnippet",
+        "category": "MathGlide",
+        "title": "展开所选公式 / Expand selected notation"
+      },
+      {
+        "command": "ultraSnips.expandSnippetByKey",
+        "category": "MathGlide",
+        "title": "Expand Snippet by Trigger Key"
+      },
+      {
+        "command": "ultraSnips.autoFraction",
+        "category": "MathGlide",
+        "title": "Insert Auto-fraction"
+      },
+      {
+        "command": "ultraSnips.nextBracketOrEquation",
+        "category": "MathGlide",
+        "title": "Move to Next Bracket or Exit Equation"
+      },
+      {
+        "command": "ultraSnips.matrixCell",
+        "category": "MathGlide",
+        "title": "Add Matrix Cell"
+      },
+      {
+        "command": "ultraSnips.matrixNewline",
+        "category": "MathGlide",
+        "title": "Add Matrix Row"
+      },
+      {
+        "command": "ultraSnips.matrixExit",
+        "category": "MathGlide",
+        "title": "Exit Matrix"
+      },
+      {
+        "command": "ultraSnips.reloadSnippets",
+        "category": "MathGlide",
+        "title": "Reload Snippets"
+      },
+      {
+        "command": "ultraSnips.toggleEnabled",
+        "category": "MathGlide",
+        "title": "Toggle Typing Shortcuts"
+      },
+      {
+        "command": "ultraSnips.openSettings",
+        "category": "MathGlide",
+        "title": "Open Settings"
+      },
+      {
+        "command": "ultraSnips.tab",
+        "category": "MathGlide",
+        "title": "Contextual Tab"
+      },
+      {
+        "command": "ultraSnips.nestedTab",
+        "category": "MathGlide",
+        "title": "Expand or jump"
+      },
+      {
+        "command": "ultraSnips.nearby",
+        "category": "MathGlide",
+        "title": "公式智能补全 / Math suggestions"
+      },
+      {
+        "command": "ultraSnips.find",
+        "category": "MathGlide",
+        "title": "查询公式缩写 / Find snippet"
+      },
+      {
+        "command": "ultraSnips.format",
+        "category": "MathGlide",
+        "title": "整理当前公式 / Format current equation"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "ultraSnips.addSnippetFile",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.addVariableFile",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.expandSnippet",
+          "when": "ultraSnips.selectedNotation"
+        },
+        {
+          "command": "ultraSnips.expandSnippetByKey",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.autoFraction",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.nextBracketOrEquation",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.matrixCell",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.matrixNewline",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.matrixExit",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.tab",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.nestedTab",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "ultraSnips.expandSnippet",
+        "key": "tab",
+        "when": "editorTextFocus && editorHasSelection && ultraSnips.selectedNotation && !inSnippetMode && !editorReadonly && !editorHasMultipleSelections && !editorTabMovesFocus && !inComposition && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.internal.commitSpace",
+        "key": "space",
+        "when": "editorTextFocus && ultraSnips.canCommit && config.ultraSnips.doubleSpace && !inSnippetMode && !inComposition && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.nearby",
+        "key": "ctrl+alt+.",
+        "mac": "ctrl+.",
+        "when": "editorTextFocus && ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.returnToMath",
+        "key": "shift+tab",
+        "when": "editorTextFocus && !editorReadonly && ultraSnips.canReturnToMath && !editorHasSelection && !editorHasMultipleSelections && (!inSnippetMode || !hasPrevTabstop) && !editorTabMovesFocus && !suggestWidgetVisible && !renameInputVisible && config.ultraSnips.enabled && config.ultraSnips.tabOut.enabled && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.tab",
+        "key": "tab",
+        "when": "editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && !editorTabMovesFocus && config.editor.tabCompletion == off && config.ultraSnips.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.tab",
+        "key": "tab",
+        "when": "editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && !editorTabMovesFocus && config.editor.tabCompletion == off && config.ultraSnips.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert) && markdown.extension.editor.cursor.inList && !markdown.extension.editor.cursor.inFencedCodeBlock && !markdown.extension.editor.cursor.inMathEnv",
+        "args": {
+          "markdownList": true
+        }
+      },
+      {
+        "command": "ultraSnips.internal.listEnter",
+        "key": "enter",
+        "when": "editorTextFocus && !editorReadonly && ultraSnips.listContinuation && config.ultraSnips.enabled && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.internal.matrixNewline",
+        "key": "enter",
+        "when": "editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && ultraSnips.inMatrix && config.ultraSnips.enabled && config.ultraSnips.matrixShortcuts.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.internal.matrixExit",
+        "key": "shift+enter",
+        "when": "editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && ultraSnips.inMatrix && config.ultraSnips.enabled && config.ultraSnips.matrixShortcuts.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.nestedTab",
+        "key": "tab",
+        "when": "editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !editorTabMovesFocus && !renameInputVisible && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && inSnippetMode && hasNextTabstop && ultraSnips.supportedDocument && config.ultraSnips.enabled && config.ultraSnips.snippets.enabled && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.literalStar",
+        "key": "shift+8",
+        "when": "editorTextFocus && !editorReadonly && editorHasSelection && !editorHasMultipleSelections && inSnippetMode && ultraSnips.supportedDocument && config.ultraSnips.enabled && config.ultraSnips.snippets.enabled && (!neovim.init || neovim.mode == insert)"
+      }
+    ],
+    "configuration": {
+      "title": "MathGlide",
+      "properties": {
+        "ultraSnips.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 1,
+          "markdownDescription": "Enable MathGlide typing shortcuts in configured file types."
+        },
+        "ultraSnips.snippets.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 10,
+          "markdownDescription": "Expand snippets, both automatically and with `Tab`."
+        },
+        "ultraSnips.snippets.files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "order": 12,
+          "markdownDescription": "Snippet files or folders to load. Any custom snippets replace the bundled set. Relative paths resolve against the workspace folder.\n\nSnippet files are JavaScript and run as code. Only add files you trust."
+        },
+        "ultraSnips.snippets.source": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "order": 13,
+          "markdownDescription": "Snippets written inline, in the same JavaScript format as snippet files. Any custom snippets replace the bundled set; enter `[]` to turn off all snippets. Snippet files are easier to maintain for larger collections.",
+          "editPresentation": "multilineText"
+        },
+        "ultraSnips.snippets.variableFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "order": 14,
+          "markdownDescription": "JavaScript files that export snippet variables. These are added to the bundled variables and override any with the same name. Relative paths resolve against the workspace folder."
+        },
+        "ultraSnips.snippets.variablesSource": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "order": 15,
+          "markdownDescription": "Snippet variables written inline as a JavaScript object. These are added to the bundled variables and override any with the same name.",
+          "editPresentation": "multilineText"
+        },
+        "ultraSnips.snippets.recursionLimit": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 10,
+          "scope": "resource",
+          "order": 16,
+          "markdownDescription": "How many more times automatic snippets may expand on text that a snippet just inserted. `0` turns this off."
+        },
+        "ultraSnips.snippets.wordDelimiters": {
+          "type": "string",
+          "default": "., +-\\n\\t:;!?\\/{}[]()=~$'\"|`<>*^%#@&",
+          "scope": "resource",
+          "order": 17,
+          "markdownDescription": "Characters that count as word boundaries for snippets with the `w` option. Write `\\n` and `\\t` for newline and tab."
+        },
+        "ultraSnips.doubleSpace": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "在公式最外层连按两次空格提交没有待填位置的参数模板或上下标组合，留下一个空格。关闭后仍可按 Tab。"
+        },
+        "ultraSnips.parameterHints": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "statusBar",
+            "off"
+          ],
+          "enumDescriptions": [
+            "在行尾显示，长行或有虚拟右花括号时改用状态栏",
+            "仅在状态栏显示",
+            "关闭参数提示"
+          ],
+          "default": "auto",
+          "scope": "resource",
+          "markdownDescription": "公式模板名后输入空格，显示参数顺序并高亮当前项。"
+        },
+        "ultraSnips.nearbyHints": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "在公式内使用 VS Code 原生补全列表，推荐当前文档的变量和相关片段。"
+        },
+        "ultraSnips.snippets.compactInput": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 19,
+          "markdownDescription": "数学模式下用 Tab 确认分段填参、组合上下标和后缀。空格分参，? 留空，例如 `int01 ? t`、`limnoo sum1n aji`、 `xji`、`xkn`、`ccf`、`pd2fx`、`sum1n`、`xinv`。允许在 `x_i` 后继续输入已有的 sr、cb 和 sp。"
+        },
+        "ultraSnips.snippets.removeTrailingWhitespace": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 18,
+          "markdownDescription": "Remove trailing spaces from snippet output in inline math."
+        },
+        "ultraSnips.forceMathLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "math"
+          ],
+          "scope": "resource",
+          "order": 20,
+          "markdownDescription": "Markdown code-fence languages whose contents are treated as display math."
+        },
+        "ultraSnips.autoFraction.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 30,
+          "markdownDescription": "Typing `/` in math turns the preceding expression, or the selection, into a fraction."
+        },
+        "ultraSnips.autoFraction.symbol": {
+          "type": "string",
+          "default": "\\frac",
+          "scope": "resource",
+          "order": 31,
+          "markdownDescription": "Command inserted by auto-fraction, such as `\\frac` or `\\dfrac`."
+        },
+        "ultraSnips.autoFraction.breakingCharacters": {
+          "type": "string",
+          "default": "+-=\\t",
+          "scope": "resource",
+          "order": 32,
+          "markdownDescription": "Extra characters that end the numerator when auto-fraction looks backward. Spaces, `$`, and opening brackets always end it. Write `\\t` for tab."
+        },
+        "ultraSnips.autoFraction.excludedRegions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "open",
+              "close"
+            ],
+            "properties": {
+              "open": {
+                "type": "string"
+              },
+              "close": {
+                "type": "string"
+              }
+            }
+          },
+          "default": [
+            {
+              "open": "\\pu{",
+              "close": "}"
+            }
+          ],
+          "scope": "resource",
+          "order": 33,
+          "markdownDescription": "Regions where typing `/` never creates a fraction, given as `open`/`close` pairs."
+        },
+        "ultraSnips.matrixShortcuts.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 40,
+          "markdownDescription": "Inside matrix-like environments, `Tab` adds a cell, `Enter` starts a new row, and `Shift+Enter` leaves the environment."
+        },
+        "ultraSnips.matrixShortcuts.environments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "pmatrix",
+            "cases",
+            "align",
+            "gather",
+            "bmatrix",
+            "Bmatrix",
+            "vmatrix",
+            "Vmatrix",
+            "array",
+            "matrix"
+          ],
+          "scope": "resource",
+          "order": 41,
+          "markdownDescription": "Environments where matrix shortcuts are active."
+        },
+        "ultraSnips.matrixShortcuts.macros": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "eqalign"
+          ],
+          "scope": "resource",
+          "order": 42,
+          "markdownDescription": "Macros, such as `\\eqalign{...}`, where matrix shortcuts are active."
+        },
+        "ultraSnips.tabOut.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 50,
+          "markdownDescription": "Use `Tab` to jump past closing brackets and out of equations."
+        },
+        "ultraSnips.tabOut.closingSymbols": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ")",
+            "]",
+            "\\rbrack",
+            "\\}",
+            "\\rbrace",
+            "\\rangle",
+            "\\rvert",
+            "\\rVert",
+            "\\rfloor",
+            "\\rceil",
+            "\\urcorner",
+            "}"
+          ],
+          "scope": "resource",
+          "order": 51,
+          "markdownDescription": "Closing delimiters that `Tab` jumps past."
+        },
+        "ultraSnips.tabOut.exitEquationOnlyAtEndOfLine": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 52,
+          "markdownDescription": "Only let `Tab` leave an equation when nothing but whitespace remains before its end."
+        },
+        "ultraSnips.bracketEnlargement.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 60,
+          "markdownDescription": "When a snippet inserts a large operator such as `\\sum` inside brackets, change them to `\\left( ... \\right)`."
+        },
+        "ultraSnips.bracketEnlargement.triggers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "\\sum",
+            "\\int",
+            "\\frac",
+            "\\prod",
+            "\\bigcup",
+            "\\bigcap"
+          ],
+          "scope": "resource",
+          "order": 61,
+          "markdownDescription": "Commands whose insertion enlarges the surrounding brackets."
+        },
+        "ultraSnips.bracketEnlargement.insertSpaces": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "order": 62,
+          "markdownDescription": "Add a space just inside brackets after enlarging them."
+        },
+        "ultraSnips.debug": {
+          "type": "string",
+          "enum": [
+            "off",
+            "info",
+            "verbose"
+          ],
+          "default": "off",
+          "scope": "resource",
+          "order": 70,
+          "markdownDescription": "Log snippet matching to the **MathGlide** output channel.",
+          "enumDescriptions": [
+            "No logging.",
+            "Log each snippet expansion.",
+            "Log each expansion with its math mode and enclosing scopes."
+          ]
+        },
+        "ultraSnips.fileExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\.?[^./\\\\\\s]+$"
+          },
+          "uniqueItems": true,
+          "default": [
+            ".tex",
+            ".md",
+            ".qmd"
+          ],
+          "scope": "resource",
+          "order": 2,
+          "markdownDescription": "File extensions where MathGlide typing shortcuts are active. Entries may include the leading dot and are matched without regard to case. Changes take effect immediately. Use an empty list to disable all file types. Untitled Markdown and LaTeX documents follow the `.md` and `.tex` entries."
+        },
+        "ultraSnips.formatOnInsertLeave": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "在可信工作区使用 VSCode Neovim 时，离开插入模式后整理当前编辑的公式。"
+        },
+        "ultraSnips.spaceAfterInlineMath": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "启用离开公式整理时，Tab 跳出 Markdown 行内公式后，仅在紧接文字或数字时补一个空格。"
+        },
+        "ultraSnips.formatOnMathLeave": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "光标离开刚编辑过的数学公式时自动整理。无需 Neovim。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "npm run check-types && npm run lint && node esbuild.js",
+    "watch": "npm-run-all -p watch:*",
+    "watch:esbuild": "node esbuild.js --watch",
+    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "package": "npm run check-types && npm run lint && node esbuild.js --production",
+    "compile-tests": "tsc -p . --outDir out && node scripts/write-test-assets.js",
+    "watch-tests": "node scripts/write-test-assets.js && npm-run-all -p watch-tests:*",
+    "pretest": "npm run compile-tests && npm run compile",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vscode-test",
+    "check:search": "npm run compile-tests && node scripts/check-search.js",
+    "test:unit": "npm run compile-tests && mocha --ui tdd \"out/test/unit/**/*.test.js\"",
+    "benchmark": "npm run compile-tests && node scripts/benchmark-context.js",
+    "package:vsix": "vsce package --no-dependencies",
+    "check:package": "node scripts/check-package.js",
+    "test:vsix": "node scripts/test-vsix.js",
+    "test:trust": "node scripts/test-vsix.js --restricted",
+    "watch-tests:tsc": "tsc -p . -w --outDir out",
+    "watch-tests:assets": "node scripts/write-test-assets.js --watch",
+    "verify": "npm run test:unit && node scripts/check-search.js && npm run package:vsix && npm run check:package",
+    "release:local": "npm run verify && npm run test:vsix && npm run test:trust",
+    "dev:install": "npm run verify && node scripts/install.js"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "@types/vscode": "1.137.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "4.0.0",
+    "acorn": "^8.18.0",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
+    "mocha": "^11.8.0",
+    "npm-run-all": "^4.1.5",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.61.1",
+    "yauzl": "^3.4.0"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "glob@>=9 <14.0.2": "^14.0.6",
+    "minimatch@>=7 <11.0.1": "^11.0.9",
+    "serialize-javascript": "^7.1.3"
+  },
+  "private": true,
+  "pricing": "Free",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sailing2007/MathGlide.git"
+  },
+  "homepage": "https://github.com/Sailing2007/MathGlide#readme",
+  "bugs": {
+    "url": "https://github.com/Sailing2007/MathGlide/issues"
+  }
+}

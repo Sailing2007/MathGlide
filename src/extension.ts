@@ -1,0 +1,2186 @@
+import { ParameterHints,type HintMode } from "./editor/parameterHints";
+import { parameterPath,type ParameterFrame } from "./core/parameters";
+import { NotationHints, formulaInput, notationEnabled } from "./editor/notation";
+import { mathCompletions } from "./editor/mathCompletions";
+import { acceptsMath } from "./core/nearby";
+import { afterListFormula, nextListItem } from "./editor/listEnter";
+import { blockPosition, markdownContainer } from "./core/markdownBlock";
+import { MathStops } from "./core/mathStops";
+import { IndexedSeries } from "./core/indexedSeries";
+import { showCatalog,parameterHover } from "./editor/picker";
+import { PairedBrackets } from "./editor/pairedBrackets";
+import { registerFormatter } from "./editor/format";
+import { catalog, fractionEntry } from "./core/catalog";
+import {
+	createFunctionAdapter,
+	trimReplacement,
+	firstTabstopByIndex,
+	normalizeReplacementEol,
+	type VisualSelectionInfo,
+	type EditorSelectionSnapshot,
+	captureSelection,
+	selectionMatches,
+	selectionBoundsMatch,
+	type VisualTypingOperation,
+	type AutoClosedPairOperation,
+	type TypedChangeUndoBase,
+	type AutomaticExpansionOptions,
+	mapSelectionAcrossChange,
+	replaceTextRange,
+	applyTextEdits,
+	mapSelectionAcrossTextEdits,
+	mapPlanAcrossRestoredChange,
+	mapAutoClosedPairAcrossRestoredChange,
+	isCollapsedAt,
+	detectAutoClosePair,
+	detectAutoSurround,
+	detectVisualTyping,
+	parseVisualSelection,
+	getLinePrefix,
+	preserveLinePrefix,
+	setCursor,
+	isRecord,
+	errorDetail,
+} from "./editor/edits";
+import * as path from "node:path";
+import * as vscode from "vscode";
+import { getConfig, isSupportedDocument, type LatexSuiteConfig } from "./config";
+import { parseContext, scanContext, type ParsedContext, type CursorContext, type MathBounds } from "./core/context";
+import {
+	denominatorComplete,
+	emptyDenominator,
+	fractionSeparators,
+	findTabOutTarget,
+	findUnenclosedClosingTarget,
+	getMatrixScope,
+	matrixExitTarget,
+	planAutoFraction,
+	planBracketEnlargements,
+	planMatrixCell,
+	planMatrixNewline,
+	type EditPlan,
+	type TextEditPlan,
+} from "./core/features";
+import type { ResultInsert } from "./core/nodes";
+import {
+	canMatchAnySnippetTrigger,
+	matchFirstSnippet,
+	parseKeyName,
+	type MatchContext,
+	type SnippetMatch,
+} from "./core/snippets";
+import { toVscodeSnippet } from "./core/vscodeSnippet";
+import {
+	SnippetRepository,
+	type SnippetBundle,
+	type SnippetFunctionAdapter,
+} from "./snippetRepository";
+
+interface EditOptions {
+	block?: {first:string;prefix:string};
+	indexedSeries?: boolean;
+	nested?: boolean;
+	visualSelection?: VisualSelectionInfo;
+	preserveTriggerOnUndo?: boolean;
+	undoBase?: TypedChangeUndoBase;
+	autoClosedPair?: AutoClosedPairOperation;
+	undoStopAfter?: boolean;
+}
+
+
+export function activate(extensionContext: vscode.ExtensionContext): vscode.Disposable {
+	const output = vscode.window.createOutputChannel("MathGlide", { log: true });
+	const controller = new LatexSuiteController(output, extensionContext.extension.id);
+	extensionContext.subscriptions.push(output, controller);
+	return controller;
+}
+
+export function deactivate(): void {
+	// All resources are owned by the extension context subscriptions.
+}
+
+export class LatexSuiteController implements vscode.Disposable {
+	private readonly hints=new NotationHints();
+	private readonly parameterHints=new ParameterHints();
+	private readonly repository: SnippetRepository;
+	private readonly disposables: vscode.Disposable[] = [];
+	private readonly mathStops = new WeakMap<vscode.TextDocument,MathStops>();
+	private readonly pairedBrackets = new WeakMap<vscode.TextDocument, PairedBrackets>();
+	private readonly formatter:ReturnType<typeof registerFormatter>;
+	private exiting?: vscode.TextEditor;
+	private exitPoint?: {editor:vscode.TextEditor; inside:number; outside:number};
+	private series = new WeakMap<vscode.TextEditor, IndexedSeries>();
+	private readonly denominators = new WeakMap<vscode.TextDocument,PairedBrackets>();
+	private readonly freshDenominator = new WeakMap<vscode.TextDocument, { version: number; offset: number; at: number }>();
+	private readonly documentSnapshots = new Map<string, { version: number; text: string }>();
+	private readonly editorSelections = new Map<string, { version: number; selection: EditorSelectionSnapshot }>();
+	private readonly documentChangeTasks = new Set<Promise<void>>();
+	private readonly mutatingDocuments = new Set<string>();
+	private lastScan: {
+		document: vscode.TextDocument;
+		version: number;
+		source: string;
+		mathFenceLanguages: string;
+		context: ParsedContext;
+	} | undefined;
+	private configurationGeneration = 0;
+	private readonly shutdown = new vscode.CancellationTokenSource();
+	private disposed = false;
+	private warnedAboutTrust = false;
+
+	constructor(private readonly output: vscode.LogOutputChannel, extensionId = "mathglide") {
+		this.repository = new SnippetRepository(output);
+		for (const document of vscode.workspace.textDocuments) {
+			this.rememberDocument(document);
+		}
+		if (vscode.window.activeTextEditor) {
+			this.rememberEditorSelection(vscode.window.activeTextEditor);
+		}
+
+		this.disposables.push(
+			this.hints,
+			this.parameterHints,
+			this.repository,
+			vscode.commands.registerCommand("ultraSnips.internal.commitSpace",()=>this.commitSpace()),
+			this.formatter=registerFormatter((doc, offset) => this.scan(doc.getText(), offset, doc, getConfig(doc)), async (editor, edits) => {
+				const doc = editor.document;
+				const key = doc.uri.toString();
+				if (this.mutatingDocuments.has(key)) { return false; }
+				this.mutatingDocuments.add(key);
+				try {
+					return await editor.edit(builder => {
+						for (const edit of edits) {
+							builder.replace(new vscode.Range(doc.positionAt(edit.start), doc.positionAt(edit.end)), edit.text);
+						}
+					});
+				} finally {
+					this.mutatingDocuments.delete(key);
+					this.rememberDocument(doc);
+				}
+			}, editor => this.exiting === editor),
+			vscode.workspace.onDidOpenTextDocument((document) => this.rememberDocument(document)),
+			vscode.workspace.onDidCloseTextDocument((document) => {
+				const key = document.uri.toString();
+				this.documentSnapshots.delete(key);
+				this.editorSelections.delete(key);
+				if (this.lastScan?.document === document) {
+					this.lastScan = undefined;
+				}
+			}),
+			vscode.workspace.onDidChangeTextDocument((event) => this.handleDocumentChange(event)),
+			vscode.window.onDidChangeActiveTextEditor((editor) => {
+				this.exitPoint = undefined;
+				this.series = new WeakMap();
+				if (editor) {
+					this.rememberEditorSelection(editor);
+				}
+				void this.refreshContextKeys();
+			}),
+			vscode.window.onDidChangeTextEditorSelection((event) => {
+				if (event.kind !== vscode.TextEditorSelectionChangeKind.Command && event.kind !== undefined && this.exitPoint?.editor === event.textEditor && !this.canReturn(event.textEditor)) {
+					this.exitPoint = undefined;
+				}
+				this.rememberEditorSelection(event.textEditor);
+				void this.refreshContextKeys();
+			}),
+			vscode.workspace.onDidChangeConfiguration((event) => {
+				if (event.affectsConfiguration("ultraSnips")) {
+					this.configurationGeneration += 1;
+					this.documentSnapshots.clear();
+					this.editorSelections.clear();
+					for (const document of vscode.workspace.textDocuments) {
+						this.rememberDocument(document);
+					}
+					if (vscode.window.activeTextEditor) {
+						this.rememberEditorSelection(vscode.window.activeTextEditor);
+					}
+					void this.refreshContextKeys();
+				}
+			}),
+			vscode.commands.registerCommand("ultraSnips.expandSnippet", () => this.expandSnippet()),
+			vscode.commands.registerCommand("ultraSnips.expandSnippetByKey", (argument?: unknown) => this.expandSnippetByKey(argument)),
+			vscode.commands.registerCommand("ultraSnips.autoFraction", () => this.runAutoFractionCommand()),
+			vscode.commands.registerCommand("ultraSnips.nextBracketOrEquation", () => this.navigateBracketOrEquation()),
+			vscode.commands.registerCommand("ultraSnips.matrixCell", () => this.insertMatrixCell()),
+			vscode.commands.registerCommand("ultraSnips.matrixNewline", () => this.insertMatrixNewline()),
+			vscode.commands.registerCommand("ultraSnips.matrixExit", () => this.exitMatrix()),
+			vscode.commands.registerCommand("ultraSnips.internal.listEnter",async ()=>{
+				const editor=vscode.window.activeTextEditor;
+				if(!this.usableEditor(editor)){return;}
+				const doc=editor.document, config=getConfig(doc), source=doc.getText();
+				const scan=(offset:number)=>this.scan(source,offset,doc,config);
+				const plan=config.enabled && afterListFormula(editor,scan(doc.offsetAt(editor.selection.active)),scan);
+				if(plan){return nextListItem(editor,plan);}
+				await vscode.commands.executeCommand("type",{text:"\n"});
+			}),
+			vscode.commands.registerCommand("ultraSnips.internal.matrixNewline", () => this.insertMatrixNewlineFromKeybinding()),
+			vscode.commands.registerCommand("ultraSnips.internal.matrixExit", () => this.exitMatrixFromKeybinding()),
+			vscode.commands.registerCommand("ultraSnips.internal.waitForIdle", () => this.waitForDocumentChanges()),
+			vscode.commands.registerCommand("ultraSnips.literalStar", async () => {
+				const editor = vscode.window.activeTextEditor;
+				if (!editor || editor.selections.length !== 1 || editor.selection.isEmpty) { return; }
+				const range = editor.selection;
+				const version = editor.document.version;
+				if (await editor.edit(edit => edit.replace(range, "*")) && editor.document.version === version + 1) {
+					const pos = range.start.translate(0, 1);
+					editor.selection = new vscode.Selection(pos, pos);
+				}
+			}),
+			vscode.commands.registerCommand("ultraSnips.returnToMath", () => this.returnToMath()),
+			vscode.commands.registerCommand("ultraSnips.nestedTab", () => this.nestedTab()),
+			vscode.languages.registerHoverProvider(["markdown","latex","quarto","rmd"],{
+				provideHover:async(doc,pos,token)=>{
+					if(!isSupportedDocument(doc)){return;}
+					const config=getConfig(doc);
+					if(!notationEnabled(config) || config.parameterHints==="off" ||
+						!acceptsMath(this.scan(doc.getText(),doc.offsetAt(pos),doc,config))){return;}
+					const version=doc.version;
+					const bundle=await this.getBundle(doc,config);
+					if(!token.isCancellationRequested && doc.version===version && this.repository.isCurrent(bundle)){
+						return parameterHover(doc,pos,bundle);
+					}
+				}
+			}),
+			vscode.languages.registerCompletionItemProvider(
+				["markdown","latex","quarto","rmd"],{
+					provideCompletionItems:async(doc,pos,token,request)=>{
+						const manual=request.triggerKind===vscode.CompletionTriggerKind.Invoke;
+						const line=doc.lineAt(pos.line).text.slice(0,pos.character);
+						if(!manual && !/[A-Za-z]{2,}$|[A-Za-z]_$/.test(line)){return;}
+						if(!isSupportedDocument(doc)){return;}
+						const config=getConfig(doc);
+						if(!config.enabled || !config.snippets.enabled ||
+							(!manual && !vscode.workspace.getConfiguration("ultraSnips",doc).get("nearbyHints",true))){return;}
+						const source=doc.getText(), version=doc.version;
+						const at=(offset:number)=>this.scan(source,offset,doc,config);
+						const context=at(doc.offsetAt(pos));
+						if(!acceptsMath(context) || (!manual && formulaInput(this.repository.templates,source,context,config))){return;}
+						const bundle=await this.getBundle(doc,config);
+						if(token.isCancellationRequested || version!==doc.version || !this.repository.isCurrent(bundle)){return;}
+						return mathCompletions(doc,pos,source,at,bundle,manual);
+					}
+				},..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"),
+			vscode.commands.registerCommand("ultraSnips.nearby", () =>
+				vscode.commands.executeCommand("editor.action.triggerSuggest")),
+			vscode.commands.registerCommand("ultraSnips.find", async () => {
+				const editor = vscode.window.activeTextEditor;
+				if (!editor) { return; }
+				const bundle = await this.getBundle(editor.document, getConfig(editor.document));
+				const config = getConfig(editor.document);
+				const entries = catalog(bundle.snippets);
+				if (config.autoFraction.enabled) {
+					entries.unshift(fractionEntry);
+				}
+				showCatalog(entries,this.repository.templates);
+			}),
+			vscode.commands.registerCommand("ultraSnips.tab", (args?:unknown) => this.runContextualTab(isRecord(args) && args.markdownList === true)),
+			vscode.commands.registerCommand("ultraSnips.reloadSnippets", () => this.reloadSnippets()),
+			vscode.commands.registerCommand("ultraSnips.addSnippetFile", () => this.addSourceFile("snippets.files")),
+			vscode.commands.registerCommand("ultraSnips.addVariableFile", () => this.addSourceFile("snippets.variableFiles")),
+			vscode.commands.registerCommand("ultraSnips.toggleEnabled", () => this.toggleEnabled()),
+			vscode.commands.registerCommand("ultraSnips.openSettings", () =>
+				vscode.commands.executeCommand("workbench.action.openSettings", `@ext:${extensionId}`),
+			),
+		);
+		void this.refreshContextKeys();
+	}
+
+	dispose(): void {
+		if (this.disposed) {
+			return;
+		}
+		this.disposed = true;
+		this.configurationGeneration += 1;
+		this.shutdown.cancel();
+		this.shutdown.dispose();
+		for (const disposable of this.disposables) {
+			disposable.dispose();
+		}
+		this.documentSnapshots.clear();
+		this.editorSelections.clear();
+		this.documentChangeTasks.clear();
+		this.mutatingDocuments.clear();
+		this.lastScan = undefined;
+		void this.refreshContextKeys();
+	}
+
+	private rememberDocument(document: vscode.TextDocument): void {
+		if (isSupportedDocument(document)) {
+			this.documentSnapshots.set(document.uri.toString(), {
+				version: document.version,
+				text: document.getText(),
+			});
+		}
+	}
+
+	private rememberEditorSelection(editor: vscode.TextEditor): void {
+		if (isSupportedDocument(editor.document) && editor.selections.length === 1) {
+			this.editorSelections.set(editor.document.uri.toString(), {
+				version: editor.document.version,
+				selection: captureSelection(editor),
+			});
+		}
+	}
+
+	private handleDocumentChange(event: vscode.TextDocumentChangeEvent): void {
+		const task = this.runDocumentChange(event);
+		this.documentChangeTasks.add(task);
+		void task.then(() => {
+			this.documentChangeTasks.delete(task);
+		});
+	}
+
+	private async runDocumentChange(event: vscode.TextDocumentChangeEvent): Promise<void> {
+		try {
+			await this.onDocumentChange(event);
+		} catch (error) {
+			this.reportAsyncFailure("Document-change handling failed", error);
+			try {
+				await this.refreshContextKeys();
+			} catch (refreshError) {
+				this.reportAsyncFailure(
+					"Context refresh after document-change failure failed",
+					refreshError,
+				);
+			}
+		}
+	}
+
+	private reportAsyncFailure(message: string, error: unknown): void {
+		try {
+			this.output.error(`${message}: ${errorDetail(error)}`);
+		} catch {
+			// The output channel may already be disposed during extension shutdown.
+		}
+	}
+
+	private async waitForDocumentChanges(): Promise<void> {
+		while (this.documentChangeTasks.size > 0) {
+			await Promise.all([...this.documentChangeTasks]);
+		}
+	}
+
+	private async onDocumentChange(event: vscode.TextDocumentChangeEvent): Promise<void> {
+		const document = event.document;
+		if (!isSupportedDocument(document)) {
+			return;
+		}
+		const key = document.uri.toString();
+		const active = vscode.window.activeTextEditor;
+		if (active?.document===document && (event.reason!==undefined || this.series.get(active)?.update(event.contentChanges)===false)) {
+			this.series.delete(active);
+		}
+		this.mathStops.get(document)?.update(event.contentChanges);
+		const point = this.exitPoint;
+		if (point?.editor.document === document && event.contentChanges.length) {
+			// Rebase both positions through the formatter's disjoint edits.
+			if (this.mutatingDocuments.has(key) && !event.reason) {
+				const mapped = mapSelectionAcrossTextEdits({anchor:point.inside,active:point.outside},
+					event.contentChanges.map(c=>({start:c.rangeOffset,end:c.rangeOffset+c.rangeLength,text:c.text})));
+				point.inside = mapped.anchor;
+				// A separator inserted at the exit belongs before the new caret.
+				const separator=event.contentChanges.some(c=>c.rangeOffset===point.outside && !c.rangeLength && c.text===" ");
+				point.outside = mapped.active+Number(separator);
+			} else { this.exitPoint = undefined; }
+		}
+		const previous = this.documentSnapshots.get(key);
+		const currentText = document.getText();
+		this.documentSnapshots.set(key, { version: document.version, text: currentText });
+
+		if (event.reason !== undefined) { this.denominators.delete(document); }
+		else { this.denominators.get(document)?.update(event.contentChanges,currentText,false); }
+		let pairs = this.pairedBrackets.get(document);
+		if (!pairs) {
+			pairs = new PairedBrackets();
+			this.pairedBrackets.set(document, pairs);
+		}
+		pairs.update(event.contentChanges, currentText, !this.mutatingDocuments.has(key) && event.reason === undefined, previous?.text);
+
+		if (this.mutatingDocuments.has(key)) {
+			return;
+		}
+		const editor = vscode.window.activeTextEditor;
+		if (
+			!editor ||
+			editor.document !== document ||
+			editor.selections.length !== 1 ||
+			event.reason !== undefined
+		) {
+			void this.refreshContextKeys();
+			return;
+		}
+		const previousSelection = this.editorSelections.get(key);
+		const surroundCandidate = previous
+			? detectAutoSurround(event.contentChanges, previous.text)
+			: null;
+		const surroundedSelection = surroundCandidate &&
+			previous &&
+			previousSelection?.version === previous.version &&
+			selectionBoundsMatch(previousSelection.selection, surroundCandidate.oldStart, surroundCandidate.oldEnd)
+			? surroundCandidate
+			: null;
+		const previousText = previous?.text;
+		if (surroundedSelection && previousText !== undefined) {
+			const config = getConfig(document);
+			const expectedConfiguration = this.configurationGeneration;
+			const expectedVersion = document.version;
+			await new Promise<void>((resolve) => setTimeout(resolve, 0));
+			if (
+				expectedConfiguration !== this.configurationGeneration ||
+				!config.enabled ||
+				!config.snippets.enabled ||
+				editor.document.version !== expectedVersion ||
+				vscode.window.activeTextEditor !== editor
+			) {
+				void this.refreshContextKeys();
+				return;
+			}
+			const expectedSelection = captureSelection(editor);
+			const expanded = await this.tryVisualExpansion(
+				editor,
+				previousText,
+				config,
+				expectedVersion,
+				expectedConfiguration,
+				surroundedSelection,
+				expectedSelection,
+				previousSelection?.selection,
+			);
+			if (expanded) {
+				await this.runRecursiveExpansions(editor, config.snippets.recursionLimit > 0);
+			}
+			void this.refreshContextKeys();
+			return;
+		}
+		const autoClosedPair = previousText === undefined
+			? null
+			: detectAutoClosePair(event.contentChanges, previousText);
+		if (autoClosedPair) {
+			const config = getConfig(document);
+			const expectedConfiguration = this.configurationGeneration;
+			const expectedVersion = document.version;
+			if (
+				expectedConfiguration !== this.configurationGeneration ||
+				!config.enabled ||
+				!config.snippets.enabled ||
+				!await this.waitForCollapsedSelection(editor, expectedVersion, autoClosedPair.cursor)
+			) {
+				void this.refreshContextKeys();
+				return;
+			}
+			// VS Code publishes the opening-character edit before its auto-closing
+			// service has necessarily materialized the matching delimiter.
+			const settlement = await this.waitForAutoCloseSettlement(
+				editor,
+				autoClosedPair,
+				expectedConfiguration,
+			);
+			if (!settlement) {
+				void this.refreshContextKeys();
+				return;
+			}
+			const settledVersion = settlement.version;
+			this.rememberDocument(document);
+			const materializedPair = settlement.materializedPair;
+			const expanded = await this.tryAutomaticExpansion(
+				editor,
+				autoClosedPair.cursor,
+				config,
+				settledVersion,
+				captureSelection(editor),
+				expectedConfiguration,
+				{
+					autoClosedPair: materializedPair ?? autoClosedPair,
+					undoBase: {
+						currentStart: autoClosedPair.currentStart,
+						currentEnd: materializedPair?.currentEnd ?? autoClosedPair.cursor,
+						previousText: previousText!.slice(
+							autoClosedPair.currentStart,
+							autoClosedPair.currentStart,
+						),
+					},
+				},
+			);
+			if (expanded) {
+				await this.runRecursiveExpansions(editor, config.snippets.recursionLimit > 0);
+			}
+			void this.refreshContextKeys();
+			return;
+		}
+		if (event.contentChanges.length !== 1) {
+			void this.refreshContextKeys();
+			return;
+		}
+		const change = event.contentChanges[0];
+		const visualTyping = change.rangeLength > 0 && previous
+			? detectVisualTyping(change, previous.text)
+			: null;
+		const isSingleCharacter = !change.text.includes("\n") &&
+			!change.text.includes("\r") &&
+			Array.from(change.text).length === 1;
+		if (!isSingleCharacter && !visualTyping) {
+			void this.refreshContextKeys();
+			return;
+		}
+		const expectedCursor = change.rangeOffset + change.text.length;
+
+		const config = getConfig(document);
+		const expectedConfiguration = this.configurationGeneration;
+		if (!config.enabled) {
+			void this.refreshContextKeys();
+			return;
+		}
+		const expectedVersion = document.version;
+		// VS Code publishes the text change before its corresponding selection
+		// change. Yield once so cursor-based guards observe the post-type state.
+		const requiresCollapsedSelection = change.rangeLength === 0 ||
+			visualTyping?.replacementLength === change.text.length;
+		if (
+			requiresCollapsedSelection &&
+			!await this.waitForCollapsedSelection(editor, expectedVersion, expectedCursor)
+		) {
+			void this.refreshContextKeys();
+			return;
+		}
+		if (!requiresCollapsedSelection) {
+			await new Promise<void>((resolve) => setTimeout(resolve, 0));
+			if (
+				editor.document.version !== expectedVersion ||
+				vscode.window.activeTextEditor !== editor
+			) {
+				void this.refreshContextKeys();
+				return;
+			}
+		}
+		if (expectedConfiguration !== this.configurationGeneration) {
+			void this.refreshContextKeys();
+			return;
+		}
+		const expectedSelection = captureSelection(editor);
+		let expanded = false;
+		if (config.snippets.enabled) {
+			// VS Code overtypes an auto-closer by replacing it with itself.
+			// Only genuine selections get the visual-snippet path first.
+			const overtype=isSingleCharacter && change.rangeLength===change.text.length &&
+				previousText?.startsWith(change.text,change.rangeOffset) &&
+				previousSelection?.selection.anchor===previousSelection?.selection.active;
+			if (change.rangeLength > 0 && previous && !overtype) {
+				expanded = await this.tryVisualExpansion(
+					editor,
+					previous.text,
+					config,
+					expectedVersion,
+					expectedConfiguration,
+					{
+						oldStart: change.rangeOffset,
+						oldEnd: change.rangeOffset + change.rangeLength,
+						currentStart: change.rangeOffset,
+						currentEnd: change.rangeOffset + (visualTyping?.replacementLength ?? change.text.length),
+						triggerKey: visualTyping?.trigger ?? change.text,
+					},
+					expectedSelection,
+					previousSelection?.selection,
+				);
+			}
+			// A typed key replacing a default field can finish a trigger too.
+			// Never replay the matcher for a surround, a paste, or a stale caret.
+			if (!expanded && isSingleCharacter && isCollapsedAt(editor,expectedCursor) &&
+				this.operationIsCurrent(editor,expectedVersion,expectedSelection)) {
+				expanded = await this.tryAutomaticExpansion(
+					editor,
+					expectedCursor,
+					config,
+					expectedVersion,
+					expectedSelection,
+					expectedConfiguration,
+					previous === undefined ? undefined : {
+						undoBase: {
+							currentStart: change.rangeOffset,
+							currentEnd: change.rangeOffset + change.text.length,
+							previousText: previous.text.slice(
+								change.rangeOffset,
+								change.rangeOffset + change.rangeLength,
+							),
+						},
+					},
+				);
+			}
+		}
+		if (expectedConfiguration !== this.configurationGeneration) {
+			void this.refreshContextKeys();
+			return;
+		}
+
+		if (!expanded && config.autoFraction.enabled && change.rangeLength===0 &&
+			fractionSeparators.includes(change.text) && currentText[expectedCursor]==="}" &&
+			this.operationIsCurrent(editor,expectedVersion,expectedSelection)) {
+			const fields=this.denominators.get(document);
+			let end=expectedCursor;
+			while (currentText[end]==="}") {
+				const open=fields?.openAtClose(end);
+				if (open===undefined || currentText[open]!=="{") { break; }
+				if (!denominatorComplete(currentText.slice(open+1,change.rangeOffset))) { break; }
+				end++;
+			}
+			if (end>expectedCursor) {
+				// Move the closing braces, not the separator under the caret. VS Code
+				// then advances the cursor in the same transaction as the edit.
+				this.mutatingDocuments.add(key);
+				try {
+					await editor.edit(builder=>{
+						builder.insert(change.range.start,currentText.slice(expectedCursor,end));
+						builder.delete(new vscode.Range(document.positionAt(expectedCursor),document.positionAt(end)));
+					},{undoStopBefore:false,undoStopAfter:false});
+				} finally {
+					this.mutatingDocuments.delete(key);
+					this.rememberDocument(document);
+				}
+				return;
+			}
+		}
+		if (!expanded && change.text === "/" && config.autoFraction.enabled) {
+			// When x/ has already expanded, a rapid second slash lands in the
+			// denominator. Consume only that keystroke, never unrelated edits.
+			const fresh = this.freshDenominator.get(document);
+			this.freshDenominator.delete(document);
+			if (fresh && expectedVersion === fresh.version + 1 && fresh.offset === change.rangeOffset &&
+				change.rangeLength === 0 && Date.now() - fresh.at < 550 &&
+				this.operationIsCurrent(editor, expectedVersion, expectedSelection)) {
+				await editor.edit(edit => edit.delete(new vscode.Range(change.range.start, document.positionAt(expectedCursor))),
+					{ undoStopBefore: false, undoStopAfter: false });
+				return;
+			}
+			const contextOffset = change.rangeOffset;
+			const context = this.scan(currentText, contextOffset, document, config);
+			const oldSelection = change.rangeLength > 0 && previous
+				? {
+					start: change.rangeOffset,
+					end: change.rangeOffset + change.rangeLength,
+					text: previous.text.slice(change.rangeOffset, change.rangeOffset + change.rangeLength),
+				}
+				: undefined;
+			const plan = planAutoFraction(
+				currentText,
+				contextOffset,
+				context,
+				config.autoFraction,
+				oldSelection,
+				expectedCursor,
+			);
+			if (plan) {
+				expanded = await this.applyPlan(
+					editor,
+					plan,
+					config,
+					expectedVersion,
+					expectedSelection,
+					"auto-fraction",
+					{ preserveTriggerOnUndo: oldSelection === undefined },
+				);
+				if (expanded && editor.selection.isEmpty) {
+					const fields=this.denominators.get(document) ?? new PairedBrackets();
+					const stops=plan.replacement.tabstops;
+					// Measure from the actual cursor: sizing a surrounding bracket may
+					// have inserted a command before the fraction.
+					const offset=document.offsetAt(editor.selection.active)+stops[stops.length-2].from-stops[0].from;
+					if (document.getText().slice(offset-1,offset+1)==="{}") {
+						fields.remember(offset-1,offset);
+						this.denominators.set(document,fields);
+					}
+				}
+				if (expanded && plan.replacement.tabstops.length === 2 && currentText[contextOffset - 1] !== "/") {
+					this.freshDenominator.set(document, {
+						version: document.version, offset: plan.start + plan.replacement.tabstops[0].from, at: Date.now(),
+					});
+				}
+			}
+		}
+
+		if (expanded) {
+			await this.runRecursiveExpansions(editor, config.snippets.recursionLimit > 0);
+		}
+		void this.refreshContextKeys();
+	}
+
+	private async tryVisualExpansion(
+		editor: vscode.TextEditor,
+		oldSource: string,
+		config: LatexSuiteConfig,
+		expectedVersion: number,
+		expectedConfiguration: number,
+		operation: VisualTypingOperation,
+		expectedSelection: EditorSelectionSnapshot,
+		adapterSelection?: EditorSelectionSnapshot,
+	): Promise<boolean> {
+		const { oldStart, oldEnd } = operation;
+		const visualSelection = parseVisualSelection(oldSource, oldStart, oldEnd);
+		const originalSelection = visualSelection.original;
+		const context = this.scan(oldSource, oldEnd, editor.document, config);
+		const bundle = await this.getBundle(editor.document, config);
+		if (
+			expectedConfiguration !== this.configurationGeneration ||
+			!this.repository.isCurrent(bundle) ||
+			!this.operationIsCurrent(editor, expectedVersion, expectedSelection)
+		) {
+			return false;
+		}
+		const match = this.matchSafely(bundle.snippets, {
+			before: oldSource.slice(0, oldStart),
+			after: oldSource.slice(oldEnd),
+			selection: visualSelection.parsed,
+			originalSelection,
+			mode: context.mode,
+			scopes: context.latexStack,
+			automatic: false,
+			triggerKey: parseKeyName(operation.triggerKey, process.platform === "darwin"),
+			wordDelimiters: config.snippets.wordDelimiters,
+			adapter: createFunctionAdapter(
+				editor.document,
+				oldSource,
+				adapterSelection?.anchor ?? oldStart,
+				adapterSelection?.active ?? oldEnd,
+			),
+		});
+		if (!match) {
+			return false;
+		}
+		return this.applyMatch(
+			editor,
+			match,
+			operation.currentStart,
+			operation.currentEnd,
+			context,
+			config,
+			expectedVersion,
+			expectedSelection,
+			{ visualSelection, preserveTriggerOnUndo: false, undoStopAfter: config.snippets.recursionLimit === 0 },
+		);
+	}
+
+	private async tryAutomaticExpansion(
+		editor: vscode.TextEditor,
+		cursor: number,
+		config: LatexSuiteConfig,
+		expectedVersion: number,
+		expectedSelection: EditorSelectionSnapshot,
+		expectedConfiguration: number,
+		options: AutomaticExpansionOptions = {},
+	): Promise<boolean> {
+		const physicalSource = editor.document.getText();
+		const source = options.autoClosedPair
+			? physicalSource.slice(0, options.autoClosedPair.cursor) +
+				physicalSource.slice(options.autoClosedPair.currentEnd)
+			: physicalSource;
+		const bundle = await this.getBundle(editor.document, config);
+		if (
+			expectedConfiguration !== this.configurationGeneration ||
+			!this.repository.isCurrent(bundle) ||
+			!this.operationIsCurrent(editor, expectedVersion, expectedSelection)
+		) {
+			return false;
+		}
+		if (!canMatchAnySnippetTrigger(bundle.snippets, {
+			before: source.slice(0, cursor),
+			after: source.slice(cursor),
+			automatic: true,
+			wordDelimiters: config.snippets.wordDelimiters,
+		})) {
+			return false;
+		}
+		const context = this.scan(source, cursor, editor.document, config);
+		const match = this.matchSafely(bundle.snippets, this.matchContext(
+			editor.document,
+			source,
+			cursor,
+			context,
+			config,
+			true,
+		));
+		if (!match) {
+			return false;
+		}
+		// Consume a tracked HTML-style auto-close only when the expansion
+		// replaces its opener. An unrelated comparison to the right survives.
+		const consumesClose = !options.autoClosedPair && source[match.replaceStart] === "<" &&
+			source[match.replaceEnd] === ">" && this.pairedBrackets.get(editor.document)?.owns(match.replaceStart, match.replaceEnd);
+		const preserveTriggerOnUndo = options.preserveTriggerOnUndo ?? match.snippet.options.undoKey;
+		return this.applyMatch(
+			editor,
+			match,
+			match.replaceStart,
+			match.replaceEnd + (consumesClose ? 1 : 0),
+			context,
+			config,
+			expectedVersion,
+			expectedSelection,
+			{
+				preserveTriggerOnUndo,
+				undoBase: preserveTriggerOnUndo ? undefined : options.undoBase,
+				autoClosedPair: options.autoClosedPair,
+				undoStopAfter: config.snippets.recursionLimit === 0,
+			},
+		);
+	}
+
+	private async completeSeries(editor:vscode.TextEditor):Promise<void> {
+		const doc=editor.document;
+		const version=doc.version;
+		const source=doc.getText();
+		const plan=this.series.get(editor)?.plan(source,doc.offsetAt(editor.selection.start),doc.offsetAt(editor.selection.end));
+		if (!plan) {return;}
+		this.series.delete(editor);
+		if (!plan.expand) {return;}
+		// Let VS Code advance its native controller too. Never leave a parent
+		// snippet, and abort if any stop is different from the recorded template.
+		for (let i=2;i<=plan.ranges.length;i++) {
+			await vscode.commands.executeCommand("jumpToNextSnippetPlaceholder");
+			const expected=plan.ranges[i] ?? {start:plan.exit,end:plan.exit};
+			if (vscode.window.activeTextEditor!==editor || doc.version!==version || editor.selections.length!==1 ||
+				doc.offsetAt(editor.selection.start)!==expected.start || doc.offsetAt(editor.selection.end)!==expected.end) {return;}
+		}
+		const edits=plan.ranges.filter(edit=>source.slice(edit.start,edit.end)!==edit.text);
+		if (!edits.length) {return;}
+		const key=doc.uri.toString();
+		this.mutatingDocuments.add(key);
+		try {
+			await editor.edit(builder=>{
+				for(const edit of edits) {
+					builder.replace(new vscode.Range(doc.positionAt(edit.start),doc.positionAt(edit.end)),edit.text);
+				}
+			});
+		} finally {
+			this.mutatingDocuments.delete(key);
+			this.rememberDocument(doc);
+		}
+	}
+
+	private async nestedTab(): Promise<void> {
+		const editor = vscode.window.activeTextEditor;
+		if (!editor || editor.selections.length !== 1) { return; }
+		const version = editor.document.version;
+		const selection = captureSelection(editor);
+		if ((editor.selection.isEmpty || this.selectedNotation(editor)) && await this.expandSnippet(editor, undefined, true)) { return; }
+		if (this.operationIsCurrent(editor, version, selection)) {
+			if (editor.selection.isEmpty) {
+				const pos = editor.selection.active;
+				const tail = editor.document.lineAt(pos.line).text.slice(pos.character);
+				// Native snippets own their sized exits. Only bypass a placeholder
+				// when a pair typed inside it has no native stop of its own.
+				const prefix = /^[ \t]*(?:\\(?:right|[bB]igg?r)(?![a-zA-Z])[ \t]*)?/.exec(tail)![0];
+				if (this.pairedBrackets.get(editor.document)?.hasClose(selection.active + prefix.length) &&
+					await this.navigateBracketOrEquation(editor, true)) { return; }
+			}
+			// Flatten coincident empty exits, preserving selections and linked fields.
+			for (let step=0; step<8; step++) {
+				await vscode.commands.executeCommand("jumpToNextSnippetPlaceholder");
+				if (editor.document.version===version && editor===vscode.window.activeTextEditor &&
+					editor.selections.length===1 && !editor.selection.isEmpty && this.series.has(editor)) {
+					await this.completeSeries(editor);
+					return;
+				}
+				if (editor.document.version !== version || editor !== vscode.window.activeTextEditor ||
+					!editor.selection.isEmpty || editor.selections.length !== 1) { return; }
+				const outside = editor.document.offsetAt(editor.selection.active);
+				if (outside !== selection.active || selection.anchor !== selection.active) {
+					const doc = editor.document;
+					const bounds = this.scan(doc.getText(), selection.active, doc, getConfig(doc)).mathBounds;
+					if (bounds && outside===selection.active+1) {
+						const corrected=emptyDenominator(doc.getText(),outside,bounds);
+						if (corrected!==null) {setCursor(editor,corrected);return;}
+					}
+					// A layout expanded inside dm ends just before the closing $$.
+					if(bounds?.closed && bounds.delimiter==="$$" && outside<=bounds.inner_end &&
+						this.atLayoutEnd(doc.getText(),selection.active,bounds) &&
+						!this.equationTail(doc.getText(),outside,bounds).trim()){
+						await this.finishEquation(editor,bounds,selection.active);
+						return;
+					}
+					if (bounds?.closed && outside >= bounds.outer_end) {
+						if (outside===bounds.outer_end && bounds.delimiter==="$$" &&
+							doc.positionAt(outside).line>doc.positionAt(bounds.outer_start).line) {
+							await this.finishEquation(editor,bounds,selection.active);
+							return;
+						}
+						this.exitPoint = {editor,inside:selection.active,outside};
+						await this.formatter.onTabExit(editor,bounds);
+						await this.refreshContextKeys();
+					}
+					return;
+				}
+			}
+			// Native final stop at the same offset. Never insert indentation here.
+			await this.navigateBracketOrEquation(editor);
+		}
+	}
+
+	private selectedNotation(editor:vscode.TextEditor){
+		const {selection,document}=editor;
+		if(selection.isEmpty || !selection.isSingleLine || selection.end.character-selection.start.character>256){return;}
+		const config=getConfig(document), source=document.getText();
+		const start=document.offsetAt(selection.start),end=document.offsetAt(selection.end);
+		return formulaInput(this.repository.templates,source,this.scan(source,end,document,config),config,false,start);
+	}
+
+	private async commitSpace(){
+		const editor=vscode.window.activeTextEditor;
+		if(this.usableEditor(editor) && editor.selection.isEmpty &&
+			vscode.workspace.getConfiguration("ultraSnips",editor.document).get("doubleSpace",true)){
+			const doc=editor.document, config=getConfig(doc), source=doc.getText();
+			const end=doc.offsetAt(editor.selection.active);
+			const result=formulaInput(this.repository.templates,source,this.scan(source,end,doc,config),config,true);
+			if(result){
+				return this.applyPlan(editor,{start:result.start,end,replacement:{insert:result.insert.trimEnd()+" ",tabstops:[]}},
+					config,doc.version,captureSelection(editor),"notation");
+			}
+		}
+		return vscode.commands.executeCommand("default:type",{text:" "});
+	}
+
+	private async expandSnippet(editor = vscode.window.activeTextEditor, triggerKey?: string, nested = false): Promise<boolean> {
+		if (!this.usableEditor(editor)) {
+			return false;
+		}
+		const config = getConfig(editor.document);
+		if (!config.enabled || !config.snippets.enabled) {
+			return false;
+		}
+		const source = editor.document.getText();
+		const expectedVersion = editor.document.version;
+		const expectedSelection = captureSelection(editor);
+		const selection = editor.selection;
+		const start = editor.document.offsetAt(selection.start);
+		const end = editor.document.offsetAt(selection.end);
+		const anchor = editor.document.offsetAt(selection.anchor);
+		const active = editor.document.offsetAt(selection.active);
+		const visualSelection = selection.isEmpty ? undefined : parseVisualSelection(source, start, end);
+		const context = this.scan(source, end, editor.document, config);
+		const expectedConfiguration = this.configurationGeneration;
+		const bundle = await this.getBundle(editor.document, config);
+		if (
+			expectedConfiguration !== this.configurationGeneration ||
+			!this.repository.isCurrent(bundle) ||
+			editor.document.getText() !== source ||
+			!this.operationIsCurrent(editor, expectedVersion, expectedSelection)
+		) {
+			return false;
+		}
+		const input = {
+			...this.matchContext(editor.document, source, start, context, config, false),
+			before: source.slice(0, start),
+			after: source.slice(end),
+			selection: visualSelection?.parsed,
+			originalSelection: visualSelection?.original,
+			triggerKey,
+			adapter: createFunctionAdapter(editor.document, source, anchor, active),
+		};
+		const position=context.language==="markdown" && context.mode.text && !visualSelection && !triggerKey
+			? blockPosition(input.before) : undefined;
+		let block:EditOptions["block"];
+		let match:SnippetMatch<SnippetFunctionAdapter>|null=null;
+		if (position) {
+			const candidate=this.matchSafely(bundle.snippets.filter(s=>s.source.lineBlock),{...input,before:position.code});
+			if(candidate && candidate.replaceStart===0){
+				match={...candidate,replaceStart:start-position.code.length,replaceEnd:start};
+				block=position;
+			}
+		}
+		match??=this.matchSafely(bundle.snippets,input);
+		if(!triggerKey){
+			const result=formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start);
+			if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
+				return this.applyPlan(editor,{start:result.start,end:result.finish,replacement:{insert:result.insert,tabstops:result.tabstops}},
+					config,expectedVersion,expectedSelection,result.tabstops.length?"snippet":"notation",{nested});
+			}
+		}
+		if (
+			!match ||
+			editor.document.getText() !== source ||
+			!this.operationIsCurrent(editor, expectedVersion, expectedSelection)
+		) {
+			return false;
+		}
+		return this.applyMatch(
+			editor,
+			match,
+			match.replaceStart,
+			match.replaceEnd,
+			context,
+			config,
+			expectedVersion,
+			expectedSelection,
+			{ visualSelection, nested, block },
+		);
+	}
+
+	private async expandSnippetByKey(argument?: unknown): Promise<boolean> {
+		const editor = vscode.window.activeTextEditor;
+		if (!this.usableEditor(editor)) {
+			return false;
+		}
+		let requestedKey = typeof argument === "string"
+			? argument
+			: isRecord(argument) && typeof argument.triggerKey === "string"
+				? argument.triggerKey
+				: undefined;
+		requestedKey ??= await vscode.window.showInputBox({
+			prompt: "MathGlide triggerKey (for example Ctrl-a)",
+			ignoreFocusOut: true,
+		});
+		if (!requestedKey) {
+			return false;
+		}
+
+		if (vscode.window.activeTextEditor !== editor) {
+			return false;
+		}
+		return this.expandSnippet(editor, parseKeyName(requestedKey, process.platform === "darwin"));
+	}
+
+	private async applyMatch(
+		editor: vscode.TextEditor,
+		match: SnippetMatch<SnippetFunctionAdapter>,
+		start: number,
+		end: number,
+		context: CursorContext,
+		config: LatexSuiteConfig,
+		expectedVersion: number,
+		expectedSelection: EditorSelectionSnapshot,
+		options: EditOptions = {},
+	): Promise<boolean> {
+		let replacement = match.replacement;
+		// Keep a TeX control-word separator so part + x never becomes \partialx.
+		if (context.mode.inlineMath && config.snippets.removeTrailingWhitespace && !match.snippet.source.keepTrailingSpace) {
+			replacement = trimReplacement(replacement);
+		}
+		// Only reuse prose whitespace on explicit top-level expansion. In a
+		// native snippet the next space may belong to the parent (e.g. " &= ").
+		if (!options.nested && options.preserveTriggerOnUndo===undefined &&
+			match.snippet.source.keepTrailingSpace && replacement.insert.endsWith(" ") &&
+			editor.document.getText().slice(end,end+1)===" " && !replacement.tabstops.length) {
+			end++;
+		}
+		if (config.debug !== "off") {
+			this.output.info(`${match.snippet.description}: ${String(match.snippet.trigger)} -> ${replacement.insert}`);
+			if (config.debug === "verbose") {
+				this.output.debug(JSON.stringify({ start, end, mode: context.mode, scopes: context.latexStack }));
+			}
+		}
+		return this.applyPlan(
+			editor,
+			{ start, end, replacement },
+			config,
+			expectedVersion,
+			expectedSelection,
+			"snippet",
+			{...options,indexedSeries:match.snippet.source.indexedSeries},
+		);
+	}
+
+	private async applyPlan(
+		editor: vscode.TextEditor,
+		plan: EditPlan,
+		config: LatexSuiteConfig,
+		expectedVersion: number,
+		expectedSelection: EditorSelectionSnapshot,
+		label: string,
+		options: EditOptions = {},
+	): Promise<boolean> {
+		const { visualSelection, preserveTriggerOnUndo = true, undoBase, autoClosedPair, undoStopAfter = true } = options;
+		if (!this.operationIsCurrent(editor, expectedVersion, expectedSelection)) {
+			return false;
+		}
+		const key = editor.document.uri.toString();
+		this.mutatingDocuments.add(key);
+		try {
+			let currentPlan = plan;
+			let currentSelection = expectedSelection;
+			let currentAutoClosedPair = autoClosedPair;
+			let isolatedUndoBase = false;
+			if (undoBase) {
+				const sourceBeforeRestore = editor.document.getText();
+				const versionBeforeRestore = editor.document.version;
+				const sourceAfterRestore = replaceTextRange(
+					sourceBeforeRestore,
+					undoBase.currentStart,
+					undoBase.currentEnd,
+					undoBase.previousText,
+				);
+				const selectionAfterRestore = mapSelectionAcrossChange(currentSelection, undoBase);
+				const undoCoversSyntheticClose = Boolean(
+					currentAutoClosedPair?.syntheticClose &&
+					currentAutoClosedPair.currentEnd > currentAutoClosedPair.cursor &&
+					undoBase.currentEnd >= currentAutoClosedPair.currentEnd,
+				);
+				const mappingChange = undoCoversSyntheticClose && currentAutoClosedPair
+					? { ...undoBase, currentEnd: currentAutoClosedPair.cursor }
+					: undoBase;
+				const restored = await editor.edit((builder) => {
+					builder.replace(
+						new vscode.Range(
+							editor.document.positionAt(undoBase.currentStart),
+							editor.document.positionAt(undoBase.currentEnd),
+						),
+						undoBase.previousText,
+					);
+				}, { undoStopBefore: false, undoStopAfter: true });
+				if (
+					!restored ||
+					!this.mutationResultIsCurrent(
+						editor,
+						versionBeforeRestore,
+						sourceBeforeRestore !== sourceAfterRestore,
+						sourceAfterRestore,
+						selectionAfterRestore,
+						true,
+					)
+				) {
+					this.output.warn(`VS Code rejected ${label} undo-boundary edit`);
+					return false;
+				}
+				currentSelection = selectionAfterRestore;
+				currentPlan = mapPlanAcrossRestoredChange(currentPlan, mappingChange, sourceBeforeRestore);
+				if (currentAutoClosedPair) {
+					currentAutoClosedPair = undoCoversSyntheticClose
+						? undefined
+						: mapAutoClosedPairAcrossRestoredChange(currentAutoClosedPair, undoBase);
+				}
+				isolatedUndoBase = true;
+				this.rememberDocument(editor.document);
+			}
+			let removedAutoClose = false;
+			if (
+				currentAutoClosedPair &&
+				currentAutoClosedPair.currentEnd > currentAutoClosedPair.cursor
+			) {
+				const sourceBeforeAutoCloseRemoval = editor.document.getText();
+				const versionBeforeAutoCloseRemoval = editor.document.version;
+				const removal = {
+					currentStart: currentAutoClosedPair.cursor,
+					currentEnd: currentAutoClosedPair.currentEnd,
+					previousText: "",
+				};
+				const sourceAfterAutoCloseRemoval = replaceTextRange(
+					sourceBeforeAutoCloseRemoval,
+					removal.currentStart,
+					removal.currentEnd,
+					removal.previousText,
+				);
+				const selectionAfterAutoCloseRemoval = mapSelectionAcrossChange(currentSelection, removal);
+				const removed = await editor.edit((builder) => {
+					builder.delete(new vscode.Range(
+						editor.document.positionAt(currentAutoClosedPair!.cursor),
+						editor.document.positionAt(currentAutoClosedPair!.currentEnd),
+					));
+				}, {
+					undoStopBefore: preserveTriggerOnUndo && !isolatedUndoBase,
+					undoStopAfter: false,
+				});
+				if (
+					!removed ||
+					!this.mutationResultIsCurrent(
+						editor,
+						versionBeforeAutoCloseRemoval,
+						true,
+						sourceAfterAutoCloseRemoval,
+						selectionAfterAutoCloseRemoval,
+						true,
+					)
+				) {
+					this.output.warn(`VS Code rejected ${label} auto-close preparation edit`);
+					return false;
+				}
+				currentSelection = selectionAfterAutoCloseRemoval;
+				removedAutoClose = true;
+				currentAutoClosedPair = undefined;
+				this.rememberDocument(editor.document);
+			}
+
+			const start = editor.document.positionAt(currentPlan.start);
+			const end = editor.document.positionAt(currentPlan.end);
+			const prefix = options.block?.prefix ?? visualSelection?.linePrefix ?? getLinePrefix(editor.document, start);
+			let replacement = preserveLinePrefix(
+				currentPlan.replacement,
+				prefix,
+				visualSelection?.prefixWasSelected ?? false,
+				editor.options,
+			);
+			if(options.block?.first){
+				const lead=options.block.first;
+				replacement={insert:lead+replacement.insert,tabstops:replacement.tabstops.map(t=>({
+					...t,from:t.from+lead.length,to:t.to+lead.length
+				}))};
+			}
+			const bracketEdits = this.planProspectiveBracketEnlargements(
+				editor,
+				currentPlan,
+				replacement,
+				config,
+			);
+			// Do not let a follow-up insertion at the snippet's trailing edge
+			// move its final tabstop between the sizing command and delimiter.
+			const edge = currentPlan.start + normalizeReplacementEol(replacement, editor.document.eol).insert.length;
+			const suffixIndex = bracketEdits.findIndex(edit =>
+				edit.start === edge && edit.end === edge && edit.text.trim() === "\\right");
+			if (suffixIndex >= 0 && replacement.tabstops.some(stop => stop.from === replacement.insert.length)) {
+				const [suffix] = bracketEdits.splice(suffixIndex, 1);
+				replacement = { ...replacement, insert: replacement.insert + suffix.text };
+				for (const edit of bracketEdits) {
+					if (edit.start > edge) {
+						edit.start += suffix.text.length;
+						edit.end += suffix.text.length;
+					}
+				}
+			}
+			const sourceBeforeInsert = editor.document.getText();
+			const versionBeforeInsert = editor.document.version;
+			const normalizedReplacement = normalizeReplacementEol(replacement, editor.document.eol);
+			const sourceAfterInsert = replaceTextRange(
+				sourceBeforeInsert,
+				currentPlan.start,
+				currentPlan.end,
+				normalizedReplacement.insert,
+			);
+			const firstNormalizedTabstop = firstTabstopByIndex(normalizedReplacement);
+			const selectionAfterInsert = firstNormalizedTabstop
+				? {
+					anchor: currentPlan.start + firstNormalizedTabstop.from,
+					active: currentPlan.start + firstNormalizedTabstop.to,
+				}
+				: {
+					anchor: currentPlan.start + normalizedReplacement.insert.length,
+					active: currentPlan.start + normalizedReplacement.insert.length,
+				};
+			const undo = {
+				undoStopBefore: removedAutoClose ? false : preserveTriggerOnUndo || isolatedUndoBase,
+				undoStopAfter: bracketEdits.length === 0 && undoStopAfter,
+			};
+			// Plain text must not start a new snippet session over the parent.
+			const simple = editor.selections.length === 1 && !visualSelection && start.line === end.line &&
+				!normalizedReplacement.insert.includes("\n") && (label === "snippet" || label === "auto-fraction" || label === "notation");
+			let inserted: boolean;
+			if (simple && !replacement.tabstops.length) {
+				inserted = await editor.edit(edit => edit.replace(new vscode.Range(start, end), normalizedReplacement.insert), undo);
+				// A replacement spanning an auto-close can leave the caret at its
+				// old column inside the new command, especially for equal lengths.
+				if (inserted && label==="notation" && editor.document.version===versionBeforeInsert+1 &&
+					editor.document.getText()===sourceAfterInsert && vscode.window.activeTextEditor===editor){
+					setCursor(editor,selectionAfterInsert.active);
+				} else if (inserted && currentSelection.active < currentPlan.end &&
+					this.operationIsCurrent(editor,versionBeforeInsert+1,currentSelection) &&
+					editor.document.getText() === sourceAfterInsert) {
+					setCursor(editor,selectionAfterInsert.active);
+				}
+			} else if (options.nested || (simple && (label === "auto-fraction" || options.preserveTriggerOnUndo !== undefined))) {
+				// The editor command merges the new tab stops into the active controller.
+				editor.selection = new vscode.Selection(start, end);
+				await vscode.commands.executeCommand("editor.action.insertSnippet", {
+					snippet: toVscodeSnippet(replacement, !options.indexedSeries),
+				});
+				inserted = editor.document.getText() === sourceAfterInsert;
+			} else {
+				inserted = await editor.insertSnippet(new vscode.SnippetString(toVscodeSnippet(replacement)),
+					new vscode.Range(start, end), { keepWhitespace: true, ...undo });
+			}
+			if (!inserted) {
+				this.output.warn(`VS Code rejected ${label} edit`);
+				return false;
+			}
+			const firstTabstop = firstTabstopByIndex(replacement);
+			if (
+				autoClosedPair &&
+				firstTabstop &&
+				replacement.insert === autoClosedPair.open + autoClosedPair.close &&
+				firstTabstop.from === autoClosedPair.open.length &&
+				firstTabstop.to === firstTabstop.from
+			) {
+				const position = editor.document.positionAt(currentPlan.start + firstTabstop.from);
+				editor.selection = new vscode.Selection(position, position);
+			}
+			if (!this.mutationResultIsCurrent(
+				editor,
+				versionBeforeInsert,
+				sourceBeforeInsert !== sourceAfterInsert,
+				sourceAfterInsert,
+				selectionAfterInsert,
+				false,
+			)) {
+				this.output.warn(`Editor changed during ${label} insertion; skipping follow-up edits`);
+				return false;
+			}
+			if (label==="auto-fraction" || (label==="snippet" &&
+				this.scan(sourceAfterInsert,selectionAfterInsert.active,editor.document,config).mathBounds)) {
+				const stops=this.mathStops.get(editor.document) ?? new MathStops();
+				stops.remember(currentPlan.start,normalizedReplacement);
+				this.mathStops.set(editor.document,stops);
+			}
+			if (options.indexedSeries && normalizedReplacement.tabstops.filter(s=>s.to>s.from).length>1) {
+				this.series.set(editor,new IndexedSeries(currentPlan.start,normalizedReplacement));
+			}
+			currentSelection = selectionAfterInsert;
+			this.rememberDocument(editor.document);
+			if (bracketEdits.length > 0) {
+				const sourceBeforeBracketEnlargement = editor.document.getText();
+				const versionBeforeBracketEnlargement = editor.document.version;
+				const sourceAfterBracketEnlargement = applyTextEdits(
+					sourceBeforeBracketEnlargement,
+					bracketEdits,
+				);
+				const selectionAfterBracketEnlargement = mapSelectionAcrossTextEdits(
+					currentSelection,
+					bracketEdits,
+				);
+				if (
+					!await this.applyBracketEnlargements(editor, bracketEdits, undoStopAfter) ||
+					!this.mutationResultIsCurrent(
+						editor,
+						versionBeforeBracketEnlargement,
+						true,
+						sourceAfterBracketEnlargement,
+						selectionAfterBracketEnlargement,
+						false,
+					)
+				) {
+					this.output.warn(`VS Code rejected ${label} bracket-enlargement edit`);
+					return false;
+				}
+			}
+			return true;
+		} finally {
+			this.mutatingDocuments.delete(key);
+			this.rememberDocument(editor.document);
+		}
+	}
+
+	private planProspectiveBracketEnlargements(
+		editor: vscode.TextEditor,
+		plan: EditPlan,
+		replacement: ResultInsert,
+		config: LatexSuiteConfig,
+	): TextEditPlan[] {
+		if (
+			!config.bracketEnlargement.enabled ||
+			!config.bracketEnlargement.triggers.some((trigger) => replacement.insert.includes(trigger))
+		) {
+			return [];
+		}
+		const prospectiveReplacement = normalizeReplacementEol(replacement, editor.document.eol);
+		const current = editor.document.getText();
+		const source = current.slice(0, plan.start) + prospectiveReplacement.insert + current.slice(plan.end);
+		const firstTabstop = firstTabstopByIndex(prospectiveReplacement);
+		const cursor = plan.start + (firstTabstop?.from ?? prospectiveReplacement.insert.length);
+		const context = scanContext(source, cursor, {
+			language: editor.document.languageId === "latex" ? "latex" : "markdown",
+			mathFenceLanguages: config.forceMathLanguages,
+		});
+		return context.innerMathBounds
+			? planBracketEnlargements(
+				source,
+				context.innerMathBounds,
+				config.bracketEnlargement.triggers,
+				config.bracketEnlargement.insertSpaces,
+			)
+			: [];
+	}
+
+	private async applyBracketEnlargements(
+		editor: vscode.TextEditor,
+		edits: readonly TextEditPlan[],
+		undoStopAfter: boolean,
+	): Promise<boolean> {
+		return editor.edit((builder) => {
+			for (const edit of edits) {
+				builder.replace(
+					new vscode.Range(editor.document.positionAt(edit.start), editor.document.positionAt(edit.end)),
+					edit.text,
+				);
+			}
+		}, { undoStopBefore: false, undoStopAfter });
+	}
+
+	private async runRecursiveExpansions(editor: vscode.TextEditor, closeUndoGroup: boolean): Promise<void> {
+		try {
+			for (let pass = 0; ; pass += 1) {
+				if (!this.usableEditor(editor) || !editor.selection.isEmpty) {
+					break;
+				}
+				const config = getConfig(editor.document);
+				const expectedConfiguration = this.configurationGeneration;
+				if (!config.enabled || !config.snippets.enabled || pass >= config.snippets.recursionLimit) {
+					break;
+				}
+				const expanded = await this.tryAutomaticExpansion(
+					editor,
+					editor.document.offsetAt(editor.selection.active),
+					config,
+					editor.document.version,
+					captureSelection(editor),
+					expectedConfiguration,
+					{ preserveTriggerOnUndo: false },
+				);
+				if (!expanded) {
+					break;
+				}
+			}
+		} finally {
+			if (closeUndoGroup) {
+				await this.closeUndoGroup(editor);
+			}
+		}
+	}
+
+	private async closeUndoGroup(editor: vscode.TextEditor): Promise<void> {
+		const key = editor.document.uri.toString();
+		this.mutatingDocuments.add(key);
+		try {
+			const closed = await editor.edit(
+				(builder) => builder.insert(editor.selection.active, ""),
+				{ undoStopBefore: false, undoStopAfter: true },
+			);
+			if (!closed) {
+				this.output.warn("VS Code rejected recursive-expansion undo boundary");
+			}
+		} finally {
+			this.mutatingDocuments.delete(key);
+			this.rememberDocument(editor.document);
+		}
+	}
+
+	private async runAutoFractionCommand(): Promise<boolean> {
+		const editor = vscode.window.activeTextEditor;
+		if (!this.usableEditor(editor)) {
+			return false;
+		}
+		const config = getConfig(editor.document);
+		if (!config.enabled || !config.autoFraction.enabled) {
+			return false;
+		}
+		const source = editor.document.getText();
+		const start = editor.document.offsetAt(editor.selection.start);
+		const end = editor.document.offsetAt(editor.selection.end);
+		const context = this.scan(source, end, editor.document, config);
+		const plan = planAutoFraction(
+			source,
+			end,
+			context,
+			config.autoFraction,
+			editor.selection.isEmpty ? undefined : { start, end, text: source.slice(start, end) },
+			end,
+		);
+		return plan
+			? this.applyPlan(
+				editor,
+				plan,
+				config,
+				editor.document.version,
+				captureSelection(editor),
+				"auto-fraction",
+			)
+			: false;
+	}
+
+	private canReturn(editor:vscode.TextEditor): boolean {
+		const point = this.exitPoint;
+		return point?.editor === editor && editor.selections.length === 1 && editor.selection.isEmpty &&
+			editor.document.offsetAt(editor.selection.active) === point.outside;
+	}
+
+	private previousStop(editor:vscode.TextEditor):number|null {
+		if (!editor.selection.isEmpty || editor.selections.length!==1) {return null;}
+		const doc=editor.document;
+		const stops=this.mathStops.get(doc);
+		if (!stops) {return null;}
+		const cursor=doc.offsetAt(editor.selection.active);
+		const bounds=this.scan(doc.getText(),cursor,doc,getConfig(doc)).mathBounds;
+		return bounds ? stops.nearest(cursor,bounds,-1) : null;
+	}
+
+	private returnToMath(): boolean {
+		const editor = vscode.window.activeTextEditor;
+		const point = this.exitPoint;
+		if (!editor) {return false;}
+		const target=point && this.canReturn(editor) ? point.inside : this.previousStop(editor);
+		if (target===null) {return false;}
+		this.exitPoint = undefined;
+		setCursor(editor,target);
+		void this.refreshContextKeys();
+		return true;
+	}
+
+	private async runContextualTab(markdownList = false): Promise<void> {
+		// Delegate ordinary list indentation only after checking the live text.
+		// A cached "can expand" key can lag one character behind fast typing.
+		const fallback = markdownList ? "markdown.extension.onTabKey" : "tab";
+		const editor = vscode.window.activeTextEditor;
+		if (!this.usableEditor(editor)) {
+			await vscode.commands.executeCommand(fallback);
+			return;
+		}
+		const config = getConfig(editor.document);
+		if (!config.enabled) {
+			await vscode.commands.executeCommand(fallback);
+			return;
+		}
+		const commandVersion = editor.document.version;
+		const commandSelection = captureSelection(editor);
+		const commandConfiguration = this.configurationGeneration;
+		if (config.snippets.enabled) {
+			if (await this.expandSnippet(editor)) {
+				return;
+			}
+			if (
+				commandConfiguration !== this.configurationGeneration ||
+				!this.operationIsCurrent(editor, commandVersion, commandSelection)
+			) {
+				return;
+			}
+		}
+		if (!editor.selection.isEmpty) {
+			await vscode.commands.executeCommand(fallback);
+			return;
+		}
+		const source = editor.document.getText();
+		const cursor = editor.document.offsetAt(editor.selection.active);
+		const context = this.scan(source, cursor, editor.document, config);
+		const matrix = config.matrixShortcuts.enabled ? getMatrixScope(context, config.matrixShortcuts) : null;
+		if (context.mathBounds && config.tabOut.enabled) {
+			const next=this.mathStops.get(editor.document)?.nearest(cursor,context.mathBounds,1);
+			if(typeof next==="number"){
+				// Preserve closer exits inside a field before visiting its next sibling.
+				const close=findTabOutTarget(source,cursor,context.innerMathBounds??context.mathBounds,config.tabOut.closingSymbols);
+				// A TeX argument boundary is not an editable location between fields.
+				const argument=close!==null && source[close-1]==="}" &&
+					!this.pairedBrackets.get(editor.document)?.hasClose(close-1);
+				setCursor(editor,close===null || argument ? next : Math.min(next,close));
+				return;
+			}
+		}
+		if(matrix && config.tabOut.enabled && context.mathBounds?.closed && this.atLayoutEnd(source,cursor,context.mathBounds)){
+			await this.finishEquation(editor,context.mathBounds,cursor);
+			return;
+		}
+		if (matrix && context.innerMathBounds && config.tabOut.enabled) {
+			const target = findUnenclosedClosingTarget(source, cursor, context.innerMathBounds, config.tabOut.closingSymbols);
+			if (target !== null) {
+				setCursor(editor, target);
+				return;
+			}
+		}
+		if (matrix) {
+			await this.applyTextEdit(editor, planMatrixCell(cursor));
+			return;
+		}
+		if (await this.navigateBracketOrEquation(editor)) {
+			return;
+		}
+		if (
+			commandConfiguration !== this.configurationGeneration ||
+			!this.operationIsCurrent(editor, commandVersion, commandSelection)
+		) {
+			return;
+		}
+		await vscode.commands.executeCommand(fallback);
+	}
+
+	private equationTail(source:string,cursor:number,bounds:MathBounds) {
+		const tail=source.slice(cursor,bounds.inner_end);
+		if(!tail.includes("\n")) {return tail;}
+		const lineStart=source.lastIndexOf("\n",bounds.outer_start-1)+1;
+		const prefix=markdownContainer(source.slice(lineStart,bounds.outer_start)).prefix;
+		return prefix.includes(">") ? tail.split("\n"+prefix).join("\n") : tail;
+	}
+
+	private atLayoutEnd(source:string,cursor:number,bounds:MathBounds) {
+		return /^(?:\s*\\end\{(?:aligned|gathered|cases|split)\}\s*)+$/.test(this.equationTail(source,cursor,bounds));
+	}
+
+	private async navigateBracketOrEquation(editor = vscode.window.activeTextEditor, immediateOnly = false): Promise<boolean> {
+		if (!this.usableEditor(editor) || !editor.selection.isEmpty) {
+			return false;
+		}
+		const config = getConfig(editor.document);
+		if (!config.enabled || !config.tabOut.enabled) {
+			return false;
+		}
+		const source = editor.document.getText();
+		const cursor = editor.document.offsetAt(editor.selection.active);
+		const context = this.scan(source, cursor, editor.document, config);
+		// A trailing aligned environment and its enclosing $$ share one exit.
+		const outer = context.mathBounds;
+		const atLayoutEnd = outer?.closed && this.atLayoutEnd(source,cursor,outer);
+		const bounds = atLayoutEnd ? outer : context.innerMathBounds;
+		if (!bounds) {
+			return false;
+		}
+		const target = findTabOutTarget(source, cursor, bounds, config.tabOut.closingSymbols, immediateOnly);
+		if (target !== null) {
+			setCursor(editor, target);
+			return true;
+		}
+		if (immediateOnly) { return false; }
+		const remaining=this.equationTail(source,cursor,bounds);
+		if (config.tabOut.exitEquationOnlyAtEndOfLine && remaining.trim() && !atLayoutEnd) {
+			return false;
+		}
+		if (!bounds.closed) {
+			return false;
+		}
+		return this.finishEquation(editor,bounds,cursor);
+	}
+
+	private async finishEquation(editor:vscode.TextEditor,bounds:MathBounds,cursor:number) {
+		const source=editor.document.getText();
+		let inside = cursor;
+		if (!source.slice(bounds.outer_start, bounds.outer_end).includes("\n")) {
+			setCursor(editor, bounds.outer_end);
+		} else {
+			const line = editor.document.lineAt(editor.selection.active.line);
+			inside = Math.min(cursor, editor.document.offsetAt(line.range.start) + line.text.trimEnd().length);
+			this.exiting = editor;
+			try {
+				if (!await this.exitMultilineEquation(editor, bounds.outer_start, bounds.outer_end, cursor)) { return false; }
+			} finally { this.exiting = undefined; }
+		}
+		this.exitPoint = {editor, inside, outside:editor.document.offsetAt(editor.selection.active)};
+		await this.formatter.onTabExit(editor,bounds);
+		await this.refreshContextKeys();
+		return true;
+	}
+
+	private async exitMultilineEquation(
+		editor: vscode.TextEditor,
+		outerStart: number,
+		outerEnd: number,
+		cursor: number,
+	): Promise<boolean> {
+		const document = editor.document;
+		const startLine = document.lineAt(document.positionAt(outerStart).line);
+		const endLine = document.lineAt(document.positionAt(outerEnd).line);
+		const currentLine = document.lineAt(document.positionAt(cursor).line);
+		const indentation = document.languageId==="latex" ? startLine.text.match(/^\s*/)?.[0]??"" :
+			markdownContainer(startLine.text.slice(0,document.positionAt(outerStart).character)).prefix;
+		const trimmedCurrentLine = currentLine.text.trimEnd();
+		const trimStart = currentLine.range.start.translate(0, trimmedCurrentLine.length);
+		const hasTrailingWhitespace = trimmedCurrentLine.length !== currentLine.text.length;
+		// Never land in existing prose. Reuse a blank line, including the
+		// empty line after a final newline, so repeated returns are idempotent.
+		const targetLine=endLine.lineNumber+1;
+		const targetColumn=indentation.length;
+		const nextLine=targetLine<document.lineCount ? document.lineAt(targetLine) : undefined;
+		const blank=nextLine && (nextLine.isEmptyOrWhitespace || nextLine.text.trimEnd()===indentation.trimEnd());
+		const appendLine=!blank;
+		const normalizeBlankLine = blank && nextLine.text !== indentation;
+		if (!appendLine && !normalizeBlankLine && !hasTrailingWhitespace) {
+			setCursor(editor, document.offsetAt(new vscode.Position(targetLine, targetColumn)));
+			return true;
+		}
+
+		const key = document.uri.toString();
+		this.mutatingDocuments.add(key);
+		try {
+			const edited = await editor.edit((builder) => {
+				const combineTrimAndAppend = appendLine &&
+					hasTrailingWhitespace &&
+					currentLine.lineNumber === endLine.lineNumber;
+				if (combineTrimAndAppend) {
+					builder.replace(new vscode.Range(trimStart, currentLine.range.end), `\n${indentation}`);
+				} else {
+					if (hasTrailingWhitespace) {
+						builder.delete(new vscode.Range(trimStart, currentLine.range.end));
+					}
+					if (appendLine) {
+						builder.insert(endLine.range.end, `\n${indentation}`);
+					}
+				}
+				if (normalizeBlankLine && nextLine) {
+					builder.replace(nextLine.range, indentation);
+				}
+			});
+			if (!edited) {
+				return false;
+			}
+			setCursor(editor, document.offsetAt(new vscode.Position(targetLine, targetColumn)));
+			return true;
+		} finally {
+			this.mutatingDocuments.delete(key);
+			this.rememberDocument(document);
+		}
+	}
+
+	private async insertMatrixCell(): Promise<boolean> {
+		const editor = vscode.window.activeTextEditor;
+		if (!this.usableEditor(editor) || !editor.selection.isEmpty) {
+			return false;
+		}
+		const config = getConfig(editor.document);
+		const source = editor.document.getText();
+		const cursor = editor.document.offsetAt(editor.selection.active);
+		const context = this.scan(source, cursor, editor.document, config);
+		if (!config.enabled || !config.matrixShortcuts.enabled || !getMatrixScope(context, config.matrixShortcuts)) {
+			return false;
+		}
+		return this.applyTextEdit(editor, planMatrixCell(cursor));
+	}
+
+	private async insertMatrixNewline(): Promise<boolean> {
+		const editor = vscode.window.activeTextEditor;
+		if (!this.usableEditor(editor) || !editor.selection.isEmpty) {
+			return false;
+		}
+		const config = getConfig(editor.document);
+		const source = editor.document.getText();
+		const cursor = editor.document.offsetAt(editor.selection.active);
+		const context = this.scan(source, cursor, editor.document, config);
+		const scope = config.enabled && config.matrixShortcuts.enabled
+			? getMatrixScope(context, config.matrixShortcuts)
+			: null;
+		if (!scope) {
+			return false;
+		}
+		return this.applyPlan(
+			editor,
+			planMatrixNewline(source, cursor, scope),
+			config,
+			editor.document.version,
+			captureSelection(editor),
+			"matrix row",
+		);
+	}
+
+	private async insertMatrixNewlineFromKeybinding(): Promise<boolean> {
+		const editor = vscode.window.activeTextEditor;
+		const version = editor?.document.version;
+		const selection = editor && this.usableEditor(editor) ? captureSelection(editor) : undefined;
+		const handled = await this.insertMatrixNewline();
+		if (
+			!handled &&
+			editor &&
+			version !== undefined &&
+			selection &&
+			this.operationIsCurrent(editor, version, selection)
+		) {
+			await vscode.commands.executeCommand("type", { text: "\n" });
+		}
+		return handled;
+	}
+
+	private async exitMatrix(): Promise<boolean> {
+		const editor = vscode.window.activeTextEditor;
+		if (!this.usableEditor(editor) || !editor.selection.isEmpty) {
+			return false;
+		}
+		const config = getConfig(editor.document);
+		const source = editor.document.getText();
+		const cursor = editor.document.offsetAt(editor.selection.active);
+		const context = this.scan(source, cursor, editor.document, config);
+		const scope = config.enabled && config.matrixShortcuts.enabled
+			? getMatrixScope(context, config.matrixShortcuts)
+			: null;
+		if (!scope) {
+			return false;
+		}
+		setCursor(editor, matrixExitTarget(source, cursor, scope));
+		return true;
+	}
+
+	private async exitMatrixFromKeybinding(): Promise<boolean> {
+		const editor = vscode.window.activeTextEditor;
+		const version = editor?.document.version;
+		const selection = editor && this.usableEditor(editor) ? captureSelection(editor) : undefined;
+		const handled = await this.exitMatrix();
+		if (
+			!handled &&
+			editor &&
+			version !== undefined &&
+			selection &&
+			this.operationIsCurrent(editor, version, selection)
+		) {
+			await vscode.commands.executeCommand("type", { text: "\n" });
+		}
+		return handled;
+	}
+
+	private async applyTextEdit(editor: vscode.TextEditor, edit: { start: number; end: number; text: string }): Promise<boolean> {
+		const key = editor.document.uri.toString();
+		this.mutatingDocuments.add(key);
+		try {
+			return await editor.edit((builder) => builder.replace(
+				new vscode.Range(editor.document.positionAt(edit.start), editor.document.positionAt(edit.end)),
+				edit.text,
+			));
+		} finally {
+			this.mutatingDocuments.delete(key);
+			this.rememberDocument(editor.document);
+		}
+	}
+
+	private scan(source: string, offset: number, document: vscode.TextDocument, config: LatexSuiteConfig): CursorContext {
+		const mathFenceLanguages = config.forceMathLanguages.join("\u0000");
+		if (
+			this.lastScan?.document === document &&
+			this.lastScan.version === document.version &&
+			this.lastScan.source === source &&
+			this.lastScan.mathFenceLanguages === mathFenceLanguages
+		) {
+			return this.lastScan.context.at(offset);
+		}
+		const context = parseContext(source, {
+			language: document.languageId === "latex" || /\.tex$/i.test(document.uri.path) ? "latex" : "markdown",
+			mathFenceLanguages: config.forceMathLanguages,
+		});
+		this.lastScan = {
+			document,
+			version: document.version,
+			source,
+			mathFenceLanguages,
+			context,
+		};
+		return context.at(offset);
+	}
+
+	private matchSafely(
+		snippets: SnippetBundle["snippets"],
+		context: MatchContext<SnippetFunctionAdapter>,
+	): SnippetMatch<SnippetFunctionAdapter> | null {
+		try {
+			return matchFirstSnippet(snippets, context);
+		} catch (error) {
+			this.output.error(`Snippet replacement failed: ${errorDetail(error)}`);
+			return null;
+		}
+	}
+
+	private matchContext(
+		document: vscode.TextDocument,
+		source: string,
+		cursor: number,
+		context: CursorContext,
+		config: LatexSuiteConfig,
+		automatic?: boolean,
+	): MatchContext<SnippetFunctionAdapter> {
+		return {
+			before: source.slice(0, cursor),
+			after: source.slice(cursor),
+			mode: context.mode,
+			scopes: context.latexStack,
+			automatic,
+			wordDelimiters: config.snippets.wordDelimiters,
+			adapter: createFunctionAdapter(document, source, cursor, cursor),
+		};
+	}
+
+	private async getBundle(document: vscode.TextDocument, config: LatexSuiteConfig): Promise<SnippetBundle> {
+		const bundle = await this.repository.get(document, config);
+		if (!this.disposed && bundle.customSourcesSkipped && !this.warnedAboutTrust) {
+			this.warnedAboutTrust = true;
+			void vscode.window.showWarningMessage(
+				"MathGlide did not execute custom snippets because this workspace is not trusted.",
+			);
+		}
+		return bundle;
+	}
+
+	private usableEditor(editor: vscode.TextEditor | undefined): editor is vscode.TextEditor {
+		return Boolean(!this.disposed && editor && !editor.document.isClosed && isSupportedDocument(editor.document) && editor.selections.length === 1);
+	}
+
+	private operationIsCurrent(
+		editor: vscode.TextEditor,
+		expectedVersion: number,
+		expectedSelection: EditorSelectionSnapshot,
+	): boolean {
+		return !this.disposed && !editor.document.isClosed && vscode.window.activeTextEditor === editor &&
+			editor.document.version === expectedVersion &&
+			editor.selections.length === 1 &&
+			selectionMatches(editor, expectedSelection);
+	}
+
+	private mutationResultIsCurrent(
+		editor: vscode.TextEditor,
+		versionBefore: number,
+		contentChanged: boolean,
+		expectedSource: string,
+		expectedSelection: EditorSelectionSnapshot,
+		requireSingleSelection: boolean,
+	): boolean {
+		const versionDelta = editor.document.version - versionBefore;
+		return !this.disposed && !editor.document.isClosed && vscode.window.activeTextEditor === editor &&
+			(!contentChanged || versionDelta === 1) &&
+			versionDelta >= 0 &&
+			versionDelta <= 1 &&
+			editor.document.getText() === expectedSource &&
+			(!requireSingleSelection || editor.selections.length === 1) &&
+			selectionBoundsMatch(
+				captureSelection(editor),
+				Math.min(expectedSelection.anchor, expectedSelection.active),
+				Math.max(expectedSelection.anchor, expectedSelection.active),
+			);
+	}
+
+	private async waitForCollapsedSelection(
+		editor: vscode.TextEditor,
+		expectedVersion: number,
+		expectedOffset: number,
+	): Promise<boolean> {
+		const isCurrent = () => !this.disposed && !editor.document.isClosed && vscode.window.activeTextEditor === editor &&
+			editor.document.version === expectedVersion &&
+			editor.selections.length === 1;
+		if (!isCurrent()) {
+			return false;
+		}
+		if (isCollapsedAt(editor, expectedOffset)) {
+			return true;
+		}
+		return new Promise<boolean>((resolve) => {
+			const disposables: vscode.Disposable[] = [];
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const finish = (result: boolean) => {
+				if (timer !== undefined) {
+					clearTimeout(timer);
+				}
+				for (const disposable of disposables) {
+					disposable.dispose();
+				}
+				resolve(result);
+			};
+			disposables.push(
+				this.shutdown.token.onCancellationRequested(() => finish(false)),
+				vscode.window.onDidChangeTextEditorSelection((event) => {
+					if (event.textEditor === editor && isCurrent() && isCollapsedAt(editor, expectedOffset)) {
+						finish(true);
+					}
+				}),
+				vscode.window.onDidChangeActiveTextEditor(() => {
+					if (!isCurrent()) {
+						finish(false);
+					}
+				}),
+				vscode.workspace.onDidChangeTextDocument((event) => {
+					if (event.document === editor.document && editor.document.version !== expectedVersion) {
+						finish(false);
+					}
+				}),
+			);
+			timer = setTimeout(() => finish(isCurrent() && isCollapsedAt(editor, expectedOffset)), 250);
+		});
+	}
+
+	private async waitForAutoCloseSettlement(
+		editor: vscode.TextEditor,
+		operation: AutoClosedPairOperation,
+		expectedConfiguration: number,
+	): Promise<{ version: number; materializedPair?: AutoClosedPairOperation } | null> {
+		const isCurrent = () => !this.disposed && !editor.document.isClosed && expectedConfiguration === this.configurationGeneration &&
+			vscode.window.activeTextEditor === editor &&
+			editor.selections.length === 1 &&
+			isCollapsedAt(editor, operation.cursor);
+		const materializedPair = (): AutoClosedPairOperation | undefined => {
+			if (!operation.syntheticClose || !isCurrent()) {
+				return undefined;
+			}
+			return editor.document.getText().startsWith(operation.close, operation.cursor)
+				? { ...operation, currentEnd: operation.cursor + operation.close.length }
+				: undefined;
+		};
+		if (!isCurrent()) {
+			return null;
+		}
+		const alreadyMaterialized = materializedPair();
+		if (alreadyMaterialized || !operation.syntheticClose) {
+			return { version: editor.document.version, materializedPair: alreadyMaterialized };
+		}
+
+		const initialVersion = editor.document.version;
+		return new Promise((resolve) => {
+			const disposables: vscode.Disposable[] = [];
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const finish = (result: { version: number; materializedPair?: AutoClosedPairOperation } | null) => {
+				if (timer !== undefined) {
+					clearTimeout(timer);
+				}
+				for (const disposable of disposables) {
+					disposable.dispose();
+				}
+				resolve(result);
+			};
+			const check = () => {
+				if (!isCurrent()) {
+					finish(null);
+					return;
+				}
+				const settled = materializedPair();
+				if (settled) {
+					finish({ version: editor.document.version, materializedPair: settled });
+				}
+			};
+			disposables.push(
+				this.shutdown.token.onCancellationRequested(() => finish(null)),
+				vscode.workspace.onDidChangeTextDocument((event) => {
+					if (event.document !== editor.document) {
+						return;
+					}
+					if (editor.document.version !== initialVersion && !materializedPair()) {
+						finish(null);
+						return;
+					}
+					check();
+				}),
+				vscode.window.onDidChangeTextEditorSelection((event) => {
+					if (event.textEditor === editor) {
+						check();
+					}
+				}),
+				vscode.window.onDidChangeActiveTextEditor(() => check()),
+				vscode.workspace.onDidChangeConfiguration(() => {
+					if (expectedConfiguration !== this.configurationGeneration) {
+						finish(null);
+					}
+				}),
+			);
+			timer = setTimeout(() => {
+				if (!isCurrent()) {
+					finish(null);
+					return;
+				}
+				finish({ version: editor.document.version, materializedPair: materializedPair() });
+			}, 250);
+		});
+	}
+
+	private async refreshContextKeys(): Promise<void> {
+		try {
+			await this.updateContextKeys();
+		} catch (error) {
+			this.reportAsyncFailure("Context refresh failed", error);
+		}
+	}
+
+	private async updateContextKeys(): Promise<void> {
+		const editor = vscode.window.activeTextEditor;
+		await vscode.commands.executeCommand("setContext", "ultraSnips.canReturnToMath",
+			Boolean(!this.disposed && editor && (this.canReturn(editor) || this.previousStop(editor)!==null)));
+		let inMatrix = false, listContinuation=false, inMath=false,canCommit=false;
+		let hint:ReturnType<typeof formulaInput>;
+		let frames:ParameterFrame[]=[];
+		let hintMode:HintMode="off";
+		if (this.usableEditor(editor) && editor.selection.isEmpty) {
+			const config = getConfig(editor.document);
+			if (config.enabled) {
+				const source = editor.document.getText();
+				const cursor = editor.document.offsetAt(editor.selection.active);
+				const context = this.scan(source, cursor, editor.document, config);
+				inMath=acceptsMath(context);
+				if(inMath && notationEnabled(config)){
+					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-257),cursor);
+					if(!this.repository.templates.size && prefix.includes(" ")){
+						const version=editor.document.version,selection=captureSelection(editor);
+						await this.getBundle(editor.document,config);
+						if(!this.operationIsCurrent(editor,version,selection)){return;}
+					}
+					hintMode=config.parameterHints;
+					if(hintMode!=="off"){frames=parameterPath(prefix,this.repository.templates);}
+					if(source[cursor-1]===" "){canCommit=!!formulaInput(this.repository.templates,source,context,config,true);}
+					else if(source.slice(Math.max(0,cursor-256),cursor).includes("{")){hint=formulaInput(this.repository.templates,source,context,config);}
+				}
+				listContinuation=!!afterListFormula(editor,context,offset=>this.scan(source,offset,editor.document,config));
+				inMatrix = config.matrixShortcuts.enabled && getMatrixScope(context, config.matrixShortcuts) !== null;
+			}
+		}
+		this.hints.show(editor,hint);
+		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing);
+		await vscode.commands.executeCommand("setContext","ultraSnips.selectedNotation",
+			!!(this.usableEditor(editor) && !editor.selection.isEmpty && this.selectedNotation(editor)));
+		await vscode.commands.executeCommand("setContext","ultraSnips.canCommit",canCommit);
+		await vscode.commands.executeCommand(
+			"setContext", "ultraSnips.supportedDocument",
+			Boolean(!this.disposed && editor && isSupportedDocument(editor.document)),
+		);
+		await vscode.commands.executeCommand("setContext", "ultraSnips.inMath", inMath);
+		await vscode.commands.executeCommand("setContext", "ultraSnips.inMatrix", inMatrix);
+		await vscode.commands.executeCommand("setContext", "ultraSnips.listContinuation", listContinuation);
+	}
+
+	private async reloadSnippets(): Promise<void> {
+		this.repository.clear();
+		const editor = vscode.window.activeTextEditor;
+		if (editor && isSupportedDocument(editor.document)) {
+			const expectedConfiguration = this.configurationGeneration;
+			const bundle = await this.getBundle(editor.document, getConfig(editor.document));
+			if (
+				expectedConfiguration !== this.configurationGeneration ||
+				!this.repository.isCurrent(bundle)
+			) {
+				return;
+			}
+			if (bundle.errors.length === 0) {
+				void vscode.window.showInformationMessage(`MathGlide loaded ${bundle.snippets.length} snippets.`);
+			} else {
+				void vscode.window.showWarningMessage(
+					`MathGlide loaded ${bundle.snippets.length} snippets with ${bundle.errors.length} error(s). See the output channel.`,
+				);
+			}
+		}
+		void this.refreshContextKeys();
+	}
+
+	private async addSourceFile(setting: "snippets.files" | "snippets.variableFiles"): Promise<void> {
+		const document = vscode.window.activeTextEditor?.document;
+		const folder = (document && vscode.workspace.getWorkspaceFolder(document.uri))
+			?? vscode.workspace.workspaceFolders?.[0];
+		const variableFile = setting === "snippets.variableFiles";
+		const selected = await vscode.window.showOpenDialog({
+			title: variableFile ? "Add MathGlide Variable File" : "Add MathGlide Snippet File",
+			openLabel: "Add File",
+			canSelectFiles: true,
+			canSelectFolders: false,
+			canSelectMany: false,
+			defaultUri: folder?.uri,
+		});
+		if (!selected?.length || this.disposed) {
+			return;
+		}
+		const configuration = vscode.workspace.getConfiguration("ultraSnips", folder?.uri);
+		const selectedFile = selected[0];
+		const file = selectedFile.scheme === "file" ? selectedFile.fsPath : selectedFile.toString();
+		// Never copy effective workspace overrides into User settings.
+		const files = configuration.inspect<string[]>(setting)?.globalValue ?? [];
+		const identity = (uri: vscode.Uri) => uri.scheme === "file" ? vscode.Uri.file(uri.fsPath).toString() : uri.toString();
+		const alreadyConfigured = files.some(entry => {
+			if (entry === file) {
+				return true;
+			}
+			try {
+				const uri = path.isAbsolute(entry) ? vscode.Uri.file(entry) : vscode.Uri.parse(entry, true);
+				return identity(uri) === identity(selectedFile);
+			} catch {
+				return false;
+			}
+		});
+		if (!alreadyConfigured) {
+			await configuration.update(setting, [...files, file], vscode.ConfigurationTarget.Global);
+		}
+		if (this.disposed) {
+			return;
+		}
+		this.repository.clear();
+		await this.refreshContextKeys();
+		const values = configuration.inspect<string[]>(setting);
+		const overrideNote = values?.workspaceValue !== undefined || values?.workspaceFolderValue !== undefined
+			? " Existing workspace settings override this User setting."
+			: "";
+		void vscode.window.showInformationMessage(`MathGlide file configured in User settings.${overrideNote}`);
+	}
+
+	private async toggleEnabled(): Promise<void> {
+		const editor = vscode.window.activeTextEditor;
+		const scope = editor?.document;
+		const configuration = vscode.workspace.getConfiguration("ultraSnips", scope);
+		const enabled = configuration.get("enabled", true);
+		const target = scope && vscode.workspace.getWorkspaceFolder(scope.uri)
+			? vscode.ConfigurationTarget.WorkspaceFolder
+			: vscode.workspace.workspaceFile || (vscode.workspace.workspaceFolders?.length ?? 0) > 0
+				? vscode.ConfigurationTarget.Workspace
+				: vscode.ConfigurationTarget.Global;
+		await configuration.update("enabled", !enabled, target);
+		void vscode.window.showInformationMessage(`MathGlide typing shortcuts ${enabled ? "disabled" : "enabled"}.`);
+	}
+}

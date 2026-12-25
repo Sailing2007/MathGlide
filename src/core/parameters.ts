@@ -1,0 +1,330 @@
+import {ArrayNode} from "./nodes";
+import type {Snippet} from "./snippets";
+import type {ResultInsert,TabstopSpec} from "./nodes";
+import {parseNotation} from "./notation";
+
+type Vocabulary=Parameters<typeof parseNotation>[1];
+type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
+export type Templates=ReadonlyMap<string,Template>;
+type Dot={offset:number;depth:number;open?:boolean};
+type Parsed=ResultInsert & {code:string;start:number;dots:Dot[];missing:number;safe:boolean};
+
+// Compile static, opt-in templates once. No calls to dynamic replacements.
+export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
+	const map=new Map<string,Template>();
+	const reserved=new Set(snippets.map(s=>s.description.split(" | ")[0]).filter(word=>/^[a-zA-Z0-9]+$/.test(word)));
+	function compile(label:string,kind:string,template:ResultInsert):Template|undefined{
+		const last=template.tabstops.at(-1);
+		if(!last || last.from!==template.insert.length || template.insert.includes("\n")){return;}
+		return {...template,label,kind,reserved,count:last.index[0]};
+	}
+	for(const s of snippets){
+		if(typeof s.replacement==="function"){continue;}
+		const name=s.description.split(" | ")[0];
+		const kind=s.source.parameterKind;
+		let base=kind?compile(name,kind,s.replacement.applyInsert()):undefined;
+		for(const layout of s.source.parameterVariants??[]){
+			if(!layout.parameterKind){continue;}
+			const label=layout.description.split(" | ")[0];
+			const variant=compile(label,layout.parameterKind,new ArrayNode(layout.replacement).applyInsert());
+			if(base){base.variant=variant;}
+			else if(variant){base={...variant,label:name};}
+		}
+		if(base){map.set(name,base);}
+	}
+	return map;
+}
+
+// Supplied fields disappear from the Tab sequence. Repeated references
+// share an index, including when earlier fields were deliberately skipped.
+function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string):ResultInsert{
+	let insert="",end=0;
+	const tabstops:TabstopSpec[]=[];
+	const live=new Map<string,number>();
+	function add(key:string,from:number,to:number){
+		if(!live.has(key)){live.set(key,live.size);}
+		tabstops.push({index:[live.get(key)!],from,to});
+	}
+	for(const stop of t.tabstops){
+		const id=stop.index[0];
+		insert+=t.insert.slice(end,stop.from);
+		end=stop.to;
+		const value=values[id];
+		const from=insert.length;
+		if(value){
+			// The parent owns the final exit. Child fields keep their links.
+			for(const child of value.tabstops.slice(0,-1)){
+				add(id+"."+child.index.join("."),from+child.from,from+child.to);
+			}
+			insert+=value.insert;
+		}else if(id!==t.count){
+			insert+=t.insert.slice(stop.from,end);
+			add(String(id),from,insert.length);
+		}
+		if(direction && id===1){insert+="^{"+direction+"}";}
+		if(id===t.count && live.size){add("exit",insert.length,insert.length);}
+	}
+	return {insert:insert+t.insert.slice(end),tabstops};
+}
+
+// Single top-level spaces split fields. Group contents stay intact.
+function fields(text:string,partial=false){
+	const result:{raw:string;at:number}[]=[];
+	const stack:string[]=[];
+	let at=0;
+	for(let i=0;i<=text.length;i++){
+		const c=text[i];
+		if(c==="\\" && /[{}()[\] ]/.test(text[i+1]??"")){i++;continue;}
+		if(c==="{" || c==="(" || c==="["){
+			if(stack.length===12){return;}
+			stack.push(c==="{"?"}":c==="("?")":"]");
+		}else if(c==="}" || c===")" || c==="]"){
+			if(stack.pop()!==c){return;}
+		}else if((!stack.length && c===" ") || i===text.length){
+			if((at===i && !(partial && i===text.length)) || result.length>=16){return;}
+			const raw=text.slice(at,i);
+			if(/^\?{2,}$/.test(raw)){
+				if(result.length+raw.length>16){return;}
+				for(let offset=at;offset<i;offset++){result.push({raw:"?",at:offset});}
+			}else{result.push({raw,at});}
+			at=i+1;
+		}
+	}
+	return stack.length && !partial?undefined:result;
+}
+
+const headPattern=/(?<![a-zA-Z0-9_\\^.])[a-zA-Z][a-zA-Z0-9]{1,15}(?= )/g;
+
+function head(word:string,templates:Templates){
+	let code=word;
+	let preset:string[]=[];
+	if(!templates.has(code)){
+		const bounds=word.match(/^([A-Za-z]+)([0-9])([0-9]|oo)$/);
+		const range=word.match(/^([A-Za-z]+)([0-9])([a-zA-Z]|oo)$/);
+		const limit=word.match(/^([A-Za-z]+)([A-Za-z])([0-9]|oo)$/);
+		if(bounds && templates.get(bounds[1])?.kind==="bounds"){
+			code=bounds[1];preset=bounds.slice(2);
+		}else if(range && templates.get(range[1])?.kind==="index"){
+			code=range[1];preset=range.slice(2);
+		}else if(range && templates.get(range[1].slice(0,-1))?.kind==="index"){
+			code=range[1].slice(0,-1);preset=[range[1].slice(-1)+range[2],range[3]];
+		}else if(limit && templates.get(limit[1])?.kind==="limit"){
+			code=limit[1];preset=limit.slice(2);
+		}else{return;}
+	}
+	const template=templates.get(code);
+	if(template){return {code,template,preset};}
+}
+
+function compact(word:string,templates:Templates){
+	const higher=word.match(/^([a-z]+)([2-9]|[1-9]\d)([a-zA-Z])([a-zA-Z])$/);
+	if(higher && templates.get(higher[1])?.variant?.kind==="order"){
+		return higher[1]+" "+higher.slice(2).join(" ");
+	}
+	const pair=word.match(/^([a-z]+)([a-zA-Z])([a-zA-Z])$/);
+	if(pair && templates.get(pair[1])?.kind==="pair" && !templates.get(pair[1])!.reserved.has(word)){
+		return pair[1]+" "+pair.slice(2).join(" ");
+	}
+}
+
+function atomic(key:string){
+	return /^(?:[+-]?(?:[A-Za-z]|\d+(?:\.\d+)?|\\[a-zA-Z]+)(?:[=+\-*/](?:\d+|[a-zA-Z]))*|[=+*-])$/.test(key) ||
+		(/^[a-zA-Z\\(]/.test(key) && /[({_^]/.test(key) && /^[a-zA-Z0-9\\(){}_^.,=+\-*/]+$/.test(key));
+}
+
+function splitCall(text:string,templates:Templates,partial=false){
+	const gap=text.indexOf(" ");
+	if(gap<1){return;}
+	const op=head(text.slice(0,gap),templates);
+	if(!op){return;}
+	const rest=text.slice(gap+1);
+	const args=partial?fields(rest,true):!rest?[]:fields(rest.endsWith(" ")?rest.slice(0,-1):rest);
+	if(!args){return;}
+	const {code,preset,template}=op;
+	const variant=template.variant;
+	const first=args[0]?.raw;
+	const extended=variant?.kind==="order" ?
+		/^(?:[2-9]|[1-9]\d)$/.test(first) || (args.length===3 && (first==="n" || first==="?")) :
+		args.length>template.count;
+	const t=variant && extended?variant:template;
+	const tail=t.kind==="index" || t.kind==="limit";
+	const parts=[...preset.map(raw=>({raw,at:0})),...args];
+	if(t.kind==="index" && parts.length){
+		const lower=parts[0].raw;
+		if(/^[a-z]$/.test(lower) && parts.length>=3 && /^-?\d+$/.test(parts[1].raw)){
+			parts[0].raw+="="+parts.splice(1,1)[0].raw;
+		}else if(/^-?\d+$/.test(lower)){parts[0].raw="i="+lower;}
+		else if(/^[a-z]-?\d+$/.test(lower)){parts[0].raw=lower[0]+"="+lower.slice(1);}
+	}
+	return {t,code,gap,parts,tail};
+}
+
+export type ParameterFrame={code:string;head?:string;index:number;grouped:boolean};
+
+// Read the prefix up to the caret, even inside an unfinished group. Use the
+// same head, compact defaults, index normalization and tokenizer as expansion.
+function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
+	if(depth>4){return [];}
+	const current=splitCall(text,templates,true);
+	if(!current){return [];}
+	const {parts,tail,t,code}=current;
+	const index=tail?Math.min(parts.length-1,t.count):parts.length-1;
+	if(index>=t.count+Number(tail)){return [];}
+	const raw=parts.slice(index).map(p=>p.raw).join(" ");
+	const grouped=raw.startsWith("{");
+	const path:ParameterFrame[]=[{code:t.label,index,grouped,head:t.label===code?undefined:code}];
+	if(grouped && !fields(raw)){
+		path.push(...frames(raw.slice(1),templates,depth+1));
+	}else if(tail && index===t.count && !grouped){
+		path.push(...frames(raw,templates,depth+1));
+	}
+	return path;
+}
+
+export function parameterPath(before:string,templates:Templates){
+	if(!templates.size || !before.includes(" ") || before.endsWith("  ")){return [];}
+	const tail=before.slice(-256);
+	for(const match of tail.matchAll(headPattern)){
+		if(before.length>256 && !match.index){continue;}
+		const path=frames(tail.slice(match.index),templates,0);
+		if(path.length){return path;}
+	}
+	return [];
+}
+
+// In a grouped bound, parse each complete top-level term. Leave literal
+// TeX arguments, escaped operators and parenthesized subexpressions intact.
+function groupedTerms(text:string,v:Vocabulary){
+	let depth=0,from=0,insert="",missing=0;
+	const dots:Dot[]=[];
+	for(let n=0;n<=text.length;n++){
+		const c=text[n];
+		if(c==="\\" && n+1<text.length){n++;continue;}
+		if(c==="{" || c==="(" || c==="["){depth++;continue;}
+		if(c==="}" || c===")" || c==="]"){depth--;continue;}
+		if(depth || (c!==undefined && !"+-=*/<>,".includes(c))){continue;}
+		const raw=text.slice(from,n),term=raw.trim();
+		const parsed=parseNotation(term,v);
+		if(parsed?.start===0 && !/^[_^]/.test(parsed.insert)){
+			const start=from+raw.indexOf(term);
+			insert+=text.slice(from,start)+parsed.insert+text.slice(start+term.length,n);
+			dots.push(...parsed.dots.map(d=>({...d,offset:start+d.offset})));
+			missing+=parsed.missing;
+		}else{insert+=raw;}
+		insert+=c??"";
+		from=n+1;
+	}
+	return {insert,dots,missing};
+}
+
+// A multi-term argument must retain its scope after the input braces go away.
+function compoundArgument(value:string){
+	let depth=0;
+	for(const [token] of value.matchAll(/\\(?:[a-zA-Z]+|.)|[{}()[\]+=*/,-]/g)){
+		if("({[".includes(token)){depth++;}
+		else if(")}]".includes(token)){depth--;}
+		else if(!depth && (token.length===1 || /^\\(?:pm|mp|times|cdot|div)$/.test(token))){return true;}
+	}
+	return false;
+}
+
+function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number):Parsed|undefined{
+	if(depth>4){return;}
+	const current=splitCall(text,templates);
+	if(!current){return;}
+	const {t,code,gap,parts,tail}=current;
+	if(tail && parts.length>t.count+1){
+		const rest=parts.splice(t.count);
+		const raw=rest.map(f=>f.raw).join(" ");
+		if(!head(rest[0].raw,templates) && parseNotation(raw,v)?.start!==0){return;}
+		parts.push({raw,at:rest[0].at});
+	}
+	if(parts.length>t.count+Number(tail)){return;}
+	// A one-sided limit can include a grouped expression or an editable target.
+	const target=t.kind==="limit"?parts[1]:undefined;
+	const direction=target?.raw.match(/^.+([+-])$/)?.[1];
+	if(direction && target){target.raw=target.raw.slice(0,-1);}
+	const values:(ResultInsert|undefined)[]=[];
+	const dots:Dot[]=[];
+	let missing=0;
+	for(const [index,{raw,at}] of parts.entries()){
+		if(raw==="?"){
+			if(index>=t.count){return;}
+			values.push(undefined);
+			continue;
+		}
+		const grouped=raw.startsWith("{") && raw.endsWith("}");
+		const content=grouped?raw.slice(1,-1):raw;
+		const key=content.trim();
+		if(!key.trim() || /[\r\n$%&#]/.test(key) || /\\(?:begin|end|input|include|def|require|label|tag)\b/.test(key)){return;}
+		const offset=start+gap+1+at+Number(grouped)+content.indexOf(key);
+		const short=compact(key,templates);
+		const unfinished=index===t.count && text.endsWith(" ") && head(key,templates);
+		const nestedKey=unfinished?key+" ":key;
+		const inner=short || grouped || index===t.count?call(short??nestedKey,offset,templates,v,depth+1):undefined;
+		const script=parseNotation(key,v);
+		let value=key;
+		if(inner){
+			values.push(inner);dots.push(...inner.dots);missing+=inner.missing;
+			continue;
+		}else if(script?.start===0 && !/^[_^]/.test(script.insert)){
+			value=script.insert;
+			dots.push(...script.dots.map(d=>({...d,offset:d.offset+offset})));
+			missing+=script.missing;
+		}else if(/^[+-]?oo$/.test(key)){value=key.replace("oo","\\infty");}
+		else if(grouped){
+			const terms=groupedTerms(key,v);
+			value=terms.insert;
+			dots.push(...terms.dots.map(d=>({...d,offset:offset+d.offset})));
+			missing+=terms.missing;
+		}else if(!atomic(key)){return;}
+		// A power already present on the differentiation variable must
+		// be grouped before the template adds its own order.
+		if(index===1 && ((t.kind==="logarithm" || direction) && compoundArgument(value) || direction && value.includes("^"))){
+			value="\\left("+value+"\\right)";
+		}
+		if(index===t.count-1 && t.kind==="order" &&
+			(value.includes("^") || /^[a-zA-Z0-9]+[+-]/.test(value))){
+			value="\\left("+value+"\\right)";
+		}
+		values.push({insert:value,tabstops:[]});
+	}
+	if(values.length===1 && t.count>1 && !values[0] && !text.endsWith(" ")){return;}
+	const result=bind(t,values,direction);
+	if(t.kind==="logarithm" && values[0] && !values[0].tabstops.length){
+		const base=values[0].insert;
+		const command=base==="e"?"\\ln":base==="10"?"\\lg":undefined;
+		const prefix="\\log_{"+base+"}";
+		if(command && result.insert.startsWith(prefix)){
+			const shift=command.length-prefix.length;
+			result.insert=command+result.insert.slice(prefix.length);
+			result.tabstops=result.tabstops.map(s=>({...s,from:s.from+shift,to:s.to+shift}));
+		}
+	}
+	return {...result,code,start,dots,missing,safe:!result.tabstops.length && !missing};
+}
+
+// Use the same complete templates inside an explicit script group.
+export function withGroups(templates:Templates,v:Vocabulary):Vocabulary{
+	return {...v,resolveGroup(text){
+		const nested=call(text,0,templates,v,1);
+		if(nested && !nested.tabstops.length && !nested.missing){return nested.insert.trimEnd();}
+		return groupedTerms(text,v).insert;
+	}};
+}
+
+export function parseParameters(before:string,templates:Templates,v:Vocabulary){
+	if(!templates.size || (!before.includes(" ") && !/\d[a-zA-Z]{2}$/.test(before))){return;}
+	const from=Math.max(0,before.length-256);
+	const tail=before.slice(from);
+	const higher=tail.match(/(?<![a-zA-Z0-9_\\^.])[a-z]{2,12}(?:[2-9]|[1-9]\d)[a-zA-Z]{2}$/);
+	for(const m of tail.matchAll(headPattern)){
+		if(from && !m.index){continue;}
+		const result=call(tail.slice(m.index),from+m.index,templates,v,0);
+		if(result){return result;}
+	}
+	if(higher && (!from || higher.index)){
+		const phrase=compact(higher[0],templates);
+		if(phrase){return call(phrase,before.length-higher[0].length,templates,v,0);}
+	}
+}
