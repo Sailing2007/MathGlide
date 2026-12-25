@@ -19,6 +19,8 @@ for(const isMarkdown of [true,false]){
     const assert = require('node:assert/strict');
     const {english} = require('../out/snippets/english');
     for (const entry of view) {
+        assert.match(usageRow(entry,"conditional probability").description, /\p{Script=Han}/u);
+        assert.doesNotMatch(usageRow(entry,"条件概率","",true).description, /\p{Script=Han}/u);
         assert.doesNotMatch(english(entry.group), /\p{Script=Han}/u);
         assert.doesNotMatch(usageRow(entry,entry.label,"",true).description, /\p{Script=Han}/u);
     }
@@ -26,6 +28,8 @@ for(const isMarkdown of [true,false]){
         "how do I type a fraction":"//", "partial derivative":"pd", "double integral":"iint",
         "conditional probability":"cprob", "vector norm":"norm", "natural log":"ln",
         "greater than or equal to":">=", "left-hand limit":"liml", "right arrow":"->",
+        "derivada parcial":"pd", "dérivée partielle":"pd", "bruch":"//",
+        "raiz cuadrada":"sqrt", "条件付き確率":"cprob", "Standardabweichung":"sd",
         "nth root":"root", "standard deviation":"sd", "summation":"sum"
     })) {
         assert.equal(searchSections(view,query).direct[0]?.label,label,query);

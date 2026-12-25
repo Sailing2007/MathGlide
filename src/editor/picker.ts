@@ -60,7 +60,7 @@ export function showCatalog(entries:Entry[],templates:Templates) {
 	const toggle={iconPath:new vscode.ThemeIcon("symbol-parameter"),tooltip:ui("只看可填参的写法（?）","Show parameter forms (?)")};
 	const reset={iconPath:new vscode.ThemeIcon("clear-all"),tooltip:ui("显示全部写法","Show all forms")};
 	function render(){
-		const q=picker.value.trim();
+		const q=picker.value.trim().replace(/^parameters?(?=\s|$)/i,"?").replace(/^short forms?(?=\s|$)/i,"省键写法");
 		const choices:Choice[]=[];
 		const prefix=q.match(/^(分段填参|省键写法|[?？])/)?.[1]??"";
 		const term=q.slice(prefix.length).trim();
@@ -88,7 +88,7 @@ export function showCatalog(entries:Entry[],templates:Templates) {
 			if(!items.length){return;}
 			if(section){choices.push({kind:vscode.QuickPickItemKind.Separator,label:section});}
 			for(const item of items){
-				const row=usageRow(item,term,filter,en && !/\p{Script=Han}/u.test(term));
+				const row=usageRow(item,term,filter,en);
 			if(item===exact){row.copy=input;row.sample=undefined;}
 				const buttons=row.sample?[{iconPath:new vscode.ThemeIcon("copy"),tooltip:ui("复制示例  ","Copy example  ")+row.sample}]:[];
 				choices.push({...row,label:row.copy,preview:item.preview,buttons,alwaysShow:true});

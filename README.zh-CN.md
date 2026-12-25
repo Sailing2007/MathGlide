@@ -1,6 +1,8 @@
 # MathGlide
 
-[English](https://github.com/Sailing2007/MathGlide) · [安装](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [源码](https://github.com/Sailing2007/MathGlide/tree/main/src) · [反馈](https://github.com/Sailing2007/MathGlide/issues) · [速查表](docs/SHORTCUTS.zh-CN.md) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
+[English](https://github.com/Sailing2007/MathGlide#readme) · **简体中文**
+
+[安装](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [源码](https://github.com/Sailing2007/MathGlide/tree/main/src) · [反馈](https://github.com/Sailing2007/MathGlide/issues) · [速查表](docs/SHORTCUTS.zh-CN.md) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
 
 MathGlide 是为 VS Code 桌面版设计的数学写作扩展，支持 Markdown、Quarto 和 LaTeX。你可以用短写输入公式，用 Tab 在分子、分母、上下标和矩阵单元格之间移动，再由插件整理 LaTeX 源码。内置 MathSnip 词库，支持离线使用，Neovim 可选。
 
@@ -103,7 +105,7 @@ MathGlide 是为 VS Code 桌面版设计的数学写作扩展，支持 Markdown�
 | 条件 箭头、`\xrightarrow` | `rxn` 带条件的箭头 |
 | 分键、花括号嵌套、局部展开、快速下标 | 上下标模板和组合示例 |
 
-搜索支持中英文、符号、TeX 命令、跨词跳字和常见拼写错误。片段名中的 N 代表可替换的数字，例如 `align2`。
+搜索界面和参数提示跟随 VS Code 的显示语言。无论使用哪种界面，搜索都支持中英文、符号、TeX 命令、跨词跳字和常见拼写错误。部分常用概念也可以用西班牙语、法语、德语和日语检索。片段名中的 N 代表可替换的数字，例如 `align2`。
 
 ## 常用公式模板
 
@@ -128,11 +130,11 @@ MathGlide 是为 VS Code 桌面版设计的数学写作扩展，支持 Markdown�
 
 | 用途 | 基础写法 | 增加参数 |
 | --- | --- | --- |
-| 概率 Probability | `prob A` | `prob A B` 表示给定 B 时 A 的概率 |
-| 期望 Expected value | `ev X` | `ev X Y` 表示给定 Y 的条件期望 |
-| 范数 Norm | `norm x` | `norm x 2` 加下标 2 |
-| 集合 Set | `set x` | `set x {x>0}` 写出集合条件 |
-| 根式 Square root | `sqrt x` | `sqrt 3 x` 对 x 开三次方 |
+| 概率 | `prob A` | `prob A B` 表示给定 B 时 A 的概率 |
+| 期望 | `ev X` | `ev X Y` 表示给定 Y 的条件期望 |
+| 范数 | `norm x` | `norm x 2` 加下标 2 |
+| 集合 | `set x` | `set x {x>0}` 写出集合条件 |
+| 根式 | `sqrt x` | `sqrt 3 x` 对 x 开三次方 |
 | 常导数、偏导数 | `dd y t`、`pd f x` | `dd 2 y t`、`pd n f x`，阶数在前 |
 | 微分、偏微分 | `dif`、`part` | `dif t`、`part x` 同时填变量 |
 | 单侧极限 | `lim x a` | `lim x a-` 从左、`lim x a+` 从右 |

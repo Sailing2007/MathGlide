@@ -6,13 +6,23 @@ const manifest = process.argv[3] ? require(path.resolve(process.argv[3])) : requ
 
 const root = path.resolve(__dirname, '..');
 const artifact = process.argv[2] ?? path.join(root, `${manifest.name}-${manifest.version}.vsix`);
-const expected = ['icon.png', 'package.json', 'README.md', 'LICENSE', 'UPSTREAM.md',
+const expected = ['package.nls.json', 'package.nls.zh-cn.json', 'icon.png', 'package.json', 'README.md', 'LICENSE', 'UPSTREAM.md',
 	'THIRD_PARTY_NOTICES.md', 'src/upstream/LICENSE.md', 'dist/extension.js'];
 
 // vsce lowercases the README and adds .txt to an extensionless LICENSE.
 const archiveName = file => `extension/${file === 'README.md' ? 'readme.md' : file === 'LICENSE' ? 'LICENSE.txt' : file}`;
 
 async function main() {
+	const en = require('../package.nls.json');
+	const zh = require('../package.nls.zh-cn.json');
+	assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
+	for(const [,key] of JSON.stringify(manifest).matchAll(/"%(.*?)%"/g)){
+		assert.ok(en[key] && zh[key], 'Missing translation for '+key);
+	}
+	assert.doesNotMatch(JSON.stringify(en), /\p{Script=Han}/u);
+	const readme = await fs.readFile(path.join(root,'README.md'),'utf8');
+	assert.ok(readme.includes('README.zh-CN.md'));
+	assert.doesNotMatch(readme.replace('[简体中文]', ''), /\p{Script=Han}/u);
 	const archive = await new Promise((resolve, reject) => yauzl.open(artifact, { lazyEntries: true }, (error, zip) => error ? reject(error) : resolve(zip)));
 	const entries = new Map();
 	await new Promise((resolve, reject) => {

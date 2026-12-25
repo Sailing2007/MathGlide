@@ -8,6 +8,7 @@ import type { SnippetBundle } from "../snippetRepository";
 
 // Only static templates can appear in suggestions. Browsing never executes
 // a replacement function from the user's snippet files.
+const en=!vscode.env.language.toLowerCase().startsWith("zh");
 const cache=new WeakMap<SnippetBundle,ReturnType<typeof index>>();
 function index(bundle:SnippetBundle){
 	const entries=catalog(bundle.snippets,false);
@@ -51,7 +52,7 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		add(value,keys,value,prefix+value);
 		if(results.length===1){
 			const fields=editableTerm(value);
-			if(fields.tabstops.length){add(value+"  ·  改写","Tab 换字段",new vscode.SnippetString(toVscodeSnippet(fields)),prefix+value);}
+			if(fields.tabstops.length){add(value+(en?"  ·  Edit":"  ·  改写"),en?"Tab between fields":"Tab 换字段",new vscode.SnippetString(toVscodeSnippet(fields)),prefix+value);}
 		}
 	}
 	if(query){
@@ -65,7 +66,7 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 			if(!result.insert || result.insert.includes("\n") || result.insert===prefix){continue;}
 			const command=e.preview.match(/^\\[A-Za-z]+/)?.[0];
 			const filter=e.label.startsWith(query)?e.label:command?.slice(1);
-			add(command??e.label,e.label+" · "+shortMeaning(e.description),
+			add(command??e.label,e.label+" · "+shortMeaning(e.description,en),
 				result.tabstops.length?new vscode.SnippetString(toVscodeSnippet(result)):result.insert,
 				(prefix.startsWith("\\")?"\\":"")+(filter??query));
 			if(results.length>=10){break;}

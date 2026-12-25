@@ -1,54 +1,211 @@
 # MathGlide
 
-[中文使用指南](https://github.com/Sailing2007/MathGlide/blob/main/README.zh-CN.md) · [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [Source 源码](https://github.com/Sailing2007/MathGlide) · [Issues 反馈](https://github.com/Sailing2007/MathGlide/issues) · [Contributing 参与贡献](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md)
+**English** · [简体中文](https://github.com/Sailing2007/MathGlide/blob/main/README.zh-CN.md)
 
-Write LaTeX in Markdown, Quarto and LaTeX files in desktop VS Code. Compose an expression with short commands, move through its fields with Tab, and return with Shift+Tab. The result stays editable as ordinary LaTeX.
+Compose LaTeX as you write in Markdown, Quarto and LaTeX files. Type `x jij k2` and press **Tab** to get `x_{ij}^{2}`. Use the same gesture inside fractions, matrices and integrals. The output stays editable as plain LaTeX.
 
-在 VS Code 中用短写组合公式，用 Tab 和 Shift+Tab 往返编辑。内置词库支持中英文检索，可离线使用，无需 Neovim。
+[Install for VS Code](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [Source](https://github.com/Sailing2007/MathGlide) · [Report an issue](https://github.com/Sailing2007/MathGlide/issues) · [Contribute](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md) · [MIT license](https://github.com/Sailing2007/MathGlide/blob/main/LICENSE)
 
-## Try a fraction · 写一个分数
+## Your first fraction
 
-Open a Markdown file in VS Code 1.137 or later. If you use VSCode Neovim, enter Insert mode.
+Open a Markdown file in desktop VS Code 1.137 or later. If you use VSCode Neovim, switch to Insert mode. Disable conflicting expansion shortcuts in other extensions.
 
-1. Type `dm` on a blank line and press **Tab** for display math. Use `im` for inline math.
-2. Type `//` to start a fraction. The cursor moves to the numerator.
+1. On a blank line, type `dm` and press **Tab** for display math. Inside a sentence, use `im` instead.
+2. Type `//`. The cursor moves into the numerator.
 3. Type `x jij k2` and press **Tab** to expand. Press **Tab** again to reach the denominator.
-4. Type `n` and press **Tab**. The result is `\frac{x_{ij}^{2}}{n}`. **Shift+Tab** takes you back.
+4. Type `n` and press **Tab** to leave the fraction. The result is `\frac{x_{ij}^{2}}{n}`.
 
-在 Markdown 空行输入 `dm` 后按 Tab。连按两次 `/`，输入 `x jij k2`，按一次 Tab 展开，再按一次进入分母。填入 `n` 后按 Tab 离开。
+Press **Shift+Tab** to go back. You can also start inside an existing `$…$` or `$$…$$` expression.
 
-## Find a symbol · 查符号
+## Find a symbol
 
-Run **MathGlide: 查询公式缩写 / Find snippet** from the Command Palette. Search by name, appearance, purpose, symbol or LaTeX command. Try `conditional probability`, `条件概率`, `∑` or `\sigma`. Type `?` to browse templates with parameters. Enter copies the selected shortcut. The copy button copies a worked example when available.
+Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows and Linux. Run **MathGlide: Find snippet**. Leave the box empty to browse by topic.
 
-中英文可以混搜。输入 `?` 按主题浏览填参写法，回车复制当前短写，右侧按钮复制示例。公式中输入缩写再按空格，就能看到当前参数。
+| Try searching for | What to look for |
+| --- | --- |
+| `conditional probability` | A ready-to-use example, `prob A B` |
+| `partial derivative` | The template `pd` and its argument order |
+| `vector norm` | The vector and optional order |
+| `sigma`, `simga`, `∑` | Greek letters and summation |
+| `logb` | The current spelling, `log`, with an example |
+| `?integral` | Only templates with parameters |
+| `short forms` | Compact shortcuts |
 
-## Compose a formula · 组合公式
+A row describes one concept. Move through the list to see an example in the title bar. Press **Enter** to copy the text at the start of a row. Use the copy button for the worked example. Browse **Related** for nearby ideas or **More matches** for less certain results.
 
-Type the input inside math and press **Tab**. Use spaces between arguments. Braces keep a complex argument together.
+Search accepts English, Chinese, symbols and LaTeX commands in either interface language. Common concepts also have Spanish, French, German and Japanese search terms. The interface follows VS Code and defaults to English outside Chinese locales.
 
-| Input | LaTeX | Meaning |
+Hover over `sum`, `sum1n` or `\sum` in math to check the argument order without leaving the editor.
+
+### Reuse a nearby expression
+
+If you have already written `\sigma_{i}`, type `sig` in another equation. Pick the expression from VS Code suggestions or choose **Edit** to replace its index. Press **Esc** to dismiss suggestions. To open them manually, press **Control+.** on macOS or **Ctrl+Alt+.** on Windows and Linux.
+
+Suggestions start after two letters or a variable and underscore. MathGlide searches up to 8,192 characters on either side of the cursor and removes duplicates. A matching shortcut appears alongside the suggestion when available.
+
+## Subscripts, superscripts and accents
+
+Use `j` for a subscript and `k` for a superscript. One space starts a new segment. Braces group nested segments. Press **Tab** to expand the expression.
+
+| Input | LaTeX | Rule |
 | --- | --- | --- |
-| `xjil` | `x_{il}` | Subscript · 下标 |
-| `x j{i jk}` | `x_{i_{k}}` | Nested index · 嵌套 |
-| `x ji bar kn` | `\overline{x_{i}}^{n}` | Accent and exponent · 修饰与上标 |
-| `log e 3` | `\ln 3` | Natural log · 自然对数 |
-| `pd 2 f x` | `\frac{\partial^{2} f}{\partial x^{2}}` | Partial derivative · 偏导 |
-| `sum1n` | `\sum_{i=1}^{n}` | Summation · 求和 |
+| `xjil` | `x_{il}` | A multi-letter index |
+| `xjik2` | `x_{i}^{2}` | Change direction in a compact expression |
+| `x jij ki` | `x_{ij}^{i}` | Only the first letter of each spaced segment sets its direction |
+| `jik kal` | `_{ik}^{al}` | Append scripts to an existing expression |
+| `x ji jl kn` | `x_{il}^{n}` | Merge segments at the same level |
+| `x j(i+1) k(n-1)` | `x_{i+1}^{n-1}` | Group arithmetic |
+| `x j{i jk}` | `x_{i_{k}}` | Nest a second index |
+| `ji{jk} ka{kal}` | `_{i_{k}}^{a^{al}}` | Nest both scripts |
+| `kL,*` | `^{L,*}` | Keep punctuation inside the script |
+| `x j\alpha ki` | `x_{\alpha}^{i}` | Use a TeX command |
+| `x ji bar kn` | `\overline{x_{i}}^{n}` | Apply an accent before the power |
+| `ji{hat}` | `_{\hat{i}}` | Accent only the index |
 
-Start with `prob A` for probability. Add a second argument for conditional probability, as in `prob A B`. A space after the shortcut shows the argument order. In nested expressions the hint follows the active argument. Use `ultraSnips.parameterHints` to move it to the status bar or turn it off.
+### Control the scope
 
-## Editing and formatting · 编辑与排版
+- **Continue a segment.** Use `x jikn` for `x_{ikn}`. The space before the segment keeps the interior `k` literal.
+- **Close a group.** Matching colors indicate depth. Virtual closing braces show what Tab will complete. Type `i ji{jj{jk` and press Tab to get `i_{i_{j_{k}}}`. Type a closing brace yourself to resume at the outer level.
+- **Finish a complete expression.** At the outermost level, two spaces expand and leave one ordinary space. Use Tab inside parentheses, unfinished groups or template fields. Plain text, decimal points and `\text{…}` stay literal.
+- **Work inside a field.** Type `xsb` to enter the subscript, then `y ji kn` and Tab for `x_{y_{i}^{n}}`. Press Tab again to leave. Use `sp` for superscripts.
 
-- Use **Tab** to expand, visit fields and exit delimiters. **Shift+Tab** moves back. Prefix suggestions can reuse formulas in the document.
-- Run **MathGlide: 整理当前公式 / Format current equation** to tidy the current formula. Configure `ultraSnips.formatOnMathLeave` for automatic formatting or `ultraSnips.formatOnInsertLeave` with VSCode Neovim.
-- In Markdown, try `table` for a table and `h1` through `h6` for headings. Search for `mermaid` to explore diagrams.
-- Keep one extension handling the same expansion keys. Existing settings use the `ultraSnips.*` namespace.
+### Expand a selection
 
-## Privacy and workspace trust · 隐私与工作区信任
+In `s ji{jj{jk}}`, select just `jk` and press Tab. You get `s ji{jj{_{k}}}`. Press Tab again for `s_{i_{j_{k}}}`. Each step has its own undo. You can mix existing TeX with shortcuts, as in `x j{a_{i}+b} kn`. In Neovim modes that reserve Tab, run **MathGlide: Expand selected notation**.
 
-Built-in search and completion run locally. MathGlide does not save a keystroke history. Navigation stops live in memory while a document is open. Custom snippet files and inline sources execute JavaScript. Use only trusted sources. Restricted Mode skips external sources and uses the built-in library.
+### Combine modifiers
 
-内置检索和补全在本机完成，不记录按键历史。自定义词库会执行 JavaScript，请只使用可信来源。受限模式使用内置词库。
+Modifiers apply from left to right. Compare `x norm k2`, the square of a norm, with `x k2 norm`, the norm of a square. Try `(a+b) abs sqrt` to take the square root of an absolute value.
 
-[MIT license](https://github.com/Sailing2007/MathGlide/blob/main/LICENSE) · [Upstream credits](https://github.com/Sailing2007/MathGlide/blob/main/UPSTREAM.md) · [Third-party notices](https://github.com/Sailing2007/MathGlide/blob/main/THIRD_PARTY_NOTICES.md)
+| Purpose | Shortcuts |
+| --- | --- |
+| Absolute value, norm, floor, ceiling | `abs`, `norm`, `floor`, `ceil` |
+| Hat, bar, tilde, wide hat, wide tilde | `hat`, `bar`, `til`, `wh`, `wt` |
+| Vector arrow, bold vector, dot, double dot | `avec`, `vv`, `dt`, `ddot` |
+| Underline, box, square root | `ul`, `box`, `sqrt` |
+| Bold, blackboard bold, upright | `bf`, `bb`, `rm` |
+
+## Templates with arguments
+
+Type a shortcut and one space to see the arguments. The current field is highlighted. Press Tab at any point to fill the remaining fields interactively. Hints move to the status bar when space is tight.
+
+| Input | Next step |
+| --- | --- |
+| `prob A` | Add ` B` to condition on B |
+| `ev X` | Add ` Y` for conditional expectation |
+| `norm x 2` | Give the norm an order |
+| `set x {x>0}` | Include a set condition |
+| `sqrt 3 x` | Take a cube root |
+| `log e 3` | Expand to `\ln 3` |
+| `log 10 x` | Expand to `\lg x` |
+| `log 2 xji` | Expand to `\log_{2} x_{i}` |
+| `log e {x+1}` | Group the argument as `\ln \left(x+1\right)` |
+
+### Leave blanks and nest expressions
+
+Use `?` for a field to fill later. Consecutive question marks reserve multiple fields. `prob ??` asks for the event and condition. In `pd ? f x`, entering the order once updates both copies. With `int01 ? t` only the integrand remains.
+
+A space inside braces belongs to the inner expression. In `int 0 {sum 1 n aji} ? t`, the upper limit is a sum. When you leave the braces the hint returns to the integral. You can also keep written TeX, as in `int {\frac{1}{n}} {\sqrt{n+1}} f(t) t`.
+
+| Input | LaTeX |
+| --- | --- |
+| `pd f xji` | `\frac{\partial f}{\partial x_{i}}` |
+| `pd2fx` | `\frac{\partial^{2} f}{\partial x^{2}}` |
+| `mpd f x y` | `\frac{\partial^{2} f}{\partial x\partial y}` |
+| `dd 12 y t` | `\frac{\mathrm{d}^{12}y}{\mathrm{d}t^{12}}` |
+| `binom n+1 k` | `\binom{n+1}{k}` |
+| `sum1n aji k2` | `\sum_{i=1}^{n} a_{i}^{2}` |
+| `prod k0 oo ajk` | `\prod_{k=0}^{\infty} a_{k}` |
+| `lim x 0+` | `\lim_{x\to 0^{+}}` |
+| `int01 tk2 t` | `\int_{0}^{1} t^{2}\mathrm{d}t` |
+| `prob A B` | `\Pr\left(A\mid B\right)` |
+| `limnoo sum1n aji` | `\lim_{n\to \infty} \sum_{i=1}^{n} a_{i}` |
+| `sum1n binom n i` | `\sum_{i=1}^{n} \binom{n}{i}` |
+
+### Compact forms
+
+- **Derivatives.** `pdxy` differentiates x with respect to y. `ddxt` and `dd2xt` give the first and second ordinary derivatives. Put orders 2–99, `n` or `?` before the function. Use `pd {2} x` for a constant function.
+- **Bounds.** `sum1n` and `prod1n` use i. In `sumk0oo`, k starts at zero and `oo` denotes infinity. Use `limx0`, `limnoo` or `lim x a-` for a left limit at a.
+- **Integrals.** `int01` and `int0oo` move straight to the integrand. For an integral with just a region, expand `indint`, then `sb`. Use `iint D f x y` or `iiint V f x y z` for separate variables.
+- **Fonts and suffixes.** `ccf` gives `\mathcal{F}`. `bfx`, `bbV` and `rmx` preserve case. Try `ABbar`, `xinv`, `Atrans` and `Aherm` for a bar, inverse, transpose and conjugate transpose. `tr` denotes the trace.
+
+## Fractions and continued fractions
+
+Type `//` to start empty or type `/` after an expression to use it as the numerator. In `a\partial x/`, the differential and x enter the numerator together and a stays outside. The same rule applies to `\mathrm{d}x`. Inside a script, `1/` uses just the 1. After a complete power, the whole power becomes the numerator.
+
+- Type `1/2,1/2` for two adjacent fractions. A comma ends completed automatic denominators. Commas inside grouped arguments stay inside.
+- Type `1/2+1/3+1/4` to build a continued fraction. To add separate fractions, press Tab after each denominator before typing the plus sign.
+- For a literal slash in ordinary math, type a space before it. In matrix cells, `a/b` and `a/(b+c)` already preserve the slash. Use `a//` for a stacked fraction.
+
+## Vectors, matrices and sequences
+
+Expand `ivec` and fill just the first entry. With `X`, the remaining entries follow the indices 1, 2 and n. With `(X_{i}-\mu)/\sigma`, only the index changes. Tab out of any nested fraction or parentheses first. Each generated entry stays editable.
+
+Row vectors, diagonal matrices and indexed sequences (`iseq`) follow the same pattern. Try `i^2+1` in `seq` or `A_{i,j}` in a symbolic matrix. To fill cells individually, use `emat` or a fixed size such as `mat3x1`. To skip generation, press Tab while the default first entry is selected and return with Shift+Tab.
+
+## Symbols and distributions
+
+| Meaning | Shortcut |
+| --- | --- |
+| Wedge, big wedge | `wd`, `bwd` |
+| Tensor product, indexed tensor product | `ox`, `bten` |
+| Direct sum, indexed direct sum | `opl`, `bopl` |
+| Divides, does not divide | `mid`, `nmid` |
+| Set difference, union, intersection | `setm`, `bcup`, `bcap` |
+| Overbrace, underbrace, overset, underset | `obr`, `ubr`, `oset`, `uset` |
+| Embedding, surjection, defined as | `hook`, `surj`, `defeq` |
+| Inverse sine, cosine, tangent | `asin`, `acos`, `atan` |
+| Because, therefore | `bec`, `thus` |
+
+Type `X~` then Tab for `X\sim`, followed by `ndist` for a normal distribution. Use `iid` for independent, identically distributed variables or `xsim` to write your own label. Use `rxn` for a labeled arrow and `conv` for a convergence statement. Some symbols require a compatible renderer or the LaTeX package `amssymb`.
+
+## Navigate and resume writing
+
+Tab first expands a pending shortcut. It then steps through nested fields and paired delimiters. In a numerator, Tab leaves an automatically paired parenthesis before moving to the denominator. At an enlarged delimiter, you can continue typing before the entire `\right)` or press Tab again to cross it.
+
+Immediately after leaving math, press **Shift+Tab** to return. Moving elsewhere or typing resumes the editor's normal behavior. Within the same equation, you can revisit previous fields in source order. Edits move their positions. Up to 2,048 positions per open document are kept in memory until you close the document or reload the window.
+
+When you leave a display equation, MathGlide reuses an empty line or inserts a line before the next paragraph or heading. It preserves list indentation. In a list continuation below a formula, Enter starts the next item.
+
+## Markdown, Quarto and LaTeX structures
+
+Type a shortcut on a blank line and press Tab.
+
+| Input | Result |
+| --- | --- |
+| `h1` through `h6` | Markdown or Quarto heading |
+| `align2`, `cases2`, `chain2`, `gather2`, `af2` | Two lines of math. Replace 2 with a digit from 1 to 9 |
+| `table`, `table3x2` | A table with a header. The dimensions specify data rows and columns |
+| `code`, `fold` | Markdown code fence or collapsible section |
+| `flow`, `seqd`, `mind` | Mermaid flowchart, sequence diagram or mind map |
+| `fig`, `enum`, `item` | LaTeX figure, ordered list or unordered list |
+
+Mermaid previews require renderer support. Load `graphicx` for figures. In LaTeX, `table` creates a `tabular` environment. With Markdown All in One, bind list Tab to `ultraSnips.tab` with `{"markdownList":true}` to fall back to indentation when there is no expansion or math stop.
+
+## Formatting
+
+Run **MathGlide: Format current equation** or move out of a closed equation after editing it. Merely browsing an equation does not trigger formatting. A single undo reverses a formatting pass.
+
+Formatting adjusts operator spacing, indentation, alignment and scalable delimiters. It preserves explicitly sized delimiters and skips uncertain regions such as unclosed math or TeX comments. For example, `\int f(x)\mathrm{d}x` becomes `\int f(x)\,\mathrm{d}x`. Existing spacing is preserved. For manual spacing use `quad`, `qquad`, `thin`, `med`, `thick` or `negsp`.
+
+## Settings and privacy
+
+Search VS Code settings for `ultraSnips`. The original configuration keys remain valid.
+
+| Setting | Effect |
+| --- | --- |
+| `ultraSnips.doubleSpace` | Confirm a complete expression with two spaces |
+| `ultraSnips.spaceAfterInlineMath` | Add a space before adjacent text on exiting inline math |
+| `ultraSnips.snippets.compactInput` | Enable composed scripts, templates and suffixes |
+| `ultraSnips.parameterHints` | Choose `auto`, `statusBar` or `off` |
+| `ultraSnips.nearbyHints` | Show suggestions automatically |
+| `ultraSnips.formatOnMathLeave` | Format on leaving math |
+| `ultraSnips.formatOnInsertLeave` | Format when leaving Insert mode with VSCode Neovim in a trusted workspace |
+
+Built-in search and completion run locally. MathGlide does not save keystroke histories or learn personal word frequencies.
+
+### Custom snippets
+
+Setting `ultraSnips.snippets.files` or `ultraSnips.snippets.source` replaces the built-in library. Use `catalogGroup` for the category path, `catalogTerms` for synonyms and `catalogRelated` for related shortcuts. Custom sources execute JavaScript. Load only trusted code. Restricted Mode skips external sources and uses the built-in library.
+
+[Upstream credits](https://github.com/Sailing2007/MathGlide/blob/main/UPSTREAM.md) · [Third-party notices](https://github.com/Sailing2007/MathGlide/blob/main/THIRD_PARTY_NOTICES.md)

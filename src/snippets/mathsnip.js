@@ -408,9 +408,9 @@ layout("dd","ddn", ["\\frac{\\mathrm{d}^{", P(0,"n"), "}", P(1,"f"), "}{\\mathrm
 layout("pd","pdn", ["\\frac{\\partial^{", P(0,"n"), "} ", P(1,"f"), "}{\\partial ", P(2,"x"), "^{", P(0,"n"), "}}", P(3)], "n 阶偏导数 / Nth Partial Derivative (pdn)");
 keyword("cpd", ["\\left(\\frac{\\partial ", P(0,"G"), "}{\\partial ", P(1,"T"), "}\\right)_{", P(2,"p"), "}", P(3)], "带固定变量条件的偏导数 / Constrained Partial Derivative (cpd)");
 keyword("evald", ["\\left.\\frac{\\mathrm{d}", P(0,"f"), "}{\\mathrm{d}", P(1,"x"), "}\\right|_{", P(1,"x"), "=", P(2,"a"), "}", P(3)], "导数在指定点取值 / Derivative at a Point (evald)");
-keyword("iint", ["\\iint_{", P(0,"D"), "} ", P(1), "\\mathrm{d}", P(2,"A"), P(3)], "二重积分（单个微分量） / iint");
+keyword("iint", ["\\iint_{", P(0,"D"), "} ", P(1), "\\mathrm{d}", P(2,"A"), P(3)], "二重积分（单个微分量） / Double Integral");
 layout("iint","iintxy", ["\\iint_{", P(0,"D"), "} ", P(1), "\\mathrm{d}", P(2,"x"), "\\mathrm{d}", P(3,"y"), P(4)], "二重积分（坐标微分） / iint in coordinates");
-keyword("iiint", ["\\iiint_{", P(0,"V"), "} ", P(1), "\\mathrm{d}", P(2,"V"), P(3)], "三重积分（单个微分量） / iiint");
+keyword("iiint", ["\\iiint_{", P(0,"V"), "} ", P(1), "\\mathrm{d}", P(2,"V"), P(3)], "三重积分（单个微分量） / Triple Integral");
 layout("iiint","iiintxyz", ["\\iiint_{", P(0,"V"), "} ", P(1), "\\mathrm{d}", P(2,"x"), "\\mathrm{d}", P(3,"y"), "\\mathrm{d}", P(4,"z"), P(5)], "三重积分（坐标微分） / iiint in coordinates");
 keyword("oint", ["\\oint_{", P(0,"C"), "} ", P(1), P(2)], "闭合路径积分 / Closed Contour Integral");
 keyword("oiint", ["\\oiint_{", P(0,"S"), "} ", P(1), P(2)], "闭合曲面积分（通用） / 闭合二重积分 / Closed Surface Integral / Double Contour Integral");

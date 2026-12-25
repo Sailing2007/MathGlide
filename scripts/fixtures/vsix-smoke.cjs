@@ -17,7 +17,7 @@ exports.run = async () => {
   ed.selection=new vscode.Selection(pos,pos);
   const list=await vscode.commands.executeCommand("vscode.executeCompletionItemProvider",doc.uri,pos);
   const names=list.items.map(x=>typeof x.label==="string"?x.label:x.label.label);
-  assert.ok(names.includes("\\sigma_{i}") && names.includes("\\sigma_{i}  ·  改写"),names.join(","));
+  assert.ok(names.includes("\\sigma_{i}") && names.includes("\\sigma_{i}  ·  "+(vscode.env.language.startsWith("zh")?"改写":"Edit")),names.join(","));
   assert.ok(names.includes("\\sigma"),names.join(","));
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   console.log("NATIVE COMPLETION PASS");

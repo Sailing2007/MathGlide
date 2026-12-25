@@ -1,3 +1,4 @@
+import {searchNames} from "../snippets/searchNames";
 import {english} from "../snippets/english";
 import {forms,targetedExamples,topics,nextSteps,sizes,type Form} from "../snippets/forms";
 import {parameterLabels} from "../snippets/parameterLabels";
@@ -98,10 +99,8 @@ export function usageRow(item:Entry,q:string,filter="",en=false){
 	if(item.form && /N$/.test(head) && sample){copy=sample;}
 	if(filter && sample){copy=sample;}
 	if(exact){copy=exact;}
-	const title=catalogCaption(item);
-	const translated=title.split(" · ").at(-1)!;
-	const symbol=title.match(/^([^ ]+)  /)?.[0]??"";
-	const meaning=en && !translated.match(/\p{Script=Han}/u)?(title===translated?"":symbol)+translated:item.signature?title.split(" · ")[0].replace(/^一阶(?=偏?导数|常导数)/,"").replace("（单个微分量）",""):title;
+	const title=catalogCaption(item,en);
+	const meaning=item.signature?title.replace(/^First (?=(?:Ordinary|Partial) Derivative)/,"").replace(/^一阶(?=偏?导数|常导数)/,"").replace("（单个微分量）",""):title;
 	const hint=item.signature && copy===item.label && item.label!==head && preferred?.includes(" ")?
 		head+" "+item.signature:item.signature??(copy!==compact?compact:undefined);
 	const quick=compact && item.signature && !filter && copy!==compact && q===head?compact:undefined;
@@ -119,7 +118,7 @@ function indexEntry(item:Entry) {
 	const phrases=description.split(/\s+\/\s+/).map(s=>s.replace(/\s*\(.*/, ""))
 		.filter(s=>/^[a-z]+(?:[ -][a-z]+)+$/.test(s)).map(s=>s.replace(/[ -]/g,""));
 	for(const phrase of phrases){words.add(phrase);}
-	return {label,description,primary:item.terms.trim().split(/\s+/,1)[0],meanings:description.split(/\s+\/\s+/),terms,preview,words,group:fold(item.group),tokens:new Set(terms.trim().split(/\s+/))};
+	return {label,description,primary:item.terms.trim().split(/\s+/,1)[0],meanings:description.split(/\s+\/\s+/),terms,preview,words,group:fold(item.group+" "+english(item.group)),tokens:new Set(terms.trim().split(/\s+/))};
 }
 const index=new WeakMap<Entry,ReturnType<typeof indexEntry>>();
 
@@ -157,7 +156,7 @@ function score(item:Entry, query:string):number {
 	if (words.has(q)) { return 110; }
 	if (description.includes(q) || terms.includes(q)) { return 100; }
 	if (label.includes(q) || preview.includes(raw)) { return 90; }
-	if(item.signature?.toLowerCase().includes(q)){return 82;}
+	if(item.signature && (item.signature.includes(q) || english(item.signature).toLowerCase().includes(q))){return 82;}
 	if (group.includes(q)) { return 65; }
 	if (/^\p{Script=Han}{3,}$/u.test(q)) {
 		const chars=[...q.replace(/[的了个有是]/g,"")];
@@ -281,7 +280,7 @@ function ranked(items:readonly Entry[], value:string) {
 	const parts=query.split(/\s+|(?<=[a-z\p{Sm}\p{Script=Greek}])(?=\p{Script=Han})|(?<=\p{Script=Han})(?=[a-z\p{Sm}\p{Script=Greek}])/iu);
 	const joined=parts.join("");
 	const hints=discover(items,literal);
-	const topic=items[0]?.bundled?topics.get(query.toLowerCase()):undefined;
+	const topic=items[0]?.bundled?topics.get(query.toLowerCase())??searchNames(query):undefined;
 	return items.map(item=>{
 		if(item.examples?.includes(input) && input!==item.label){return {item,rank:190};}
 		if(item.form && targetedExamples.get(input.toLowerCase())?.startsWith(item.form.head+" ") && item.redirect===item.form.head && item.terms.includes(input)){return {item,rank:175};}
@@ -315,17 +314,18 @@ export function folders(items:readonly Entry[],path:string):Map<string,number> {
 }
 
 // Keep search metadata available without filling the list with synonyms.
-export function shortMeaning(description:string):string {
+export function shortMeaning(description:string,en?:boolean):string {
 	const parts=description.split(/\s+·\s+/)[0].split(/\s+\/\s+/);
 	const clean=(s:string)=>s.replace(/\s+\([^)]*\)$/,"").trim();
 	const zh=parts.find(p=>/\p{Script=Han}/u.test(p));
-	const en=parts.find(p=>!/\p{Script=Han}/u.test(p) && /[a-z]/i.test(p));
-	return [zh,en].filter((s):s is string=>!!s).map(clean).join(" · ") || parts[0];
+	const latin=parts.find(p=>!/\p{Script=Han}/u.test(p) && /[a-z]/i.test(p));
+	if(en!==undefined){return clean((en?latin:zh)??parts[0]);}
+	return [zh,latin].filter((s):s is string=>!!s).map(clean).join(" · ") || parts[0];
 }
 
 // The first search term is the collection's canonical symbol, if present.
-export function catalogCaption(item:Entry):string {
-	const text=shortMeaning(item.description);
+export function catalogCaption(item:Entry,en?:boolean):string {
+	const text=shortMeaning(item.description,en);
 	const [symbol,other]=item.terms.trim().split(/\s+/,2);
 	if(!/^[^\p{ASCII}\p{Script=Han}]$/u.test(symbol) || text.includes(symbol)){return text;}
 	const glyph=/^\p{Ps}$/u.test(symbol) && /^\p{Pe}$/u.test(other) ? symbol+other : symbol;

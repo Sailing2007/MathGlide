@@ -7,3 +7,6 @@
 !dist/extension.js
 !THIRD_PARTY_NOTICES.md
 !icon.png
+
+!package.nls.json
+!package.nls.zh-cn.json
