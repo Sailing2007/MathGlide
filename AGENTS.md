@@ -4,6 +4,8 @@
 
 先看 `git status -sb`、最近提交和本次请求。只维护 [Sailing2007/MathGlide](https://github.com/Sailing2007/MathGlide) 这一套源码。保留扩展 ID `zhengze.mathglide` 与 `ultraSnips.*` 命令、设置，避免破坏用户配置。勿同时启用旧扩展。保留 [上游说明](UPSTREAM.md)、[许可证](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
+**主动维护本文件**。每次交付前检查是否有已确认、会影响后续开发的重要设计决策或开发原则变更。如有，随本次改动主动更新对应条目，简述原因，无需等待提醒。优先替换过时内容、合并重复规则。细节引用源码、指南或测试，不追加逐次更新记录。
+
 ## 已实现的分工与约束
 
 完整用法见 [中文指南](README.zh-CN.md) 和 [英文指南](README.md)，目录见 [贡献指南](CONTRIBUTING.md)。改动先定位责任层。
