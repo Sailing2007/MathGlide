@@ -1,43 +1,33 @@
-# 一份源码，按自己的节奏发布
+# MathGlide 日常维护
 
-日常只打开 MathGlide 这个仓库。它生成的 VSIX 既能给自己试用，也能在确认稳定后原样上传。扩展 ID 固定为 `zhengze.mathglide`，设置沿用 `ultraSnips.*`。不要同时启用另一份旧扩展。
+**GitHub 和自己的电脑用最新版。商店只在你觉得当前版本好用时更新。**
 
-## 平时只需告诉维护助手
+只维护 main 一条分支。每次开发换个版本号，可以跳号发布。没有试用日志、倒计时或自动发布。
 
-- “在 MathGlide 正式仓库修复这个问题，测好后装到本机，暂时不推送。”
-- “把这批改动推到 GitHub，不发商店。”
-- “把当前稳定版打包，给我 VSIX 和测试结果。” 需要代发时另行明确版本和发布目标。
+## 平时用
 
-## 第一次在新电脑上使用
+打开 VS Code，照常写笔记。维护完成后保存文件，在命令面板运行 Developer: Reload Window，让新版本生效。扩展面板中搜索 `@id:zhengze.mathglide` 可以查看已安装版本。保持这个扩展的自动更新关闭。
 
-只使用插件可以直接装 [商店版](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide)。开发时安装 Git、Node.js 24 和 VS Code。在命令面板运行 Shell Command: Install 'code' command in PATH，然后执行以下命令。
+## 想发布时
 
-```sh
-git clone https://github.com/Sailing2007/MathGlide.git
-cd MathGlide
-npm ci --ignore-scripts
-```
+1. 先确认现在用的这一版满意。如果还想再改点东西，发布前需要试用改好的新版本。
+2. 在仓库的 **Current** 文件夹找到 **mathglide.vsix**。这个文件就是最近一次成功安装的原包。日常验证和 GitHub 自动检查不会覆盖它。
+3. 打开 [Marketplace 管理页](https://marketplace.visualstudio.com/manage/publishers/zhengze)。在 MathGlide 旁点击 **… → Update**，选择上面的文件，点击 **Upload**。确认版本高于商店版，完成可能出现的人机验证。看到 Verifying 表示已提交。
+4. 不用重新打包、切换分支或转换成商店版。下一次安装开发版会替换 Current 中的文件。如果想保留这一版，先把它复制到别处。
 
-## 本机抢先试用
+例如你从 1.3.32 用到 1.3.35，觉得 1.3.35 很好用，直接上传它。下一次开发到 1.3.36，商店仍停在 1.3.35。
 
-在仓库根目录打开终端。只想临时试验时按 F5，新的扩展开发窗口会使用当前源码。想在日常窗口用最新版时运行 `npm run dev:install`。它会检查、打包、覆盖安装同一 ID。保存笔记后运行 Developer: Reload Window。每次源码变化都要重新构建安装。它不会推送或发布。
+## 自己动手改代码时
 
-一个开发周期开始时，若当前版本已在商店发布，执行一次 `npm version patch --no-git-tag-version`，例如从 1.3.30 到 1.3.31。之后可反复试用 1.3.31，直到稳定。需要回退时，在扩展管理页选择 Install Another Version，或重新安装上次保存的稳定 VSIX。
+只在 [正式仓库](https://github.com/Sailing2007/MathGlide) 工作。在 VS Code 打开项目根目录，选择“终端 → 新建终端”。新电脑需要先安装 Git、Node.js 24 和 VS Code 的 code 命令，再运行一次 `npm ci --ignore-scripts`。
 
-## 选择何时共享源码
+1. 改好源码后，运行 `npm version patch --no-git-tag-version`。它把版本末尾加一，每个开发版只做一次。
+2. 点 VS Code 左侧“源代码管理”，检查改动，只暂存要公开的文件，包括 package.json 和 package-lock.json。写一句改动说明，点“提交”。这一步还在本机。
+3. 运行 `npm run dev:sync`。它会检查、打包、安装、替换 Current 中的原包，并推送已提交的 main 到公开 GitHub。此命令不访问商店发布接口。若仅最后的推送失败，检查网络和远端后用 `git push origin main` 重试，无需再加版本。
+4. 保存笔记并重载窗口。开始日常使用。
 
-运行 `git status` 和 `git diff` 检查改动，VS Code 源代码管理里只暂存打算公开的文件。填写说明并提交，再运行 `git push origin main`。提交只保存在本机，推送才会更新公开仓库。GitHub Actions 会自动检查 main 和拉取请求。没有定时上传，也不需要维护另一份发布源码。
+只改网页文档时可直接提交、推送，省去本机安装。GitHub 立即显示新文档。商店详情随下一次上传更新。只临时调试可按 F5。只试用本机版本可用 `npm run dev:install`。
 
-## 选择何时更新商店
+## 让维护助手做时
 
-1. 确认版本高于商店，改动已经提交。运行 `npm run release:local`。本机需有 macOS 桌面版 VS Code 和 code 命令。涉及键位时，按需运行 `node scripts/test-vsix.js --markdown`、`--neovim`、`--visual`，需要相应扩展和 Neovim。
-2. 试用根目录的 `mathglide-版本号.vsix`，确认功能与说明。把测试过的提交推上 GitHub，查看 [自动检查](https://github.com/Sailing2007/MathGlide/actions)。
-3. 打开 [Marketplace 管理页](https://marketplace.visualstudio.com/manage)，选择 zhengze，在已有 MathGlide 旁选择 Update，上传刚测试过的 VSIX。不要新建扩展。检查公开页版本、源码链接和安装情况。
-4. 在对应提交上记录版本。以 1.3.30 为例，执行 `git tag v1.3.30` 和 `git push origin v1.3.30`。每个版本只标一次。标签和手动 Run workflow 会生成可下载的构建产物，不会自动发布。若下载的是 ZIP，先解压再取出 VSIX。
-5. 已发布版本出现问题时，从对应标签检查差异，修复后用更高版本发布。保留上一次稳定 VSIX 以便本机快速恢复。
-
-## 页面分工
-
-GitHub 的 README、中文指南和速查表随推送更新。商店详情来自安装包中的 README.md 和 package.json，修改这些内容需要发布更高版本才会同步。单独更新链接指向的 GitHub 长文无需发布。仓库地址、问题反馈、主页分别由 repository、bugs、homepage 提供。保留 LICENSE、UPSTREAM.md 与 THIRD_PARTY_NOTICES.md。
-
-更多细节见 [VS Code 官方发布说明](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)。
+直接描述要改什么。默认检查通过后同步本机和 GitHub。只有明确说“发布当前版本到商店”才上传 Current 中的原包。若当前文件缺失、版本不符或已经发布，先核对，不临时重打包冒充用过的版本。

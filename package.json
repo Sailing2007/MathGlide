@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "1.3.31",
+  "version": "1.3.32",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -600,7 +600,8 @@
     "watch-tests:assets": "node scripts/write-test-assets.js --watch",
     "verify": "npm run test:unit && node scripts/check-search.js && npm run package:vsix && npm run check:package",
     "release:local": "npm run verify && npm run test:vsix && npm run test:trust",
-    "dev:install": "npm run verify && node scripts/install.js"
+    "dev:install": "node scripts/install.js",
+    "dev:sync": "node scripts/install.js --sync"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
