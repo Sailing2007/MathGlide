@@ -1,3 +1,4 @@
+import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
 import {contextualSuggestions} from "../core/contextSuggestions";
 import type {LiveParameters} from "./liveParameters";
 import {parameterPath,type Templates} from "../core/parameters";
@@ -25,7 +26,7 @@ function index(bundle:SnippetBundle){
 }
 
 export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,source:string,
-	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates,live?:ReturnType<LiveParameters["current"]>){
+	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates,live?:ReturnType<LiveParameters["current"]>,ranking?:SuggestionRanking){
 	const end=doc.offsetAt(pos), context=at(end);
 	if(!acceptsMath(context)){return;}
 	const before=source.slice(0,end);
@@ -36,7 +37,12 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	const newField=manual && parameters && /\\[A-Za-z]+ $/.test(before.slice(-257)) &&
 		parameterPath(before.slice(Math.max(context.innerMathBounds!.inner_start,end-257)),parameters).at(-1)?.fragment==="";
 	const selected=live?.selected;
-	const {start,items}=nearbyTerms(source,selected?live.from:end,at,selected || newField);
+	const preferEdit=new Set<string>();
+	const {start,items}=nearbyTerms(source,selected?live.from:end,at,selected || newField,ranking?value=>{
+		const copy=ranking.score("nearby",value),edit=ranking.score("edit",value);
+		if(edit>copy){preferEdit.add(value);}
+		return Math.max(copy,edit);
+	}:undefined);
 	const prefix=selected?"":source.slice(start,end);
 	const query=prefix.replace(/^\\/,"").trim();
 	if(!manual && query.length<2){return;}
@@ -45,22 +51,25 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	const {entries,templates}=data;
 	const range=new vscode.Range(doc.positionAt(selected?live.from:start),selected?doc.positionAt(live.end):pos);
 	const results:vscode.CompletionItem[]=[];
-	const add=(label:string,detail:string,insert:string|vscode.SnippetString,filter:string)=>{
+	const add=(label:string,detail:string,insert:string|vscode.SnippetString,filter:string,group?:string,value=label)=>{
 		const item=new vscode.CompletionItem({label,description:detail},
 			typeof insert==="string"?vscode.CompletionItemKind.Variable:vscode.CompletionItemKind.Snippet);
 		item.range=range;
 		item.filterText=selected?doc.getText(range)+filter:filter;
 		item.sortText="0"+String(results.length).padStart(2,"0");
 		item.insertText=insert;
+		if(ranking && group){
+			item.command={command:"ultraSnips.internal.acceptSuggestion",title:"",arguments:[ranking.key(group,value)]};
+		}
 		results.push(item);
 	};
-	const semantic=parameters && contextualSuggestions(source,context,prefix,parameters,at,manual,live?.path);
+	const semantic=parameters && contextualSuggestions(source,context,prefix,parameters,at,manual,live?.path,ranking);
 	if(semantic){
 		const labels={
 			variable:["Variable","变量"],fixed:["Held constant","固定量"],choose:["Index","指标"],term:["Indexed term","通项"],
 			function:["Nearby function","附近函数"],lower:["Lower bound","下限"],upper:["Upper bound","上限"],target:["Limit target","趋向值"]
 		};
-		for(const value of semantic.items){add(value,labels[semantic.role][en?0:1],value,prefix+value);}
+		for(const value of semantic.items){add(value,labels[semantic.role][en?0:1],value,prefix+value,semantic.role);}
 	}
 	const previous=manual && !prefix?previousRight(source,context):undefined;
 	if(previous){add(previous,en?"Previous right-hand side":"上一行等号右侧",previous,previous);}
@@ -87,16 +96,19 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		if(value===prefix){continue;}
 		const keys=termCommands(value).map(cmd=>entries.find(e=>e.preview===cmd || e.preview===cmd+"{□}□")?.label)
 			.filter(Boolean).join(" ");
-		if(value!==previous && !semantic?.items.includes(value)){add(value,keys,value,prefix+value);}
+		const copy=()=>{if(value!==previous && !semantic?.items.includes(value)){add(value,keys,value,prefix+value,"nearby");}};
+		const editFirst=!offeredEdit && preferEdit.has(value);
+		if(!editFirst){copy();}
 		if(!offeredEdit){
 			offeredEdit=true;
 			const fields=editableTerm(value);
-			if(fields.tabstops.length){add(value+(en?"  ·  Edit":"  ·  改写"),en?"Tab between fields":"Tab 换字段",new vscode.SnippetString(toVscodeSnippet(fields)),prefix+value);}
+			if(fields.tabstops.length){add(value+(en?"  ·  Edit":"  ·  改写"),en?"Tab between fields":"Tab 换字段",new vscode.SnippetString(toVscodeSnippet(fields)),prefix+value,"edit",value);}
 		}
+		if(editFirst){copy();}
 	}
 	if(query){
 		const matches=entries.filter(e=>e.label.startsWith(query) || e.preview.startsWith("\\"+query));
-		for(const e of matches){
+		for(const e of ranking?rankTemplates(matches,query,ranking,source,start,context,at):matches){
 			const snippet=templates.get(e.label);
 			if(!snippet || snippet.source.lineBlock || snippet.source.indexedSeries){continue;}
 			const hit=matchSnippet(snippet,{...scope,before:e.label});
@@ -107,7 +119,7 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 			const filter=e.label.startsWith(query)?e.label:command?.slice(1);
 			add(command??e.label,e.label+" · "+shortMeaning(e.description,en),
 				result.tabstops.length?new vscode.SnippetString(toVscodeSnippet(result)):result.insert,
-				(prefix.startsWith("\\")?"\\":"")+(filter??query));
+				(prefix.startsWith("\\")?"\\":"")+(filter??query),"template",e.label);
 			if(results.length>=10){break;}
 		}
 	}

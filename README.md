@@ -142,7 +142,7 @@ After `int01 f(t,u)` and a space, the hint lists both t and u. Type the variable
 
 If you wrote `f(t)` earlier, try `pd f` and a space, then open suggestions for t. Limits with the same variable and sums with the same starting index can reuse earlier targets and upper bounds. After `sumk1n a`, open suggestions for `a_{k}`. Typing `a_` directly after `\sum_{k=1}^{n}` can also suggest it.
 
-Parameter suggestions check up to 4,096 preceding characters, favoring the current equation, then frequency and proximity. Up to three values appear. Counts are discarded after each request. Stepwise assistance tracks only unambiguous single selections in the current built-in template. Disable `ultraSnips.contextualParameters` to restore fixed defaults, ordinary suggestions and separate Tab steps.
+Parameter suggestions check up to 4,096 preceding characters, favoring the current equation, then frequency, proximity and recent choices. Up to three values appear. Document frequencies are calculated per request. Stepwise assistance tracks only unambiguous single selections in the current built-in template. Disable `ultraSnips.contextualParameters` to restore fixed defaults, ordinary suggestions and separate Tab steps.
 
 ### Leave blanks and nest expressions
 
@@ -242,11 +242,22 @@ Search VS Code settings for `ultraSnips`. The original configuration keys remain
 | `ultraSnips.snippets.compactInput` | Enable composed scripts, templates and suffixes |
 | `ultraSnips.contextualParameters` | Suggest parameter values and editable defaults from context |
 | `ultraSnips.parameterHints` | Choose `auto`, `statusBar` or `off` |
+| `ultraSnips.personalizedSuggestions` | Rank suggestions by current math, recent templates and accepted completions (on by default) |
 | `ultraSnips.nearbyHints` | Show suggestions automatically |
 | `ultraSnips.formatOnMathLeave` | Format on leaving math |
 | `ultraSnips.formatOnInsertLeave` | Format when leaving Insert mode with VSCode Neovim in a trusted workspace |
 
-Built-in search and completion run locally. MathGlide does not save keystroke histories or learn personal word frequencies.
+### Put frequent choices first
+
+Use **Control+.** (Windows/Linux **Ctrl+Alt+.**) and press **Enter** if the first suggestion fits.
+
+- After using `cosh`, try `co`. The current equation takes priority if you already wrote `\cos` in it. An exact `cos` still wins.
+- Type `pd f(u,t)` and a space, then accept `u` from suggestions. Next time you type `int01 f(t,u)` and a space, look for `u` ahead of `t`. Ranking can only promote eligible choices.
+- Nearby terms favor the current equation and distinguish plain insertion from editable fields. In snippet search, recent usage only breaks ties.
+
+Ranking runs offline. Successful template expansions and accepted suggestions update at most 96 salted identifiers with decaying counts in this window's memory. Browsing and dismissing suggestions have no effect. Preferences contain no formula text, file paths or keystroke sequences. Ranking never confirms or edits a formula for you.
+
+Run **MathGlide: Clear suggestion preferences** from the Command Palette to reset. Disabling `ultraSnips.personalizedSuggestions` or reloading the window also clears preferences. Parameter inference has its own switch.
 
 ### Custom snippets
 

@@ -1,3 +1,4 @@
+import type {SuggestionRanking} from "./suggestionRanking";
 import type {CursorContext} from "./context";
 import {acceptsMath} from "./nearby";
 import {nativeSum,frameAdvice,variables,type Advice} from "./parameterSemantics";
@@ -9,7 +10,7 @@ type Suggestions={role:Role;items:string[]};
 
 // Read only simple closed spellings accepted by the argument parser. Keep
 // the original expression intact and never copy a macro body or a comment.
-function earlierValues(source:string,context:CursorContext,frame:ParameterFrame,advice:Advice,at:(n:number)=>CursorContext){
+function earlierValues(source:string,context:CursorContext,frame:ParameterFrame,advice:Advice,at:(n:number)=>CursorContext,ranking?:SuggestionRanking){
 	const cursor=context.offset;
 	const start=Math.max(0,cursor-4096);
 	const text=source.slice(start,cursor);
@@ -46,14 +47,14 @@ function earlierValues(source:string,context:CursorContext,frame:ParameterFrame,
 		const local=scope.innerMathBounds.inner_start===context.innerMathBounds?.inner_start;
 		for(const value of candidates){
 			if(!value.replace(/^\\/,"").startsWith(frame.fragment.replace(/^\\/,""))){continue;}
-			scores.set(value,(scores.get(value)??0)+(local?limit+1:1));
+			scores.set(value,(scores.get(value)??ranking?.score(role,value)??0)+(local?limit+5:1));
 		}
 	}
 	return [...scores.keys()].sort((a,b)=>scores.get(b)!-scores.get(a)!).slice(0,3);
 }
 
 export function contextualSuggestions(source:string,context:CursorContext,prefix:string,templates:Templates,
-	at:(offset:number)=>CursorContext,manual:boolean,live?:ParameterFrame[]):Suggestions|undefined {
+	at:(offset:number)=>CursorContext,manual:boolean,live?:ParameterFrame[],ranking?:SuggestionRanking):Suggestions|undefined {
 	if(!acceptsMath(context) || !context.innerMathBounds || (!manual && !prefix.endsWith("_"))){return;}
 	const cursor=context.offset;
 	const before=source.slice(Math.max(context.innerMathBounds.inner_start,cursor-257),cursor);
@@ -63,8 +64,11 @@ export function contextualSuggestions(source:string,context:CursorContext,prefix
 	const frame=path.at(-1);
 	const advice=frameAdvice(path,notation);
 	if(frame && advice && frame.fragment===prefix && manual && advice.role!=="term"){
-		const earlier=earlierValues(source,context,frame,advice,at);
+		const earlier=earlierValues(source,context,frame,advice,at,ranking);
 		const items=earlier.length?earlier:advice.choices;
+		if(!earlier.length && ranking){
+			items.sort((a,b)=>ranking.score(advice.role,b)-ranking.score(advice.role,a));
+		}
 		const needle=prefix.replace(/^\\/,"");
 		const hits=items.filter(value=>value!==prefix && value.replace(/^\\/,"").startsWith(needle));
 		return hits.length?{role:advice.role,items:hits}:undefined;

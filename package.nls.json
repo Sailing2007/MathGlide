@@ -16,6 +16,8 @@
   "ultraSnips.revisit": "Revisit Math Parameters",
   "ultraSnips.selectMatching": "Select Matching Math Parameters",
   "ultraSnips.nearby": "Math suggestions",
+  "ultraSnips.clearSuggestionHistory": "Clear suggestion preferences",
+  "ultraSnips.personalizedSuggestionsHelp": "Rank existing suggestions using the current equation, recent templates and accepted suggestions. Counts stay in memory in this window. Turn off or reload to clear.",
   "ultraSnips.find": "Find snippet",
   "ultraSnips.format": "Format current equation",
   "ultraSnips.enabledHelp": "Enable MathGlide typing shortcuts in configured file types.",

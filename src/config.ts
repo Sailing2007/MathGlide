@@ -8,6 +8,7 @@ export interface DelimitedRegion {
 }
 
 export interface LatexSuiteConfig {
+	personalizedSuggestions:boolean;
 	contextualParameters:boolean;
 	parameterHints: "auto"|"statusBar"|"off";
 	enabled: boolean;
@@ -53,6 +54,7 @@ export function getConfig(document: vscode.TextDocument): LatexSuiteConfig {
 	const config = vscode.workspace.getConfiguration("ultraSnips", document);
 	return {
 		enabled: config.get("enabled", true),
+		personalizedSuggestions:config.get("personalizedSuggestions",true),
 		contextualParameters:config.get("contextualParameters",true),
 		parameterHints:config.get("parameterHints","auto"),
 		snippets: {

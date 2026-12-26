@@ -9,6 +9,12 @@ suite("Search bundled snippets",()=>{
  const api=createLatexSuiteApi();
  const data=new Function("require","module",require("../../snippets/mathsnip.js")+"\nreturn module.exports;")(()=>api,{});
  const items=catalog(parseSnippets(data));
+ test("recent templates break ties before cutoff without changing an exact query",()=>{
+  const index=usageCatalog(items,true);
+  const boost=(code:string)=>code==="cosh"?4:0;
+  assert.equal(searchSections(index,"co",boost).direct[0].label,"cosh");
+  assert.equal(searchSections(index,"cos",boost).direct[0].label,"cos");
+ });
  test("rank before grouping, one answer per concept",()=>{
   const index=usageCatalog(items,true);
   assert.deepEqual(searchSections(index,"分布").related.map(concept),["xsim","iid","poisd"]);

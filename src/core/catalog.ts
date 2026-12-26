@@ -359,8 +359,13 @@ export function relatedEntries(items:readonly Entry[],hits:readonly Entry[],quer
 }
 
 // Surface neighbors before weak matches without showing any entry twice.
-export function searchSections(items:readonly Entry[],query:string) {
+export function searchSections(items:readonly Entry[],query:string,preference?:(code:string)=>number) {
 	const matches=ranked(items,query);
+	// Break equal relevance only, before merging aliases and limiting rows.
+	if(preference){
+		const scores=new Map(matches.map(({item})=>[item,preference(concept(item))]));
+		matches.sort((a,b)=>b.rank-a.rank || scores.get(b.item)!-scores.get(a.item)!);
+	}
 	const hits=uniqueConcepts(matches.map(m=>m.item));
 	const focused=(matches[0]?.rank??0)>=125;
 	const candidates=focused ? uniqueConcepts(matches.filter(m=>m.rank>=125).map(m=>m.item)) : hits;

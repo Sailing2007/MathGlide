@@ -48,7 +48,7 @@ export function parameterHover(doc:vscode.TextDocument,pos:vscode.Position,bundl
 }
 
 type Choice = vscode.QuickPickItem & {path?:string;copy?:string;preview?:string;sample?:string;more?:boolean;fallback?:boolean};
-export function showCatalog(entries:Entry[],templates:Templates) {
+export function showCatalog(entries:Entry[],templates:Templates,preference?:(code:string)=>number) {
 	const picker=vscode.window.createQuickPick<Choice>();
 	const index=usageCatalog(entries,templates.size>0);
 	const supports=(item:Entry)=>item.examples?.some(x=>x.includes(" "));
@@ -81,7 +81,7 @@ export function showCatalog(entries:Entry[],templates:Templates) {
 		const input=rewritten??term;
 		const parsed=split>0?parseParameters(input,templates,notation):undefined;
 		const exact=parsed?.start===0?old??pool.find(i=>i.label===parsed.code):undefined;
-		const {direct,related,more,weak}=term?searchSections(pool,old?.label??exact?.label??term):{
+		const {direct,related,more,weak}=term?searchSections(pool,old?.label??exact?.label??term,preference):{
 			direct:browse.filter(e=>e.group===path),related:[],more:[],weak:false
 		};
 		function rows(items:Entry[],section?:string){

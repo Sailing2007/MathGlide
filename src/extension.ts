@@ -1,3 +1,4 @@
+import { SuggestionRanking } from "./core/suggestionRanking";
 import { FieldVisits } from "./editor/fieldVisits";
 import { selectionSpans } from "./core/mathObjects";
 import { ParameterHints,type HintMode } from "./editor/parameterHints";
@@ -107,6 +108,7 @@ export function deactivate(): void {
 
 export class LatexSuiteController implements vscode.Disposable {
 	private readonly hints=new NotationHints();
+	private readonly ranking=new SuggestionRanking();
 	private live?:LiveParameters;
 	private readonly parameterHints=new ParameterHints();
 	private readonly repository: SnippetRepository;
@@ -200,6 +202,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				void this.refreshContextKeys();
 			}),
 			vscode.workspace.onDidChangeConfiguration((event) => {
+				if(event.affectsConfiguration("ultraSnips.personalizedSuggestions")){this.ranking.clear();}
 				if (event.affectsConfiguration("ultraSnips")) {
 					this.visits.stop();
 					this.live=undefined;
@@ -306,9 +309,20 @@ export class LatexSuiteController implements vscode.Disposable {
 						const ed=vscode.window.activeTextEditor;
 						const live=parameters && manual && ed?.document===doc && ed.selection.active.isEqual(pos)
 							?this.live?.current(ed):undefined;
-						return mathCompletions(doc,pos,source,at,bundle,manual,parameters,live);
+						return mathCompletions(doc,pos,source,at,bundle,manual,parameters,live,config.personalizedSuggestions?this.ranking:undefined);
 					}
 				},..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"),
+			vscode.commands.registerCommand("ultraSnips.internal.acceptSuggestion",(key:unknown)=>{
+				const editor=vscode.window.activeTextEditor;
+				if(!editor){return;}
+				const config=getConfig(editor.document);
+				if(config.enabled && config.personalizedSuggestions){this.ranking.accept(key);}
+			}),
+			vscode.commands.registerCommand("ultraSnips.clearSuggestionHistory",()=>{
+				this.ranking.clear();
+				void vscode.window.setStatusBarMessage(vscode.env.language.startsWith("zh")
+					?"MathGlide 已清除本窗口的补全偏好":"MathGlide cleared suggestion preferences for this window",3000);
+			}),
 			vscode.commands.registerCommand("ultraSnips.nearby", () =>
 				vscode.commands.executeCommand("editor.action.triggerSuggest")),
 			vscode.commands.registerCommand("ultraSnips.find", async () => {
@@ -320,7 +334,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				if (config.autoFraction.enabled) {
 					entries.unshift(fractionEntry);
 				}
-				showCatalog(entries,this.repository.templates);
+				showCatalog(entries,this.repository.templates,config.personalizedSuggestions?code=>this.ranking.score("template",code):undefined);
 			}),
 			vscode.commands.registerCommand("ultraSnips.tab", (args?:unknown) => this.runContextualTab(isRecord(args) && args.markdownList === true)),
 			vscode.commands.registerCommand("ultraSnips.reloadSnippets", () => this.reloadSnippets()),
@@ -339,6 +353,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			return;
 		}
 		this.disposed = true;
+		this.ranking.clear();
 		this.visits.stop();
 		this.live=undefined;
 		this.configurationGeneration += 1;
@@ -1012,8 +1027,11 @@ export class LatexSuiteController implements vscode.Disposable {
 			const end=doc.offsetAt(editor.selection.active);
 			const result=formulaInput(this.repository.templates,source,this.scan(source,end,doc,config),config,true);
 			if(result){
-				return this.applyPlan(editor,{start:result.start,end,replacement:{insert:result.insert.trimEnd()+" ",tabstops:[]}},
+				const key=config.personalizedSuggestions && "code" in result?this.ranking.key("template",result.code):undefined;
+				const ok=await this.applyPlan(editor,{start:result.start,end,replacement:{insert:result.insert.trimEnd()+" ",tabstops:[]}},
 					config,doc.version,captureSelection(editor),"notation");
+				if(ok && key){this.ranking.accept(key);}
+				return ok;
 			}
 		}
 		return vscode.commands.executeCommand("default:type",{text:" "});
@@ -1071,11 +1089,13 @@ export class LatexSuiteController implements vscode.Disposable {
 		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start):undefined;
 		const field=nested && selection.isEmpty?this.live?.current(editor):undefined;
 		let ok:boolean,advance=false;
+		let templateKey:string|undefined;
 		if(field?.lower && acceptsMath(context)){
 			advance=true;
 			ok=await this.applyPlan(editor,{start:field.from,end:field.end,replacement:{insert:field.lower,tabstops:[]}},
 				config,expectedVersion,expectedSelection,"notation",{nested});
 		}else if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
+			if(config.personalizedSuggestions && "code" in result){templateKey=this.ranking.key("template",result.code);}
 			advance=!!field && field.from===result.start && field.end===result.finish &&
 				!result.tabstops.length && !result.missing;
 			ok=await this.applyPlan(editor,{start:result.start,end:result.finish,replacement:{insert:result.insert,tabstops:result.tabstops}},
@@ -1084,11 +1104,16 @@ export class LatexSuiteController implements vscode.Disposable {
 		}else{
 			if(!match || editor.document.getText()!==source ||
 				!this.operationIsCurrent(editor,expectedVersion,expectedSelection)){return false;}
+			if(config.personalizedSuggestions && acceptsMath(context)){
+				const code=match.snippet.source.catalogLabel || match.snippet.description.split(" | ")[0];
+				templateKey=this.ranking.key("template",code);
+			}
 			advance=!!field && field.from===match.replaceStart && field.end===match.replaceEnd &&
 				!match.replacement.tabstops.length && !result?.missing;
 			ok=await this.applyMatch(editor,match,match.replaceStart,match.replaceEnd,context,config,
 				expectedVersion,expectedSelection,{visualSelection,nested,block});
 		}
+		if(ok && templateKey){this.ranking.accept(templateKey);}
 		// One complete shorthand fills the whole argument. Leave suffixes,
 		// unfinished groups and nested placeholders to their own Tab handling.
 		if(ok && advance && field?.hasNext && editor===vscode.window.activeTextEditor && editor.selection.isEmpty &&

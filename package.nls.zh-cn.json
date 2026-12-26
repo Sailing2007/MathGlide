@@ -16,6 +16,8 @@
   "ultraSnips.revisit": "重访公式参数",
   "ultraSnips.selectMatching": "选择同层相同参数",
   "ultraSnips.nearby": "公式智能补全",
+  "ultraSnips.clearSuggestionHistory": "清除补全偏好",
+  "ultraSnips.personalizedSuggestionsHelp": "根据当前公式、最近使用的模板和接受的补全调整已有候选的顺序。计数只在当前窗口内存中保留，关闭此设置或重载窗口即清除。",
   "ultraSnips.find": "查询公式缩写",
   "ultraSnips.format": "整理当前公式",
   "ultraSnips.enabledHelp": "在支持的文件中启用 MathGlide 输入快捷方式。",

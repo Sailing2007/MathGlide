@@ -16,8 +16,10 @@ const simple=/^(?:[a-zA-Z]|\\[a-zA-Z]+)$/;
 
 // Keep source order for ties, including an earlier occurrence of a repeated
 // value. Most queries need only the nearest dozen successful scope checks.
+const radius=8192;
+const outsidePenalty=radius+1;
 type Candidate={value:string;pos:number;distance:number};
-function nearest(matches:Candidate[],at:(offset:number)=>CursorContext){
+function nearest(matches:Candidate[],at:(offset:number)=>CursorContext,local:Set<string>){
 	const best=new Map<string,number>();
 	const valid=(m:Candidate)=>{
 		const context=at(m.pos);
@@ -33,6 +35,7 @@ function nearest(matches:Candidate[],at:(offset:number)=>CursorContext){
 		if(distances.has(m.distance)){ties=true;}
 		distances.add(m.distance);
 		best.set(m.value,m.distance);
+		if(m.distance<outsidePenalty){local.add(m.value);}
 		if(best.size===12){cutoff=m.distance;}
 	}
 	if(!ties){return [...best.keys()];}
@@ -43,13 +46,15 @@ function nearest(matches:Candidate[],at:(offset:number)=>CursorContext){
 	return [...first].sort((a,b)=>best.get(a)!-best.get(b)!).slice(0,12);
 }
 
-export function nearbyTerms(source:string,cursor:number,at:(offset:number)=>CursorContext,newField=false){
-	const from=Math.max(0,cursor-8192);
-	const text=source.slice(from,cursor+8192);
+export function nearbyTerms(source:string,cursor:number,at:(offset:number)=>CursorContext,newField=false,preference?:(value:string)=>number){
+	const from=Math.max(0,cursor-radius);
+	const text=source.slice(from,cursor+radius);
 	const prefix=newField?"":text.slice(0,cursor-from).match(/(?:\\[A-Za-z]+ ?|[A-Za-z]+)_?$/)?.[0]??"";
 	const start=cursor-prefix.length;
 	const needle=prefix.replace(/^\\/,"").replace(" ","");
 	const matches:Candidate[]=[];
+	const bounds=preference?at(cursor).innerMathBounds:undefined;
+	const local=new Set<string>();
 	for(const match of text.matchAll(term)){
 		let value=match[0];
 		const pos=from+match.index;
@@ -67,9 +72,17 @@ export function nearbyTerms(source:string,cursor:number,at:(offset:number)=>Curs
 		if(!partial && match.index+value.length<nameStart+needle.length){continue;}
 		if(simple.test(value) || (pos<=cursor && pos+value.length>start) ||
 			/[\r\n$%&#]|\\(?:text|begin|end|label|url|input|include|def|write|href|html|operatorname|ce|pu)\b|\\\\/.test(value)){continue;}
-		matches.push({value,pos,distance:Math.abs(cursor-pos)});
+		// Keep same-equation candidates inside the shortlist even when
+		// another equation is closer on the other side of a delimiter.
+		const inside=bounds && pos>=bounds.inner_start && pos+value.length<=bounds.inner_end;
+		matches.push({value,pos,distance:Math.abs(cursor-pos)+(bounds && !inside?outsidePenalty:0)});
 	}
-	return {start,items:nearest(matches,at)};
+	const items=nearest(matches,at,local);
+	if(preference){
+		const scores=new Map(items.map(value=>[value,(local.has(value)?6:0)+preference(value)]));
+		items.sort((a,b)=>scores.get(b)!-scores.get(a)!);
+	}
+	return {start,items};
 }
 
 // Convert a nearby expression into transient fields without adding a trigger.
