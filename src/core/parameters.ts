@@ -8,7 +8,13 @@ type Vocabulary=Parameters<typeof parseNotation>[1] & {contextual?:boolean};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template>;
 type Dot={offset:number;depth:number;open?:boolean};
-export type ParameterLayout={parent?:ParameterFrame;code:string;args:(string|undefined)[];indices:number[]};
+type ChildRange={arg:number;back:number;count:number;left:number;right:number};
+type Slot={layout:ParameterLayout;index:number;children?:ChildRange[]};
+export type ParameterLayout={
+	parent?:ParameterFrame;code:string;args:(string|undefined)[];indices:number[];owners?:Slot[];
+};
+export const maxCallDepth=10;
+export const maxInput=512;
 type Parsed=ResultInsert & {layout?:ParameterLayout;code:string;start:number;dots:Dot[];missing:number;safe:boolean};
 
 // Compile static, opt-in templates once. No calls to dynamic replacements.
@@ -94,15 +100,15 @@ function fields(text:string,partial=false){
 		const c=text[i];
 		if(c==="\\" && /[{}()[\] ]/.test(text[i+1]??"")){i++;continue;}
 		if(c==="{" || c==="(" || c==="["){
-			if(stack.length===12){return;}
+			if(stack.length===24){return;}
 			stack.push(c==="{"?"}":c==="("?")":"]");
 		}else if(c==="}" || c===")" || c==="]"){
 			if(stack.pop()!==c){return;}
 		}else if((!stack.length && c===" ") || i===text.length){
-			if((at===i && !(partial && i===text.length)) || result.length>=16){return;}
+			if((at===i && !(partial && i===text.length)) || result.length>=32){return;}
 			const raw=text.slice(at,i);
 			if(/^\?{2,}$/.test(raw)){
-				if(result.length+raw.length>16){return;}
+				if(result.length+raw.length>32){return;}
 				for(let offset=at;offset<i;offset++){result.push({raw:"?",at:offset});}
 			}else{result.push({raw,at});}
 			at=i+1;
@@ -192,7 +198,7 @@ export type ParameterFrame={code:string;head?:string;index:number;grouped:boolea
 // Read the prefix up to the caret, even inside an unfinished group. Use the
 // same head, compact defaults, index normalization and tokenizer as expansion.
 function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
-	if(depth>4){return [];}
+	if(depth>=maxCallDepth){return [];}
 	const current=splitCall(text,templates,true);
 	if(!current){return [];}
 	const {parts,tail,t,code,nested}=current;
@@ -202,7 +208,8 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 	const grouped=raw.startsWith("{");
 	const path:ParameterFrame[]=[{code:t.label,index,grouped,args:parts.slice(0,index).map(p=>p.raw),fragment:raw,head:t.label===code?undefined:code}];
 	if(grouped && !fields(raw)){
-		path.push(...frames(raw.slice(1),templates,depth+1));
+		const active=operands(raw,true)?.at(-1);
+		if(active){path.push(...frames(active.text,templates,depth+1));}
 	}else if(nested || (tail && index===t.count && !grouped)){
 		path.push(...frames(raw,templates,depth+1));
 	}
@@ -211,9 +218,9 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 
 export function parameterPath(before:string,templates:Templates){
 	if(!templates.size || !before.includes(" ") || before.endsWith("  ")){return [];}
-	const tail=before.slice(-256);
+	const tail=before.slice(-maxInput);
 	for(const match of tail.matchAll(headPattern)){
-		if(before.length>256 && !match.index){continue;}
+		if(before.length>maxInput && !match.index){continue;}
 		const path=frames(tail.slice(match.index),templates,0);
 		if(path.length){
 			const parent=path[0].code==="binom" && nativeSum(tail.slice(0,match.index));
@@ -236,6 +243,22 @@ function groupedTerms(text:string,v:Vocabulary){
 		if(depth || (c!==undefined && !"+-=*/<>,".includes(c))){continue;}
 		const raw=text.slice(from,n),term=raw.trim();
 		const parsed=parseNotation(term,v);
+		// In an explicit group, separate factors only at a typed space.
+		// Do not guess whether a run of letters denotes a product.
+		if(parsed?.start!==0 && /^(?:[A-Za-z0-9]+ +)+[A-Za-z0-9]+$/.test(term)){
+			const factors=term.split(/( +)/);
+			let offset=from+raw.indexOf(term);
+			const rendered=factors.map(factor=>{
+				const part=parseNotation(factor,v),base=offset;
+				offset+=factor.length;
+				if(!part || part.start || part.missing || /^[_^]/.test(part.insert)){return factor;}
+				dots.push(...part.dots.map(d=>({...d,offset:base+d.offset})));
+				return part.insert;
+			});
+			insert+=raw.replace(term,()=>rendered.join(""))+(c??"");
+			from=n+1;
+			continue;
+		}
 		if(parsed?.start===0 && !/^[_^]/.test(parsed.insert)){
 			const start=from+raw.indexOf(term);
 			insert+=text.slice(from,start)+parsed.insert+text.slice(start+term.length,n);
@@ -259,15 +282,74 @@ function compoundArgument(value:string){
 	return false;
 }
 
+// A bare grouped template opens its fields. A compact sum or limit
+// already has bounds and needs only the expression that follows.
+function asCall(text:string,templates:Templates){
+	const op=head(text,templates);
+	if(!op){return text;}
+	const {kind,count}=op.template;
+	return text+((kind==="limit" || kind==="index") && op.preset.length===count?" ?":" ");
+}
+
+// Split only adjacent explicit groups, never the braces of a TeX macro.
+// Hints can read the last unfinished operand without expanding its siblings.
+function operands(raw:string,partial=false){
+	const parts:{at:number;text:string;separator:string}[]=[];
+	let at=0;
+	while(at<raw.length){
+		if(raw[at]!=="{"){return;}
+		let level=1,end=at+1;
+		for(;end<raw.length && level;end++){
+			if(raw[end]==="\\"){end++;continue;}
+			if(raw[end]==="{"){level++;}
+			if(raw[end]==="}"){level--;}
+		}
+		if(level && !partial){return;}
+		const separator=/^[+\-=* ]?/.exec(raw.slice(end))![0];
+		parts.push({at:at+1,text:raw.slice(at+1,level?end:end-1),separator});
+		at=end+separator.length;
+	}
+	return parts;
+}
+
+function sequence(parts:NonNullable<ReturnType<typeof operands>>,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame){
+	let insert="";
+	const tabstops:TabstopSpec[]=[],dots:Dot[]=[];
+	const owners:Slot[]=[];
+	for(const part of parts){
+		const child=call(asCall(part.text,templates),start+part.at,templates,v,depth,parent);
+		if(!child || child.missing){return;}
+		const ids=new Map<number,number>();
+		for(const [i,stop] of child.tabstops.slice(0,-1).entries()){
+			const id=stop.index[0];
+			if(!ids.has(id)){ids.set(id,owners.length);}
+			tabstops.push({index:[ids.get(id)!],from:insert.length+stop.from,to:insert.length+stop.to});
+			owners.push(owner(child.layout,i));
+		}
+		dots.push(...child.dots);
+		insert+=child.insert+part.separator;
+	}
+	if(tabstops.length){tabstops.push({index:[owners.length],from:insert.length,to:insert.length});}
+	return {insert,tabstops,dots,missing:0,layout:mixed(owners)};
+}
+
+function owner(layout:ParameterLayout|undefined,i:number):Slot{
+	return layout?.owners?.[i]??{layout:layout??{code:"",args:[],indices:[]},index:layout?.indices[i]??i};
+}
+function mixed(owners:Slot[]):ParameterLayout{
+	return {code:"",args:[],indices:owners.map((_,i)=>i),owners};
+}
+
 function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame):Parsed|undefined{
-	if(depth>4){return;}
+	if(depth>=maxCallDepth){return;}
 	const current=splitCall(text,templates);
 	if(!current){return;}
 	const {t,code,gap,parts,tail,nested}=current;
 	if(tail && parts.length>t.count+1){
 		const rest=parts.splice(t.count);
 		const raw=rest.map(f=>f.raw).join(" ");
-		if(!head(rest[0].raw,templates) && parseNotation(raw,v)?.start!==0){return;}
+		if(!head(rest[0].raw,templates) && parseNotation(raw,v)?.start!==0 &&
+			!rest.every(f=>f.raw.startsWith("{") && f.raw.endsWith("}"))){return;}
 		parts.push({raw,at:rest[0].at});
 	}
 	if(parts.length>t.count+Number(tail)){return;}
@@ -280,6 +362,10 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	let missing=0;
 	for(const [index,{raw,at}] of parts.entries()){
 		if(raw==="?"){
+			if(index===t.count && tail){
+				values.push({insert:"",layout:{code:t.label,args:values.map(v=>v?.insert),indices:[index]},tabstops:[{index:[0],from:0,to:0},{index:[1],from:0,to:0}]});
+				continue;
+			}
 			if(index>=t.count){return;}
 			values.push(undefined);
 			continue;
@@ -292,11 +378,15 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		const short=compact(key,templates);
 		const implicit=nested && index===t.count-1;
 		const unfinished=(implicit || index===t.count) && text.endsWith(" ") && head(key,templates);
-		const nestedKey=unfinished?key+" ":key;
+		const nestedKey=grouped?asCall(key,templates):unfinished?key+" ":key;
 		const bound=t.kind==="index" && index===t.count
 			?{code,index,args:parts.slice(0,index).map(p=>p.raw),grouped:false,fragment:""}:undefined;
-		const inner=short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
-		if(implicit && !inner){return;}
+		const terms=grouped?operands(raw):undefined;
+		if(grouped && !terms){return;}
+		const multiple=terms && terms.length>1;
+		const inner=multiple?sequence(terms,start+gap+1+at,templates,v,depth+1,bound)
+			:short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
+		if(!inner && (multiple || implicit || (grouped && head(key.split(" ")[0],templates)))){return;}
 		const script=parseNotation(key,v);
 		let value=key;
 		if(inner){
@@ -330,6 +420,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const advice=v.contextual!==false && values.length<t.count && values.every(value=>value && !value.tabstops.length)
 		?advise(t.label,values.length,values.map(value=>value!.insert),parent && boundName(parent.code,parent.args[0])):undefined;
 	const result=bind(t,values,direction,advice?.preferred);
+	if(result.insert.length>4096 || result.tabstops.length>65){return;}
 	if(t.kind==="logarithm" && values[0] && !values[0].tabstops.length){
 		const base=values[0].insert;
 		const command=base==="e"?"\\ln":base==="10"?"\\lg":undefined;
@@ -340,13 +431,28 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			result.tabstops=result.tabstops.map(s=>({...s,from:s.from+shift,to:s.to+shift}));
 		}
 	}
-	// A nested call may own every remaining stop, e.g. sum1n binom .
-	// Mixed owners are deliberately left to VS Code.
+	// Keep the owning frame of each stop even across sibling calls.
 	let fields:ParameterLayout|undefined;
 	if(result.tabstops.length){
-		const child=values.find(v=>v?.tabstops.length);
-		if(!child){fields={...layout(t,values.map(v=>v?.insert)),parent};}
-		else if(child.tabstops.length===result.tabstops.length){fields=child.layout;}
+		const local={...layout(t,values.map(v=>v?.insert)),parent};
+		const owners:Slot[]=[];
+		// Describe embedded arguments relative to the next outer field.
+		// These distances survive nesting, earlier edits and sibling calls.
+		const children:ChildRange[]=[];
+		for(const stop of t.tabstops){
+			const id=stop.index[0],child=values[id];
+			if(child){
+				const count=child.tabstops.length-1;
+				if(count>0){
+					children.push({arg:id,back:owners.length,count,left:child.tabstops[0].from,
+						right:child.insert.length-child.tabstops[count-1].to});
+				}
+				for(let i=0;i<count;i++){owners.push(owner(child.layout,i));}
+			}else if(id<t.count){
+				owners.push({layout:local,index:id,children:children.map(c=>({...c,back:owners.length-c.back}))});
+			}
+		}
+		fields=owners.every(o=>o.layout===owners[0].layout)?owners[0]?.layout:mixed(owners);
 	}
 	return {...result,layout:fields,code,start,dots,missing,safe:!result.tabstops.length && !missing};
 }
@@ -363,7 +469,7 @@ export function withGroups(templates:Templates,v:Vocabulary,contextual=true):Voc
 
 export function parseParameters(before:string,templates:Templates,v:Vocabulary){
 	if(!templates.size || (!before.includes(" ") && !/\d[a-zA-Z]{2}$/.test(before))){return;}
-	const from=Math.max(0,before.length-256);
+	const from=Math.max(0,before.length-maxInput);
 	const tail=before.slice(from);
 	const higher=tail.match(/(?<![a-zA-Z0-9_\\^.])[a-z]{2,12}(?:[2-9]|[1-9]\d)[a-zA-Z]{2}$/);
 	for(const m of tail.matchAll(headPattern)){

@@ -304,6 +304,7 @@ for (const [code, env, layout, desc] of [
 
 catalogGroup = "公式结构/分式与根式";
 // 02 Algebra
+keyword("frac", ["\\frac{", P(0), "}{", P(1), "}", P(2)], "分式分段填参 / Fraction with arguments");
 keyword("mfrac", ["\\frac{\n  ", P(0), "\n}{\n  ", P(1), "\n}", P(2)], "多行源码分数 / Multiline Fraction (m = multiline)", "M");
 keyword("sqrt", ["\\sqrt{", P(0), "}", P(1)], "平方根 / Square Root");
 layout("sqrt","root", ["\\sqrt[", P(0,"n"), "]{", P(1), "}", P(2)], "n 次根 / Nth Root");
@@ -1100,7 +1101,7 @@ if(compactEnabled){
     // Space-separated arguments follow each template's own tab order.
     // Only opt in fixed mathematical templates, never generators or prose.
     const argumentExamples={
-        prob:"prob A",ev:"ev X",set:"set x",norm:"norm x",sqrt:"sqrt x",
+        frac:"frac 1 n",prob:"prob A",ev:"ev X",set:"set x",norm:"norm x",sqrt:"sqrt x",
         pd:"pd f xji|pd2fx|pd3fx",dd:"dd y t|dd2xt",mpd:"mpd f x y",
         sum:"sum k0 oo ajk",prod:"prod 1 n aji",
         lim:"lim n oo ajn",int:"int01 ? t",fint:"fint 0 oo f t",binom:"binom n+1 k",
@@ -1115,7 +1116,7 @@ if(compactEnabled){
         ["pair","pd dd binom"],
         ["order","pdn ddn"],
         ["logarithm","logb"],
-        ["fields","prob ev set norm sqrt diff pdiff mpd cpd fder evald eval root inner outer braket comm poisson setb restr fmap comp hom gcd lcm mod pnorm oset uset obr ubr mel jac gdef tens recur indint iint iiint ixy ixyz oint oiint oiiint lint vlint flux cflux cint cov cprob cev ndist bdist udist fdist conv kl mi ser"]
+        ["fields","frac prob ev set norm sqrt diff pdiff mpd cpd fder evald eval root inner outer braket comm poisson setb restr fmap comp hom gcd lcm mod pnorm oset uset obr ubr mel jac gdef tens recur indint iint iiint ixy ixyz oint oiint oiiint lint vlint flux cflux cint cov cprob cev ndist bdist udist fdist conv kl mi ser"]
     ]){
         for(const code of names.split(" ")){
             const base=prepared.get(code);

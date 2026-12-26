@@ -53,6 +53,13 @@ suite("Fields in existing LaTeX",()=>{
 		assert.deepEqual(ids("\\frac{x_{2}}{y_{2}}","\\frac{x_{1}}{y_{1}}"),[0,1,2]);
 		assert.deepEqual(ids("x_{2}+\\sum y_{2}","x_{1}+\\sum y_{1}"),[0,1,2]);
 	});
+	test("a derivation can narrow a compound argument to its changing numeric token",()=>{
+		const current="\\frac{\\sqrt{1+x^{2}}}{(k+11)}";
+		const delta=changePattern(current,current.replace("11","9"),true);
+		assert.deepEqual(delta?.tabstops.map(t=>current.slice(t.from,t.to)),["11",""]);
+		assert.equal(changePattern("a+12","a-11",true),undefined);
+		assert.equal(changePattern("\\text{12}","\\text{11}",true),undefined);
+	});
 	test("append only at a balanced, complete final equality",()=>{
 		function plan(row:string,env="aligned"){
 			const s=["$$","\\begin{"+env+"}","a &= x_{1} \\\\",row,"\\end{"+env+"}","$$"].join("\r\n");
@@ -65,6 +72,10 @@ suite("Fields in existing LaTeX",()=>{
 		for(const row of ["&= y|+z","&= x=y|","&= x+|","&= x % y|","&= x_{|","&= x_{}|","&= x| \\\\\n&= y","&= x \\tag{1}|"]){
 			assert.equal(plan(row),undefined,row);
 		}
+		assert.deepEqual(plan("&\\leq x_{2}|"),{append:true,rhs:"x_{2}",prior:undefined,relation:"\\leq"});
+		assert.equal(plan("&\\leq |"),undefined);
+		assert.equal(plan("&\\leq x \\leq y|"),undefined);
+		assert.equal(plan("&\\left(x\\right)|"),undefined);
 		assert.equal(plan("&= x|","cases"),undefined);
 	});
 	test("compare consecutive complete right sides only",()=>{

@@ -1,4 +1,4 @@
-import { readObject, partialFields, alignedRight } from "./mathObjects";
+import { readObject, partialFields, alignedRow } from "./mathObjects";
 import type { CursorContext } from "./context";
 
 export function acceptsMath(context:CursorContext){
@@ -122,8 +122,9 @@ export function derivation(source:string,context:CursorContext){
 	let line=source.lastIndexOf("\n",cursor-1)+1;
 	if(line<=env.inner_start || cursor-line>1024 || cursor>env.inner_end){return;}
 	const current=source.slice(line,cursor);
-	const right=alignedRight(current);
-	if(right===undefined){return;}
+	const parsed=alignedRow(current);
+	if(!parsed){return;}
+	const {rhs:right,relation}=parsed;
 	const append=right!=="";
 	const examples:string[]=[];
 	if(append){
@@ -140,12 +141,12 @@ export function derivation(source:string,context:CursorContext){
 		if(line<=start || line-start>1024){break;}
 		const row=source.slice(start,line-1).trimEnd();
 		if(!row.endsWith("\\\\")){break;}
-		const rhs=alignedRight(row.slice(0,-2));
-		if(!rhs){break;}
-		examples.push(rhs);
+		const prior=alignedRow(row.slice(0,-2));
+		if(!prior?.rhs || prior.relation!==relation || /[+*/=^_,&\\-]$|\{\s*\}/.test(prior.rhs)){break;}
+		examples.push(prior.rhs);
 		line=start;
 	}
-	if(examples.length){return {append,rhs:examples[0],prior:examples[1]};}
+	if(examples.length){return {append,rhs:examples[0],prior:examples[1],...(relation==="="?{}:{relation})};}
 }
 
 export function previousRight(source:string,context:CursorContext,rows:1|2=1){

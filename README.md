@@ -55,6 +55,8 @@ Press **Control+Shift+Command+Right** on macOS or **Shift+Alt+Right** on Windows
 
 **Extend the last row.** In the same environments, put the caret at the end of the last right-hand side. Press **Control+.** (Windows/Linux **Ctrl+Alt+.**) and pick **Continue**. The suggestion inserts the row break, a new `&= ` and a copy of the current right side. Enter and Tab keep their usual behavior.
 
+Continuation also preserves relations such as `&\le`, `&\geq` and `&\approx`. When a denominator changes from `(k+10)` to `(k+11)`, **Edit changed fields** selects 11 on the new row for you to replace. A saved template matching the entire right-hand side takes priority. Changing the relation ends the comparison.
+
 ```latex
 a &= x_{1}+y_{1} \\
   &= x_{2}+y_{2}
@@ -166,6 +168,28 @@ After `int01 f(t,u)` and a space, the hint lists both t and u. Type the variable
 If you wrote `f(t)` earlier, try `pd f` and a space, then open suggestions for t. Limits with the same variable and sums with the same starting index can reuse earlier targets and upper bounds. After `sumk1n a`, open suggestions for `a_{k}`. Typing `a_` directly after `\sum_{k=1}^{n}` can also suggest it.
 
 Parameter suggestions check up to 4,096 preceding characters, favoring the current equation, then frequency, proximity and recent choices. Up to three values appear. Document frequencies are calculated per request. Stepwise assistance tracks only unambiguous single selections in the current built-in template. Disable `ultraSnips.contextualParameters` to restore fixed defaults, ordinary suggestions and separate Tab steps.
+
+### Build a complex equation from scratch
+
+**Spaces separate arguments, braces set scope and ? leaves a field open.** Use `frac` with two arguments. The usual `//` for an empty fraction and `/` after a numerator still work.
+
+Three routes produce `\frac{\int_{0}^{1} \sqrt{1+t^{2}}\mathrm{d}t}{\sum_{i=1}^{n} a_{i}}`.
+
+- **One pass.** Type `frac {int01 {sqrt {1+tk2}} t} {sum1n aji}` and press **Tab**.
+- **Start with the structure.** Expand `frac {int01 {sqrt ?}} {sum1n}`. Type `1+t^{2}` in the radical. **Tab** selects the suggested differential variable t. **Tab** again enters the summand. Type `aji` and press **Tab**.
+- **One field at a time.** Type `frac`, `int01` and `sqrt {1+tk2}`, pressing **Tab** after each. Accept the selected t with **Tab**, then expand `sum1n aji` in the denominator.
+
+To multiply templates inside one argument, place their braced calls side by side. Expand this line with one **Tab**. The space in the exponent separates k from `xk2`.
+
+```text
+limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}
+```
+
+```latex
+\lim_{n\to \infty} \sum_{k=1}^{n} \frac{1}{n}\int_{0}^{1} \frac{e^{-k x^{2}}}{\sqrt{1+x^{2}}}\mathrm{d}x
+```
+
+One expansion scans up to 512 UTF-16 code units and 10 levels of template calls. Build longer expressions in stages. Recursive calls use static templates with declared parameters. Expand dynamic generators such as matrices separately in a suitable math context.
 
 ### Leave blanks and nest expressions
 

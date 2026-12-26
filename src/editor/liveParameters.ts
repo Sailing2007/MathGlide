@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import type {ResultInsert} from "../core/nodes";
 import type {ParameterFrame,ParameterLayout} from "../core/parameters";
-import {parameterRoles} from "../snippets/parameterRoles";
+import {maxCallDepth,maxInput} from "../core/parameters";
 import {nativeSum,indexStart} from "../core/parameterSemantics";
 
 // VS Code owns navigation and selections. Track only the simple, unlinked
@@ -22,14 +22,13 @@ export class LiveParameters {
 		}));
 		if(!fields.length || fields.some((f,i)=>f.index!==i) || editor.document.offsetAt(editor.selection.start)!==fields[0].from ||
 			editor.document.offsetAt(editor.selection.end)!==fields[0].to){return;}
-		return new LiveParameters(editor,{code:"",args:[],indices:fields.map(f=>f.index)},true,fields,undefined,outer && outer.depth<5?outer:undefined);
+		return new LiveParameters(editor,{code:"",args:[],indices:fields.map(f=>f.index)},true,fields,undefined,outer && outer.depth<maxCallDepth?outer:undefined);
 	}
 
 	static begin(editor:vscode.TextEditor,start:number,result:ResultInsert,assist:boolean,layout?:ParameterLayout,outer?:LiveParameters){
-		if(outer && outer.depth>=5){outer=undefined;}
+		if(outer && outer.depth>=maxCallDepth){outer=undefined;}
 		if(!layout || layout.indices.length+1!==result.tabstops.length ||
-			new Set(layout.indices).size!==layout.indices.length ||
-			!layout.indices.some(i=>parameterRoles.has(layout.code+"."+i))){return;}
+			new Set(result.tabstops.map(f=>f.index.join("."))).size!==result.tabstops.length){return;}
 		const fields=result.tabstops.slice(0,-1).map(({from,to},i)=>({
 			from:start+from,to:start+to,index:layout.indices[i],touched:false
 		}));
@@ -50,7 +49,7 @@ export class LiveParameters {
 			if(i!==pos){this.fields[i].from+=delta;}
 			this.fields[i].to+=delta;
 		}
-		return this.fields[pos].to-this.fields[pos].from<=256;
+		return this.fields[pos].to-this.fields[pos].from<=maxInput;
 	}
 
 	containing(editor:vscode.TextEditor):LiveParameters|undefined{
@@ -73,16 +72,29 @@ export class LiveParameters {
 		const field=this.fields.find(f=>f.to===end && (selection.isEmpty || f.from===start));
 		if(!field){return;}
 		const source=doc.getText();
-		const {index,from}=field;
-		const args=this.layout.args.slice(0,index).map(value=>value??"");
+		const {from}=field;
+		const owner=this.layout.owners?.[field.index];
+		const index=owner?.index??field.index,layout=owner?.layout??this.layout;
+		const args=layout.args.slice(0,index).map(value=>value??"");
 		for(const f of this.fields){
-			if(f.index<index){args[f.index]=source.slice(f.from,f.to);}
+			const slot=this.layout.owners?.[f.index];
+			if(slot?.layout!==owner?.layout){continue;}
+			const id=slot?.index??f.index;
+			if(id<index){args[id]=source.slice(f.from,f.to);}
+		}
+		let fromChild=false;
+		for(const child of owner?.children??[]){
+			const first=field.index-child.back,last=first+child.count-1;
+			if(first<0 || last>=field.index || child.arg>=index){continue;}
+			args[child.arg]=source.slice(this.fields[first].from-child.left,this.fields[last].to+child.right);
+			if(last===field.index-1 && child.arg===index-1){fromChild=true;}
 		}
 		const fragment=selection.isEmpty?source.slice(from,end):"";
-		const frame={code:this.layout.code,index,args,fragment,grouped:false};
-		const path=this.parent?[this.parent,frame]:[frame];
+		const frame={code:layout.code,index,args,fragment,grouped:false};
+		const parent=layout.parent??this.parent;
+		const path=parent?[parent,frame]:[frame];
 		const lower=index===0 && (frame.code==="sum" || frame.code==="prod")?indexStart(fragment):fragment;
-		return {path,from,end,index,selected:!selection.isEmpty,lower:lower!==fragment?lower:undefined,
-			hasNext:field!==this.fields.at(-1),untouched:!field.touched && index>=this.layout.args.length};
+		return {path,from,end,index,fromChild,selected:!selection.isEmpty,lower:lower!==fragment?lower:undefined,
+			hasNext:field!==this.fields.at(-1),untouched:!field.touched && index>=layout.args.length};
 	}
 }

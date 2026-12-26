@@ -6,7 +6,7 @@ import { ParameterHints,type HintMode } from "./editor/parameterHints";
 import { LiveParameters } from "./editor/liveParameters";
 import { frameAdvice } from "./core/parameterSemantics";
 import { notation } from "./snippets/notation";
-import { parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
+import { maxInput,parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
 import { NotationHints, formulaInput, notationEnabled } from "./editor/notation";
 import { mathCompletions } from "./editor/mathCompletions";
 import { acceptsMath } from "./core/nearby";
@@ -939,7 +939,7 @@ export class LatexSuiteController implements vscode.Disposable {
 
 	private async suggestDefault(editor:vscode.TextEditor,previous:number){
 		const live=this.live,field=live?.current(editor);
-		if(!field?.untouched || field.index!==previous+1 || editor.selection.isEmpty){return;}
+		if(!field?.untouched || (!field.fromChild && field.index!==previous+1) || editor.selection.isEmpty){return;}
 		const doc=editor.document,version=doc.version;
 		if(!acceptsMath(this.scan(doc.getText(),field.from,doc,getConfig(doc)))){return;}
 		const preferred=frameAdvice(field.path,notation)?.preferred;
@@ -1027,7 +1027,7 @@ export class LatexSuiteController implements vscode.Disposable {
 
 	private selectedNotation(editor:vscode.TextEditor){
 		const {selection,document}=editor;
-		if(selection.isEmpty || !selection.isSingleLine || selection.end.character-selection.start.character>256){return;}
+		if(selection.isEmpty || !selection.isSingleLine || selection.end.character-selection.start.character>maxInput){return;}
 		const config=getConfig(document), source=document.getText();
 		const start=document.offsetAt(selection.start),end=document.offsetAt(selection.end);
 		return formulaInput(this.repository.templates,source,this.scan(source,end,document,config),config,false,start);
@@ -1389,6 +1389,12 @@ export class LatexSuiteController implements vscode.Disposable {
 			// Plain text must not start a new snippet session over the parent.
 			const simple = editor.selections.length === 1 && !visualSelection && start.line === end.line &&
 				!normalizedReplacement.insert.includes("\n") && (label === "snippet" || label === "auto-fraction" || label === "notation");
+			// If an empty first field lands on the old caret, insertSnippet
+			// can omit its selection event. Select the trigger first so the
+			// native command reports the real field instead of the text end.
+			const sameCaret=options.layout && firstNormalizedTabstop &&
+				firstNormalizedTabstop.from===firstNormalizedTabstop.to &&
+				selectionAfterInsert.active===currentSelection.active;
 			let inserted: boolean;
 			if (simple && !replacement.tabstops.length) {
 				inserted = await editor.edit(edit => edit.replace(new vscode.Range(start, end), normalizedReplacement.insert), undo);
@@ -1402,11 +1408,11 @@ export class LatexSuiteController implements vscode.Disposable {
 					editor.document.getText() === sourceAfterInsert) {
 					setCursor(editor,selectionAfterInsert.active);
 				}
-			} else if (options.nested || (simple && (label === "auto-fraction" || options.preserveTriggerOnUndo !== undefined))) {
+			} else if (options.nested || (simple && (label === "auto-fraction" || sameCaret || options.preserveTriggerOnUndo !== undefined))) {
 				// The editor command merges the new tab stops into the active controller.
 				editor.selection = new vscode.Selection(start, end);
 				await vscode.commands.executeCommand("editor.action.insertSnippet", {
-					snippet: toVscodeSnippet(replacement, !options.indexedSeries),
+					snippet: toVscodeSnippet(replacement, !options.indexedSeries && (!sameCaret || !!options.nested)),
 				});
 				inserted = editor.document.getText() === sourceAfterInsert;
 			} else {
@@ -2252,7 +2258,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				inMath=acceptsMath(context);
 				if(inMath && notationEnabled(config)){
 					const fieldStart=this.live?.startFor(editor);
-					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-257,fieldStart??0),cursor);
+					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-maxInput-1,fieldStart??0),cursor);
 					if(!this.repository.templates.size && prefix.includes(" ")){
 						const version=editor.document.version,selection=captureSelection(editor);
 						await this.getBundle(editor.document,config);
@@ -2262,7 +2268,7 @@ export class LatexSuiteController implements vscode.Disposable {
 					contextual=config.contextualParameters;
 					if(hintMode!=="off"){frames=parameterPath(prefix,this.repository.templates);}
 					if(source[cursor-1]===" "){canCommit=!!formulaInput(this.repository.templates,source,context,config,true);}
-					else if(source.slice(Math.max(0,cursor-256),cursor).includes("{")){hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart);}
+					else if(source.slice(Math.max(0,cursor-maxInput),cursor).includes("{")){hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart);}
 				}
 				listContinuation=!!afterListFormula(editor,context,offset=>this.scan(source,offset,editor.document,config));
 				inMatrix = config.matrixShortcuts.enabled && getMatrixScope(context, config.matrixShortcuts) !== null;

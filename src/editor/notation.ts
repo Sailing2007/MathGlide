@@ -1,4 +1,4 @@
-import {parseParameters,withGroups,type Templates} from "../core/parameters";
+import {maxInput,parseParameters,withGroups,type Templates} from "../core/parameters";
 import * as vscode from "vscode";
 import type { LatexSuiteConfig } from "../config";
 import type { CursorContext } from "../core/context";
@@ -19,10 +19,10 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	if(space && (source[end]!==" " || context.macros.length || context.environments.length ||
 		context.innerMathBounds?.inner_start!==from || end-from>4096)){return;}
 	const selected=selectionStart!==undefined;
-	if(selected && (selectionStart<from || end-selectionStart>256 ||
+	if(selected && (selectionStart<from || end-selectionStart>maxInput ||
 		/[a-zA-Z0-9\\]/.test(source[selectionStart-1]??"") || /[a-zA-Z0-9]/.test(source[end]??""))){return;}
 	// A postfix typed into a live field must never wrap the parent operator.
-	const begin=selectionStart??Math.max(from,end-257,fieldStart??from);
+	const begin=selectionStart??Math.max(from,end-maxInput-1,fieldStart??from);
 	const input=source.slice(begin,end);
 	const text=!space && /\\[a-zA-Z]+ $/.test(input)?input.slice(0,-1):input;
 	const vocabulary=withGroups(templates,notation,config.contextualParameters);

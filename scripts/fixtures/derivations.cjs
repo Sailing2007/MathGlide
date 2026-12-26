@@ -95,5 +95,82 @@ module.exports=async function derivations(){
   assert.equal(ed.document.getText(),block(['a &= '+rhs(1)+' \\\\', '&= '+rhs(2)+' \\\\', '&= '+rhs(3)]));
   await close();
  }
+ {
+  const input='limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}';
+  const ed=await open('$§$');
+  for(const key of input){await type(key);}
+  await run('ultraSnips.tab');
+  assert.equal(ed.document.getText(),'$\\lim_{n\\to \\infty} \\sum_{k=1}^{n} \\frac{1}{n}\\int_{0}^{1} \\frac{e^{-k x^{2}}}{\\sqrt{1+x^{2}}}\\mathrm{d}x$');
+  await run('undo');
+  assert.equal(ed.document.getText(),'$'+input+'$');
+  await close();
+ }
+ {
+  const ed=await open('$frac {int01} {sqrt}§$');
+  const tab=()=>run('ultraSnips.nestedTab');
+  await run('ultraSnips.tab');
+  assert.equal(ed.document.getText(),'$\\frac{\\int_{0}^{1} \\mathrm{d}x}{\\sqrt{}}$');
+  await type('tk2');await tab();
+  assert.equal(ed.document.getText(ed.selection),'t',ed.document.getText());
+  await tab();
+  assert.equal(ed.document.getText().slice(ed.selection.active.character),'}}$');
+  await type('sum1n aji');await tab();
+  assert.equal(ed.document.getText(),'$\\frac{\\int_{0}^{1} t^{2}\\mathrm{d}t}{\\sqrt{\\sum_{i=1}^{n} a_{i}}}$');
+  await close();
+ }
+ {
+  const rhs=n=>'\\frac{\\sqrt{1+x^{2}}}{(k+'+n+')}';
+  const rows=['a &\\le '+rhs(10)+' \\\\', '&\\le '+rhs(11)];
+  const ed=await open(block([rows[0],rows[1]+'§']));
+  await accept(ed);
+  assert.equal(ed.document.getText(ed.selection),'11',ed.document.getText());
+  await type('12');
+  assert.equal(ed.document.getText(),block([rows[0],rows[1]+' \\\\', '&\\le '+rhs(12)]));
+  await close();
+ }
+ {
+  const ed=await open('$frac§$');
+  const tab=()=>run('ultraSnips.nestedTab');
+  await run('ultraSnips.tab');
+  await type('int01');await tab();
+  await type('sqrt {1+tk2}');await tab();
+  assert.equal(ed.document.getText(ed.selection),'t',ed.document.getText());
+  await tab();
+  assert.equal(ed.document.getText().slice(ed.selection.active.character),'}$',ed.document.getText());
+  await type('sum1n aji');await tab();
+  assert.equal(ed.document.getText(),'$\\frac{\\int_{0}^{1} \\sqrt{1+t^{2}}\\mathrm{d}t}{\\sum_{i=1}^{n} a_{i}}$');
+  await close();
+ }
+ {
+  const ed=await open('$frac {int01 {sqrt ?}} {sum1n}§$');
+  await run('ultraSnips.tab');
+  await type('1+u');await run('ultraSnips.nestedTab');
+  assert.equal(ed.document.getText(ed.selection),'u',ed.document.getText());
+  await run('ultraSnips.nestedTab');
+  await type('aji');await run('ultraSnips.nestedTab');
+  assert.equal(ed.document.getText(),'$\\frac{\\int_{0}^{1} \\sqrt{1+u}\\mathrm{d}u}{\\sum_{i=1}^{n} a_{i}}$');
+  await close();
+ }
+ {
+  const ed=await open(block(['z &= \\frac{p}{q}§']));
+  const doc=ed.document,end=ed.selection.active;
+  ed.selections=['p}','q}'].map(s=>{
+   const i=doc.getText().indexOf(s);
+   return new v.Selection(doc.positionAt(i),doc.positionAt(i+1));
+  });
+  const pick=run('ultraSnips.reuse');
+  await new Promise(resolve=>setTimeout(resolve,250));
+  await run('workbench.action.acceptSelectedQuickOpenItem');
+  await run('workbench.action.closeQuickOpen');
+  await pick;
+  ed.selection=new v.Selection(end,end);
+  await accept(ed);
+  assert.equal(doc.getText(ed.selection),'p',doc.getText());
+  await type('m');await run('ultraSnips.nestedTab');
+  assert.equal(doc.getText(ed.selection),'q',doc.getText());
+  await type('n');
+  assert.equal(doc.getText(),block(['z &= \\frac{p}{q} \\\\', '&= \\frac{m}{n}']));
+  await close();
+ }
  console.log('NESTED CALLS AND DERIVATIONS PASS');
 };

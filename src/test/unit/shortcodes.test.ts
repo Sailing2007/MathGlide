@@ -2,7 +2,7 @@ import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
 import {parameterLabels} from "../../snippets/parameterLabels";
-import {parameterTemplates,parseParameters,parameterPath} from "../../core/parameters";
+import {parameterTemplates,parseParameters,parameterPath,withGroups} from "../../core/parameters";
 import {notation} from "../../snippets/notation";
 import * as assert from "node:assert/strict";
 import {parseSnippets,matchFirstSnippet} from "../../core/snippets";
@@ -19,6 +19,46 @@ suite("Short math codes",()=>{
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("nested products, sums, integrals and mixed TeX expand in one pass",()=>{
+  const parse=(s:string)=>parseParameters(s,templates,withGroups(templates,notation));
+  for(const [raw,tex] of [
+   ["limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}",
+    "\\lim_{n\\to \\infty} \\sum_{k=1}^{n} \\frac{1}{n}\\int_{0}^{1} \\frac{e^{-k x^{2}}}{\\sqrt{1+x^{2}}}\\mathrm{d}x"],
+   ["frac {int01 {frac 1 {sqrt {1+tk2}}} t} {sum1n aji}",
+    "\\frac{\\int_{0}^{1} \\frac{1}{\\sqrt{1+t^{2}}}\\mathrm{d}t}{\\sum_{i=1}^{n} a_{i}}"],
+   ["frac {pd f(t) t}+{pd g(t) t} {sqrt {\\alpha+tk2}}",
+    "\\frac{\\frac{\\partial f(t)}{\\partial t}+\\frac{\\partial g(t)}{\\partial t}}{\\sqrt{\\alpha+t^{2}}}"],
+   ["cpd {int 0 T {frac {pd f(t,V) V} {sqrt {1+tk2}}} t} T V",
+    "\\left(\\frac{\\partial \\int_{0}^{T} \\frac{\\frac{\\partial f(t,V)}{\\partial V}}{\\sqrt{1+t^{2}}}\\mathrm{d}t}{\\partial T}\\right)_{V}"],
+   ["limnoo prodk1n frac {1+xjk} {sqrt {1+xjk k2}}",
+    "\\lim_{n\\to \\infty} \\prod_{k=1}^{n} \\frac{1+x_{k}}{\\sqrt{1+x_{k}^{2}}}"],
+   ["frac {sum1n binom n i} {sum1n {binom n i}{binom m i}}",
+    "\\frac{\\sum_{i=1}^{n} \\binom{n}{i}}{\\sum_{i=1}^{n} \\binom{n}{i}\\binom{m}{i}}"],
+   ["int01 {frac ek{frac 1 x} {sqrt {1+xk2}}} x",
+    "\\int_{0}^{1} \\frac{e^{\\frac{1}{x}}}{\\sqrt{1+x^{2}}}\\mathrm{d}x"],
+   ["sqrt norm sqrt norm sqrt frac x y","\\sqrt{\\left\\lVert \\sqrt{\\left\\lVert \\sqrt{\\frac{x}{y}}\\right\\rVert}\\right\\rVert}"]
+  ]){
+   const result=parse(raw);
+   assert.equal(result?.start,0,raw);
+   assert.equal(result?.insert,tex,raw);
+   assert.equal(result?.tabstops.length,0);
+  }
+  assert.equal(parse("frac {\\text{a xk2}} b")?.insert,"\\frac{\\text{a xk2}}{b}");
+  assert.equal(parse("frac {sqrt ?} {int01")?.start,undefined);
+ });
+ test("sibling templates own independent fields and share one exit",()=>{
+  const p=params("frac {int01} {sqrt}")!;
+  assert.deepEqual(p.layout?.owners?.map(o=>[o.layout.code,o.index]),[["int",2],["int",3],["sqrt",0]]);
+  assert.deepEqual(p.tabstops.map(t=>p.insert.slice(t.from,t.to)),["","x","",""]);
+  assert.equal(p.safe,false);
+  const pair=params("frac {pd f(u)} {pd g(t)}")!;
+  assert.deepEqual(pair.tabstops.map(t=>pair.insert.slice(t.from,t.to)),["u","t",""]);
+  assert.deepEqual(parameterPath("limnoo sumk1n {frac 1 n}{int01 {frac a ",templates).map(f=>[f.code,f.index]),
+   [["lim",2],["sum",2],["int",2],["frac",1]]);
+  assert.equal(params("frac {x}{y} b"),undefined);
+  assert.equal(params("limnoo sum1n ?")?.tabstops.length,2);
+  assert.deepEqual(parameterPath("frac {int01 f(t) ",templates).map(f=>[f.code,f.index]),[["frac",0],["int",3]]);
+ });
  test("semantic rules refer to earlier slots of the resolved template",()=>{
   for(const [slot,rule] of parameterRoles){
    const [code,index]=slot.split(".");

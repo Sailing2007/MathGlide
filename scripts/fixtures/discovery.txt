@@ -406,6 +406,7 @@ qquad 空两格
 quad 空一大格
 thick 稍宽一点的间距
 thin 公式里加一点点空隙
+frac 分式分段填参
 mfrac 分子分母分行编辑
 root 开三次方
 sqrt 开二次方

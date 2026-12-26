@@ -76,8 +76,15 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	const chain=manual && !selected && !semantic && (query.length<=1 || source[end-1]===" ")?derivation(source,context):undefined;
 	const previous=chain && !chain.append?chain.rhs:undefined;
 	const patternBase=chain?.rhs??items[0];
+	const pinned=chain && memory?.saved?.insert===chain.rhs?memory.saved:undefined;
+	if(pinned && chain){
+		const label=templatePreview(pinned),body=new vscode.SnippetString(toVscodeSnippet(pinned));
+		const action=en?"Edit selected fields":"填写已选参数";
+		if(chain.append){continueRow(label,body,action);}
+		else{add(label,action,body,prefix+chain.rhs);}
+	}
 	const examples=chain?[chain.prior]:items.slice(1);
-	if(manual && patternBase && (chain || prefix)){
+	if(!pinned && manual && patternBase && (chain || prefix)){
 		const edit=editableTerm(patternBase);
 		for(const example of examples){
 			if(!example){continue;}
@@ -95,13 +102,14 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 			break;
 		}
 	}
-	if(previous){add(previous,en?"Previous right-hand side":"上一行等号右侧",previous,previous);}
+	if(previous){add(previous,en?"Previous right-hand side":chain?.relation?"上一行关系式右侧":"上一行等号右侧",previous,previous);}
 	if(chain?.append){continueRow(chain.rhs,new vscode.SnippetString().appendText(chain.rhs),en?"Reuse right-hand side":"沿用右侧");}
 	function continueRow(preview:string,body:vscode.SnippetString,action:string){
+		const marker="&"+(chain?.relation??"=")+" ";
 		const gap=source[end-1]===" "?"":" ";
-		const snippet=new vscode.SnippetString().appendText(prefix+gap+"\\\\\n&= ");
+		const snippet=new vscode.SnippetString().appendText(prefix+gap+"\\\\\n"+marker);
 		snippet.value+=body.value;
-		const label="&= "+preview;
+		const label=marker+preview;
 		const detail=(en?"Continue · ":"续行 · ")+action;
 		// Share the native filter range with the other candidates. Echo its
 		// exact text so the last variable survives replacement.

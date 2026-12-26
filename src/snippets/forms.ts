@@ -11,6 +11,7 @@ family("prob","事件 [条件]",{prob:"prob A B",cprob:"prob A B"},"ev indep bdi
 family("ev","变量 [条件]",{ev:"ev X Y",cev:"ev X Y"},"prob var cov");
 family("norm","向量 [阶数]",{norm:"norm x 2",pnorm:"norm x p"},"abs inner unitv");
 family("set","元素 [条件]",{set:"set x {x>0}",setb:"set x {x>0}"},"inn empty setm");
+family("frac","分子 分母",{frac:"frac 1 n"},"// mfrac sqrt");
 family("sqrt","[次数] 被开方数",{sqrt:"sqrt 3 x",root:"sqrt 3 x"},"sp sr abs");
 family("dif","变量",{dif:"dif x",diff:"dif x"},"part dd int");
 family("part","变量",{part:"part x",pdiff:"part x"},"dif pd grad");

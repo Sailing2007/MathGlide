@@ -115,9 +115,22 @@ function differences(a:string,b:string,depth:number):Difference[]|undefined {
 	return a.slice(x)===b.slice(y)?delta:undefined;
 }
 
+// Preserve the surrounding expression in a changed bound such as k+12.
+// Match whole numeric tokens only. Do not split macro names, decimal
+// fractions, bare scripts, or guess the next value of a sequence.
+function numericChanges(a:string,b:string):Difference[]|undefined{
+	if(unsafe.test(a) || unsafe.test(b)){return;}
+	const number=/(?<![._^0-9])\d+(?:\.\d+)?(?![.\d])/g;
+	const left=[...a.matchAll(number)],right=[...b.matchAll(number)];
+	if(!left.length || left.length!==right.length || a.replace(number,"#")!==b.replace(number,"#")){return;}
+	return left.flatMap((m,i)=>m[0]===right[i][0]?[]:[{from:m.index,to:m.index+m[0].length}]);
+}
+
 export function changePattern(insert:string,example:string,linkIndices=false):ResultInsert|undefined {
 	if(insert===example || insert.length>512 || example.length>512){return;}
-	const changes=differences(insert,example,0);
+	const scoped=differences(insert,example,0);
+	const changes=linkIndices && !scoped?.some(c=>c.link)
+		?numericChanges(insert,example)??scoped:scoped;
 	if(!changes?.length || changes.length>8){return;}
 	changes.push({from:insert.length,to:insert.length});
 	const ids=new Map<object,number>();

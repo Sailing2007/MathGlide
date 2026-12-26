@@ -15,7 +15,7 @@ const labels: Record<string,string> = {
   "数学间距":"Math spacing","其他片段":"Other snippets","分段填参":"Parameters","省键写法":"Short forms",
   "次数":"degree","成功率":"probability","上项":"top","下项":"bottom","下限":"lower","上限":"upper",
   "运算项":"operand","左态":"bra","右态":"ket","变量":"variable","条件":"condition","区域":"region",
-  "向量场":"field","微分量":"differential","左项":"left","右项":"right","外函数":"outer","内函数":"inner",
+  "向量场":"field","微分量":"differential","分子":"numerator","分母":"denominator","左项":"left","右项":"right","外函数":"outer","内函数":"inner",
   "序列":"sequence","方式":"mode","极限":"limit","变量一":"x","变量二":"y","变量三":"z","函数":"function",
   "固定量":"constant","事件":"event","阶数":"order","表达式":"expression","取值":"point",
   "自由度一":"df1","自由度二":"df2","函数名":"function","映射":"map","定义域":"domain","陪域":"codomain",

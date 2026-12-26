@@ -150,9 +150,10 @@ export function partialFields(source:string,obj:ObjectRange):Span[]|undefined {
 	return [...result,...obj.scripts];
 }
 
-// Return the right side only for a single top-level &= in a balanced row.
+// Return the right side only for a single top-level aligned relation in a balanced row.
 // An equality inside e.g. a summation limit is local to that group.
-export function alignedRight(row:string):string|undefined {
+export function alignedRow(row:string){
+	let relation="=";
 	if(row.length>1024 || /[%$#\r\n]|\\\\|\\(?:begin|end|tag|label|nonumber|notag|input|include|def|write|intertext)\b/.test(row)){return;}
 	let rhs:number|undefined;
 	for(let i=0;i<row.length;){
@@ -162,12 +163,13 @@ export function alignedRight(row:string):string|undefined {
 			if(!field){return;}
 			i=field.to+1;
 		}else if(ch==="&" && rhs===undefined){
-			const marker=/^&\s*=/.exec(row.slice(i));
+			const marker=/^&\s*(=|[<>]|\\(?:leq?|geq?|approx|sim|equiv|propto)(?![A-Za-z]))/.exec(row.slice(i));
 			if(!marker){return;}
+			relation=marker[1];
 			i+=marker[0].length;
 			rhs=i;
-		}else if("})]&=".includes(ch)){return;}
+		}else if("})]&=<>".includes(ch) || (ch==="\\" && /^\\(?:leq?|geq?|approx|sim|equiv|propto)\b/.test(row.slice(i)))){return;}
 		else{i=atomEnd(row,i,row.length);}
 	}
-	return rhs===undefined?undefined:row.slice(rhs).trim();
+	return rhs===undefined?undefined:{relation,rhs:row.slice(rhs).trim()};
 }
