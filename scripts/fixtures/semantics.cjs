@@ -62,6 +62,80 @@ module.exports=async function semantics(){
   }
   await close();
  }
+ const tab=()=>run('ultraSnips.nestedTab');
+ for(const [head,args,field] of [
+  ['int01',['tk2'],'t'],['int 0 1',['f(\\theta)'],'\\theta'],['pd',['f(u)'],'u'],
+  ['cpd',['G(T,V)','T'],'V'],['sum1n binom ',['m'],'i'],['int01 ? ?',['tk2'],'x'],
+  ['\\sum_{j=1}^{n} binom',['m'],'j']
+ ]){
+  const ed=await open('$'+head+'§$');
+  await run('ultraSnips.tab');
+  for(const arg of args){await type(arg);await tab();}
+  assert.equal(ed.document.getText(ed.selection),field,head+' '+ed.document.getText()+' '+ed.selection.active.character);
+  if(head==='int01'){
+   assert.equal(ed.document.getText(),'$\\int_{0}^{1} t^{2}\\mathrm{d}t$');
+   await tab();
+   assert.equal(ed.selection.active.character,ed.document.getText().length-1);
+   await run('undo');
+   assert.equal(ed.document.getText(),'$\\int_{0}^{1} t^{2}\\mathrm{d}x$');
+  }
+  if(head==='pd'){
+   await type('z');
+   await run('jumpToPrevSnippetPlaceholder');
+   await type('f(v)');
+   await tab();
+   assert.equal(ed.document.getText(ed.selection),'z');
+  }
+  await close();
+ }
+ for(const [prior,head,args,want] of [
+  ['f(t)','int01',[],['f(t)']],['','pd',['f(t,u)'],['t','u']],
+  ['\\lim_{u\\to \\infty}','lim',['u'],['\\infty']],
+  ['\\sum_{k=1}^{m}','sum',['k1'],['m']]
+ ]){
+  const ed=await open((prior?'$'+prior+'$ ':'')+'$'+head+'§$');
+  await run('ultraSnips.tab');
+  for(const arg of args){await type(arg);await tab();}
+  const items=await completions(ed);
+  for(const value of want){
+   const hit=items.find(item=>item.insertText===value);
+   assert.ok(hit,JSON.stringify([head,ed.document.getText(),items.map(i=>i.label)]));
+   assert.ok((hit.range.replacing??hit.range).isEqual(ed.selection),head);
+  }
+  if(head==='pd'){
+   await run('ultraSnips.nearby');
+   const version=ed.document.version;
+   for(let i=0;i<20 && ed.document.version===version;i++){
+    await new Promise(resolve=>setTimeout(resolve,75));
+    await run('acceptSelectedSuggestion');
+   }
+   await run('ultraSnips.internal.waitForIdle');
+   assert.equal(ed.document.getText(),'$\\frac{\\partial f(t,u)}{\\partial t}$');
+  }
+  await close();
+ }
+ {
+  const ed=await open('$int01§$');
+  await run('ultraSnips.tab');
+  await type('1+tk2');
+  await tab();
+  assert.ok(ed.selection.isEmpty);
+  assert.equal(ed.document.getText().slice(ed.selection.active.character),'\\mathrm{d}x$');
+  await tab();
+  assert.equal(ed.document.getText(ed.selection),'t');
+  await close();
+ }
+ {
+  const ed=await open('$sum§$');
+  await run('ultraSnips.tab');
+  await type('j1');
+  await tab();
+  assert.equal(ed.document.getText(ed.selection),'n');
+  await tab();
+  await type('j1');
+  assert.equal(ed.document.getText(),'$\\sum_{j=1}^{n}j_{1}$');
+  await close();
+ }
  const config=v.workspace.getConfiguration('ultraSnips');
  const prev=config.inspect('contextualParameters').globalValue;
  try{
@@ -69,6 +143,12 @@ module.exports=async function semantics(){
   const ed=await open('$int01 tk2§$');
   await run('ultraSnips.tab');
   assert.equal(ed.document.getText(ed.selection),'x');
+  await close();
+  const stepped=await open('$pd§$');
+  await run('ultraSnips.tab');
+  await type('f(u)');
+  await tab();
+  assert.equal(stepped.document.getText(stepped.selection),'x');
   await close();
  }finally{await config.update('contextualParameters',prev,v.ConfigurationTarget.Global);}
  console.log('SEMANTIC DEFAULTS AND CONTEXT COMPLETION PASS');

@@ -56,6 +56,15 @@ suite("Short math codes",()=>{
   assert.equal(params("int01 tk2 z")!.safe,true);
   assert.equal(parseParameters("int01 tk2",templates,{...notation,contextual:false})!.insert,"\\int_{0}^{1} t^{2}\\mathrm{d}x");
  });
+ test("preset, skipped and nested fields retain their original argument roles",()=>{
+  assert.deepEqual(params("int01 ? ?")?.layout?.indices,[2,3]);
+  assert.deepEqual(params("pd 2 ")?.layout?.indices,[1,2]);
+  const nested=params("sumk1n binom ")?.layout;
+  assert.equal(nested?.code,"binom");
+  assert.equal(nested?.parent?.args[0],"k=1");
+  assert.equal(params("\\sum_{j=1}^{n} binom n")?.insert,"\\binom{n}{j}");
+  assert.equal(params("\\sum_{j=1}^{n} + binom n")?.insert,"\\binom{n}{k}");
+ });
  test("suggestions follow the active role and nearby math only",()=>{
   function choices(value:string,prior="",manual=true){
    const source=prior+"$"+value+"$",p=source.length-1,ctx=parseContext(source);

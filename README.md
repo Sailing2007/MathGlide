@@ -123,7 +123,7 @@ Type a shortcut and one space to see the arguments. The current field is highlig
 
 ### Reuse a variable or bound
 
-Type the whole shortcut, omit the last argument and press **Tab**. The suggested value stays selected. Press **Tab** again to keep it or type over it. Explicit arguments take priority. Use `?` to keep the original placeholder and default.
+Separate arguments with spaces, or press **Tab** to open the template and fill one field at a time. Both paths use earlier arguments to suggest an omitted variable. The suggested value stays selected. Press **Tab** again to keep it or type over it. Explicit arguments take priority. Use `?` to keep the original placeholder and default.
 
 | Type, then press Tab | Selected value |
 | --- | --- |
@@ -133,11 +133,16 @@ Type the whole shortcut, omit the last argument and press **Tab**. The suggested
 | `sum1n binom n` | i as the lower entry of the binomial |
 | `sum1n binom n ?` | k from the original template |
 
+Try `int01` → **Tab** → `tk2` → **Tab**. You get `\int_{0}^{1} t^{2}\mathrm{d}t` with the final t selected. When one complete shortcut fills a field and another argument follows, the same **Tab** expands it and advances. Partial matches, unfinished groups and child placeholders keep you inside.
+
+- `sum` → **Tab** → `k1` → **Tab** fills in `k=1` and selects the upper bound. This also works for products. Numeric subscripts still work elsewhere.
+- `pd` → **Tab** → `f(t,u)` → **Tab** leaves x selected. Press **Control+.** (Windows/Linux **Ctrl+Alt+.**) and choose t or u with **Enter**. If you type your own variable, going back with **Shift+Tab** to change the function preserves your choice.
+
 After `int01 f(t,u)` and a space, the hint lists both t and u. Type the variable or press **Control+.** (Windows/Linux **Ctrl+Alt+.**), choose with the arrow keys, press **Enter**, then **Tab** to expand.
 
 If you wrote `f(t)` earlier, try `pd f` and a space, then open suggestions for t. Limits with the same variable and sums with the same starting index can reuse earlier targets and upper bounds. After `sumk1n a`, open suggestions for `a_{k}`. Typing `a_` directly after `\sum_{k=1}^{n}` can also suggest it.
 
-Parameter suggestions check up to 4,096 preceding characters, favoring the current equation, then frequency and proximity. Up to three values appear. Counts are discarded after each request. Disable `ultraSnips.contextualParameters` to restore fixed defaults and ordinary suggestions.
+Parameter suggestions check up to 4,096 preceding characters, favoring the current equation, then frequency and proximity. Up to three values appear. Counts are discarded after each request. Stepwise assistance tracks only unambiguous single selections in the current built-in template. Disable `ultraSnips.contextualParameters` to restore fixed defaults, ordinary suggestions and separate Tab steps.
 
 ### Leave blanks and nest expressions
 

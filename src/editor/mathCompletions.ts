@@ -1,4 +1,5 @@
 import {contextualSuggestions} from "../core/contextSuggestions";
+import type {LiveParameters} from "./liveParameters";
 import {parameterPath,type Templates} from "../core/parameters";
 import {changePattern} from "../core/mathFields";
 import * as vscode from "vscode";
@@ -24,7 +25,7 @@ function index(bundle:SnippetBundle){
 }
 
 export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,source:string,
-	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates){
+	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates,live?:ReturnType<LiveParameters["current"]>){
 	const end=doc.offsetAt(pos), context=at(end);
 	if(!acceptsMath(context)){return;}
 	const before=source.slice(0,end);
@@ -34,25 +35,26 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	// notation the same space starts the next parameter. Keep the prior one.
 	const newField=manual && parameters && /\\[A-Za-z]+ $/.test(before.slice(-257)) &&
 		parameterPath(before.slice(Math.max(context.innerMathBounds!.inner_start,end-257)),parameters).at(-1)?.fragment==="";
-	const {start,items}=nearbyTerms(source,end,at,newField);
-	const prefix=source.slice(start,end);
+	const selected=live?.selected;
+	const {start,items}=nearbyTerms(source,selected?live.from:end,at,selected || newField);
+	const prefix=selected?"":source.slice(start,end);
 	const query=prefix.replace(/^\\/,"").trim();
 	if(!manual && query.length<2){return;}
 	const data=cache.get(bundle)??index(bundle);
 	cache.set(bundle,data);
 	const {entries,templates}=data;
-	const range=new vscode.Range(doc.positionAt(start),pos);
+	const range=new vscode.Range(doc.positionAt(selected?live.from:start),selected?doc.positionAt(live.end):pos);
 	const results:vscode.CompletionItem[]=[];
 	const add=(label:string,detail:string,insert:string|vscode.SnippetString,filter:string)=>{
 		const item=new vscode.CompletionItem({label,description:detail},
 			typeof insert==="string"?vscode.CompletionItemKind.Variable:vscode.CompletionItemKind.Snippet);
 		item.range=range;
-		item.filterText=filter;
+		item.filterText=selected?doc.getText(range)+filter:filter;
 		item.sortText="0"+String(results.length).padStart(2,"0");
 		item.insertText=insert;
 		results.push(item);
 	};
-	const semantic=parameters && contextualSuggestions(source,context,prefix,parameters,at,manual);
+	const semantic=parameters && contextualSuggestions(source,context,prefix,parameters,at,manual,live?.path);
 	if(semantic){
 		const labels={
 			variable:["Variable","变量"],fixed:["Held constant","固定量"],choose:["Index","指标"],term:["Indexed term","通项"],

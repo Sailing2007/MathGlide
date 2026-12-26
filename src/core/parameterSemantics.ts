@@ -32,6 +32,17 @@ export function variables(value:string){
 	return {names,strong};
 }
 
+export function nativeSum(prior:string):ParameterFrame|undefined{
+	const match=/\\(sum|prod)_\{([a-zA-Z]=[^{}%$&\n]+)\}\^\{([^{}%$&\n]+)\}[ \t]*$/.exec(prior);
+	if(match){return {code:match[1],args:match.slice(2),index:2,fragment:"",grouped:false};}
+}
+
+// In the lower bound of a sum/product, k1 is an index before it can
+// be interpreted as a standalone superscript shortcut.
+export function indexStart(raw:string){
+	return raw.replace(/^([a-z])(-?\d+)$/,"$1=$2");
+}
+
 export function boundName(code:string,lower:string){
 	const raw=ungroup(lower);
 	if(code==="sum" || code==="prod"){return /^([a-zA-Z])=/.exec(raw)?.[1];}

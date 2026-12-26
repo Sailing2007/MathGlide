@@ -1,4 +1,4 @@
-import {advise,boundName} from "./parameterSemantics";
+import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
 import {ArrayNode} from "./nodes";
 import type {Snippet} from "./snippets";
 import type {ResultInsert,TabstopSpec} from "./nodes";
@@ -8,7 +8,8 @@ type Vocabulary=Parameters<typeof parseNotation>[1] & {contextual?:boolean};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template>;
 type Dot={offset:number;depth:number;open?:boolean};
-type Parsed=ResultInsert & {code:string;start:number;dots:Dot[];missing:number;safe:boolean};
+export type ParameterLayout={parent?:ParameterFrame;code:string;args:(string|undefined)[];indices:number[]};
+type Parsed=ResultInsert & {layout?:ParameterLayout;code:string;start:number;dots:Dot[];missing:number;safe:boolean};
 
 // Compile static, opt-in templates once. No calls to dynamic replacements.
 export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
@@ -34,6 +35,22 @@ export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
 		if(base){map.set(name,base);}
 	}
 	return map;
+}
+
+// Preserve the original argument numbers across preset heads, explicit
+// holes and partially bound templates. Child stops have their own numbering.
+function layout(t:Template,args:(string|undefined)[]):ParameterLayout{
+	const indices:number[]=[];
+	for(const stop of t.tabstops){
+		const i=stop.index[0];
+		if(i<t.count && args[i]===undefined){indices.push(i);}
+	}
+	return {code:t.label,args,indices};
+}
+
+export function templateLayout(word:string,templates:Templates){
+	const op=head(word,templates);
+	if(op){return layout(op.template,op.preset);}
 }
 
 // Supplied fields disappear from the Tab sequence. Repeated references
@@ -155,7 +172,7 @@ function splitCall(text:string,templates:Templates,partial=false){
 		if(/^[a-z]$/.test(lower) && parts.length>=3 && /^-?\d+$/.test(parts[1].raw)){
 			parts[0].raw+="="+parts.splice(1,1)[0].raw;
 		}else if(/^-?\d+$/.test(lower)){parts[0].raw="i="+lower;}
-		else if(/^[a-z]-?\d+$/.test(lower)){parts[0].raw=lower[0]+"="+lower.slice(1);}
+		else{parts[0].raw=indexStart(lower);}
 	}
 	return {t,code,gap,parts,tail};
 }
@@ -188,7 +205,10 @@ export function parameterPath(before:string,templates:Templates){
 	for(const match of tail.matchAll(headPattern)){
 		if(before.length>256 && !match.index){continue;}
 		const path=frames(tail.slice(match.index),templates,0);
-		if(path.length){return path;}
+		if(path.length){
+			const parent=path[0].code==="binom" && nativeSum(tail.slice(0,match.index));
+			return parent?[parent,...path]:path;
+		}
 	}
 	return [];
 }
@@ -229,7 +249,7 @@ function compoundArgument(value:string){
 	return false;
 }
 
-function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:string):Parsed|undefined{
+function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame):Parsed|undefined{
 	if(depth>4){return;}
 	const current=splitCall(text,templates);
 	if(!current){return;}
@@ -245,7 +265,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const target=t.kind==="limit"?parts[1]:undefined;
 	const direction=target?.raw.match(/^.+([+-])$/)?.[1];
 	if(direction && target){target.raw=target.raw.slice(0,-1);}
-	const values:(ResultInsert|undefined)[]=[];
+	const values:((ResultInsert & {layout?:ParameterLayout})|undefined)[]=[];
 	const dots:Dot[]=[];
 	let missing=0;
 	for(const [index,{raw,at}] of parts.entries()){
@@ -262,7 +282,8 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		const short=compact(key,templates);
 		const unfinished=index===t.count && text.endsWith(" ") && head(key,templates);
 		const nestedKey=unfinished?key+" ":key;
-		const bound=t.kind==="index" && index===t.count?boundName(code,parts[0].raw):undefined;
+		const bound=t.kind==="index" && index===t.count
+			?{code,index,args:parts.slice(0,index).map(p=>p.raw),grouped:false,fragment:""}:undefined;
 		const inner=short || grouped || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
 		const script=parseNotation(key,v);
 		let value=key;
@@ -295,7 +316,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	// Only omitted fields may receive a new default. Explicit ? keeps the
 	// original template, and every proposed value remains a live Tab stop.
 	const advice=v.contextual!==false && values.length<t.count && values.every(value=>value && !value.tabstops.length)
-		?advise(t.label,values.length,values.map(value=>value!.insert),parent):undefined;
+		?advise(t.label,values.length,values.map(value=>value!.insert),parent && boundName(parent.code,parent.args[0])):undefined;
 	const result=bind(t,values,direction,advice?.preferred);
 	if(t.kind==="logarithm" && values[0] && !values[0].tabstops.length){
 		const base=values[0].insert;
@@ -307,7 +328,15 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			result.tabstops=result.tabstops.map(s=>({...s,from:s.from+shift,to:s.to+shift}));
 		}
 	}
-	return {...result,code,start,dots,missing,safe:!result.tabstops.length && !missing};
+	// A nested call may own every remaining stop, e.g. sum1n binom .
+	// Mixed owners are deliberately left to VS Code.
+	let fields:ParameterLayout|undefined;
+	if(result.tabstops.length){
+		const child=values.find(v=>v?.tabstops.length);
+		if(!child){fields={...layout(t,values.map(v=>v?.insert)),parent};}
+		else if(child.tabstops.length===result.tabstops.length){fields=child.layout;}
+	}
+	return {...result,layout:fields,code,start,dots,missing,safe:!result.tabstops.length && !missing};
 }
 
 // Use the same complete templates inside an explicit script group.
@@ -327,7 +356,8 @@ export function parseParameters(before:string,templates:Templates,v:Vocabulary){
 	const higher=tail.match(/(?<![a-zA-Z0-9_\\^.])[a-z]{2,12}(?:[2-9]|[1-9]\d)[a-zA-Z]{2}$/);
 	for(const m of tail.matchAll(headPattern)){
 		if(from && !m.index){continue;}
-		const result=call(tail.slice(m.index),from+m.index,templates,v,0);
+		const parent=m[0]==="binom"?nativeSum(tail.slice(0,m.index)):undefined;
+		const result=call(tail.slice(m.index),from+m.index,templates,v,0,parent);
 		if(result){return result;}
 	}
 	if(higher && (!from || higher.index)){

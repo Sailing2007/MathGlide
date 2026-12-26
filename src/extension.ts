@@ -1,7 +1,10 @@
 import { FieldVisits } from "./editor/fieldVisits";
 import { selectionSpans } from "./core/mathObjects";
 import { ParameterHints,type HintMode } from "./editor/parameterHints";
-import { parameterPath,type ParameterFrame } from "./core/parameters";
+import { LiveParameters } from "./editor/liveParameters";
+import { frameAdvice } from "./core/parameterSemantics";
+import { notation } from "./snippets/notation";
+import { parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
 import { NotationHints, formulaInput, notationEnabled } from "./editor/notation";
 import { mathCompletions } from "./editor/mathCompletions";
 import { acceptsMath } from "./core/nearby";
@@ -79,6 +82,7 @@ import {
 } from "./snippetRepository";
 
 interface EditOptions {
+	layout?:ParameterLayout;
 	block?: {first:string;prefix:string};
 	indexedSeries?: boolean;
 	nested?: boolean;
@@ -103,6 +107,7 @@ export function deactivate(): void {
 
 export class LatexSuiteController implements vscode.Disposable {
 	private readonly hints=new NotationHints();
+	private live?:LiveParameters;
 	private readonly parameterHints=new ParameterHints();
 	private readonly repository: SnippetRepository;
 	private readonly disposables: vscode.Disposable[] = [];
@@ -172,10 +177,12 @@ export class LatexSuiteController implements vscode.Disposable {
 			}),
 			vscode.workspace.onDidChangeTextDocument((event) => {
 				this.visits.change(event);
+				if(this.live && !this.live.change(event)){this.live=undefined;}
 				this.handleDocumentChange(event);
 			}),
 			vscode.window.onDidChangeActiveTextEditor((editor) => {
 				this.visits.stop();
+				this.live=undefined;
 				this.exitPoint = undefined;
 				this.series = new WeakMap();
 				if (editor) {
@@ -188,12 +195,14 @@ export class LatexSuiteController implements vscode.Disposable {
 					this.exitPoint = undefined;
 				}
 				this.visits.selectionChanged(event);
+				if(this.live?.editor===event.textEditor && !this.live.contains(event.textEditor)){this.live=undefined;}
 				this.rememberEditorSelection(event.textEditor);
 				void this.refreshContextKeys();
 			}),
 			vscode.workspace.onDidChangeConfiguration((event) => {
 				if (event.affectsConfiguration("ultraSnips")) {
 					this.visits.stop();
+					this.live=undefined;
 					this.configurationGeneration += 1;
 					this.documentSnapshots.clear();
 					this.editorSelections.clear();
@@ -294,7 +303,10 @@ export class LatexSuiteController implements vscode.Disposable {
 						const bundle=await this.getBundle(doc,config);
 						if(token.isCancellationRequested || version!==doc.version || !this.repository.isCurrent(bundle)){return;}
 						const parameters=config.contextualParameters && notationEnabled(config)?this.repository.templates:undefined;
-						return mathCompletions(doc,pos,source,at,bundle,manual,parameters);
+						const ed=vscode.window.activeTextEditor;
+						const live=parameters && manual && ed?.document===doc && ed.selection.active.isEqual(pos)
+							?this.live?.current(ed):undefined;
+						return mathCompletions(doc,pos,source,at,bundle,manual,parameters,live);
 					}
 				},..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"),
 			vscode.commands.registerCommand("ultraSnips.nearby", () =>
@@ -328,6 +340,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 		this.disposed = true;
 		this.visits.stop();
+		this.live=undefined;
 		this.configurationGeneration += 1;
 		this.shutdown.cancel();
 		this.shutdown.dispose();
@@ -837,6 +850,9 @@ export class LatexSuiteController implements vscode.Disposable {
 		if (!match) {
 			return false;
 		}
+		// Keep a whole lower-bound shortcut intact until Tab, just as in
+		// compact input. In all other fields x1 remains a numeric subscript.
+		if(this.live?.current(editor)?.lower){return false;}
 		// Consume a tracked HTML-style auto-close only when the expansion
 		// replaces its opener. An unrelated comparison to the right survives.
 		const consumesClose = !options.autoClosedPair && source[match.replaceStart] === "<" &&
@@ -892,12 +908,34 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 	}
 
-	private async nestedTab(): Promise<void> {
+	private async suggestDefault(editor:vscode.TextEditor,previous:number){
+		const live=this.live,field=live?.current(editor);
+		if(!field?.untouched || field.index!==previous+1 || editor.selection.isEmpty){return;}
+		const doc=editor.document,version=doc.version;
+		if(!acceptsMath(this.scan(doc.getText(),field.from,doc,getConfig(doc)))){return;}
+		const preferred=frameAdvice(field.path,notation)?.preferred;
+		if(!preferred || preferred===doc.getText(editor.selection)){return;}
+		const selection=editor.selection;
+		const key=doc.uri.toString();
+		this.mutatingDocuments.add(key);
+		try{
+			const ok=await editor.edit(b=>b.replace(selection,preferred),{undoStopBefore:false,undoStopAfter:true});
+			if(ok && this.live===live && editor===vscode.window.activeTextEditor && doc.version===version+1 &&
+				live?.current(editor)?.from===field.from){
+				editor.selection=new vscode.Selection(selection.start,doc.positionAt(field.from+preferred.length));
+			}
+		}finally{
+			this.mutatingDocuments.delete(key);
+			this.rememberDocument(doc);
+		}
+	}
+
+	private async nestedTab(expanded=false): Promise<void> {
 		const editor = vscode.window.activeTextEditor;
 		if (!editor || editor.selections.length !== 1) { return; }
 		const version = editor.document.version;
 		const selection = captureSelection(editor);
-		if ((editor.selection.isEmpty || this.selectedNotation(editor)) && await this.expandSnippet(editor, undefined, true)) { return; }
+		if (!expanded && (editor.selection.isEmpty || this.selectedNotation(editor)) && await this.expandSnippet(editor, undefined, true)) { return; }
 		if (this.operationIsCurrent(editor, version, selection)) {
 			if (editor.selection.isEmpty) {
 				const pos = editor.selection.active;
@@ -908,12 +946,19 @@ export class LatexSuiteController implements vscode.Disposable {
 				if (this.pairedBrackets.get(editor.document)?.hasClose(selection.active + prefix.length) &&
 					await this.navigateBracketOrEquation(editor, true)) { return; }
 			}
+			const previous=this.live?.current(editor);
+			// An integral's final exit coincides with the end of its variable.
+			if(previous && !previous.hasNext){this.live=undefined;}
 			// Flatten coincident empty exits, preserving selections and linked fields.
 			for (let step=0; step<8; step++) {
 				await vscode.commands.executeCommand("jumpToNextSnippetPlaceholder");
 				if (editor.document.version===version && editor===vscode.window.activeTextEditor &&
 					editor.selections.length===1 && !editor.selection.isEmpty && this.series.has(editor)) {
 					await this.completeSeries(editor);
+					return;
+				}
+				if(previous && editor.document.version===version && editor===vscode.window.activeTextEditor && !editor.selection.isEmpty){
+					await this.suggestDefault(editor,previous.index);
 					return;
 				}
 				if (editor.document.version !== version || editor !== vscode.window.activeTextEditor ||
@@ -1023,31 +1068,32 @@ export class LatexSuiteController implements vscode.Disposable {
 			}
 		}
 		match??=this.matchSafely(bundle.snippets,input);
-		if(!triggerKey){
-			const result=formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start);
-			if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
-				return this.applyPlan(editor,{start:result.start,end:result.finish,replacement:{insert:result.insert,tabstops:result.tabstops}},
-					config,expectedVersion,expectedSelection,result.tabstops.length?"snippet":"notation",{nested});
-			}
+		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start):undefined;
+		const field=nested && selection.isEmpty?this.live?.current(editor):undefined;
+		let ok:boolean,advance=false;
+		if(field?.lower && acceptsMath(context)){
+			advance=true;
+			ok=await this.applyPlan(editor,{start:field.from,end:field.end,replacement:{insert:field.lower,tabstops:[]}},
+				config,expectedVersion,expectedSelection,"notation",{nested});
+		}else if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
+			advance=!!field && field.from===result.start && field.end===result.finish &&
+				!result.tabstops.length && !result.missing;
+			ok=await this.applyPlan(editor,{start:result.start,end:result.finish,replacement:{insert:result.insert,tabstops:result.tabstops}},
+				config,expectedVersion,expectedSelection,result.tabstops.length?"snippet":"notation",
+				{nested,layout:"layout" in result?result.layout:undefined});
+		}else{
+			if(!match || editor.document.getText()!==source ||
+				!this.operationIsCurrent(editor,expectedVersion,expectedSelection)){return false;}
+			advance=!!field && field.from===match.replaceStart && field.end===match.replaceEnd &&
+				!match.replacement.tabstops.length && !result?.missing;
+			ok=await this.applyMatch(editor,match,match.replaceStart,match.replaceEnd,context,config,
+				expectedVersion,expectedSelection,{visualSelection,nested,block});
 		}
-		if (
-			!match ||
-			editor.document.getText() !== source ||
-			!this.operationIsCurrent(editor, expectedVersion, expectedSelection)
-		) {
-			return false;
-		}
-		return this.applyMatch(
-			editor,
-			match,
-			match.replaceStart,
-			match.replaceEnd,
-			context,
-			config,
-			expectedVersion,
-			expectedSelection,
-			{ visualSelection, nested, block },
-		);
+		// One complete shorthand fills the whole argument. Leave suffixes,
+		// unfinished groups and nested placeholders to their own Tab handling.
+		if(ok && advance && field?.hasNext && editor===vscode.window.activeTextEditor && editor.selection.isEmpty &&
+			this.live?.current(editor)?.from===field.from){await this.nestedTab(true);}
+		return ok;
 	}
 
 	private async expandSnippetByKey(argument?: unknown): Promise<boolean> {
@@ -1110,7 +1156,9 @@ export class LatexSuiteController implements vscode.Disposable {
 			expectedVersion,
 			expectedSelection,
 			"snippet",
-			{...options,indexedSeries:match.snippet.source.indexedSeries},
+			{...options,indexedSeries:match.snippet.source.indexedSeries,
+				layout:replacement.tabstops.length && !options.visualSelection && acceptsMath(context)
+					?templateLayout(editor.document.getText().slice(start,end),this.repository.templates):undefined},
 		);
 	}
 
@@ -1350,6 +1398,10 @@ export class LatexSuiteController implements vscode.Disposable {
 				const stops=this.mathStops.get(editor.document) ?? new MathStops();
 				stops.remember(currentPlan.start,normalizedReplacement);
 				this.mathStops.set(editor.document,stops);
+			}
+			if(normalizedReplacement.tabstops.length){
+				this.live=config.contextualParameters && notationEnabled(config)
+					?LiveParameters.begin(editor,currentPlan.start,normalizedReplacement,options.layout):undefined;
 			}
 			if (options.indexedSeries && normalizedReplacement.tabstops.filter(s=>s.to>s.from).length>1) {
 				this.series.set(editor,new IndexedSeries(currentPlan.start,normalizedReplacement));
@@ -2140,6 +2192,13 @@ export class LatexSuiteController implements vscode.Disposable {
 			const doc=editor.document,config=getConfig(doc);
 			inMath=config.enabled && acceptsMath(this.scan(doc.getText(),doc.offsetAt(editor.selection.start),doc,config));
 		}
+		const live=inMath?this.live?.current(editor):undefined;
+		if(live && editor && !frames.length){
+			frames=live.path;
+			hintMode=getConfig(editor.document).parameterHints;
+			contextual=true;
+		}
+		await vscode.commands.executeCommand("setContext","ultraSnips.liveParameter",!!live);
 		this.hints.show(editor,hint);
 		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual);
 		await vscode.commands.executeCommand("setContext","ultraSnips.selectedNotation",

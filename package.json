@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "1.3.36",
+  "version": "1.3.37",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -227,7 +227,7 @@
         "command": "ultraSnips.nearby",
         "key": "ctrl+alt+.",
         "mac": "ctrl+.",
-        "when": "editorTextFocus && ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert)"
+        "when": "editorTextFocus && ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && (!editorHasSelection || (inSnippetMode && ultraSnips.liveParameter)) && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert)"
       },
       {
         "command": "ultraSnips.returnToMath",

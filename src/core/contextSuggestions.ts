@@ -1,6 +1,6 @@
 import type {CursorContext} from "./context";
 import {acceptsMath} from "./nearby";
-import {frameAdvice,variables,type Advice} from "./parameterSemantics";
+import {nativeSum,frameAdvice,variables,type Advice} from "./parameterSemantics";
 import {parameterPath,type ParameterFrame,type Templates} from "./parameters";
 import {notation} from "../snippets/notation";
 
@@ -53,11 +53,14 @@ function earlierValues(source:string,context:CursorContext,frame:ParameterFrame,
 }
 
 export function contextualSuggestions(source:string,context:CursorContext,prefix:string,templates:Templates,
-	at:(offset:number)=>CursorContext,manual:boolean):Suggestions|undefined {
+	at:(offset:number)=>CursorContext,manual:boolean,live?:ParameterFrame[]):Suggestions|undefined {
 	if(!acceptsMath(context) || !context.innerMathBounds || (!manual && !prefix.endsWith("_"))){return;}
 	const cursor=context.offset;
 	const before=source.slice(Math.max(context.innerMathBounds.inner_start,cursor-257),cursor);
-	const path=parameterPath(before,templates),frame=path.at(-1);
+	// An inner shorthand takes precedence while typing inside an outer slot.
+	const inner=parameterPath(live?.at(-1)?.fragment??before,templates);
+	const path=inner.length || !live?inner:live;
+	const frame=path.at(-1);
 	const advice=frameAdvice(path,notation);
 	if(frame && advice && frame.fragment===prefix && manual && advice.role!=="term"){
 		const earlier=earlierValues(source,context,frame,advice,at);
@@ -70,9 +73,8 @@ export function contextualSuggestions(source:string,context:CursorContext,prefix
 	// base needs manual suggestions. Never overwrite an existing index.
 	if(!/^(?:[a-zA-Z]|\\[a-zA-Z]+)_?$/.test(prefix) || /[A-Za-z0-9_{^]/.test(source[cursor]??"")){return;}
 	const prior=before.slice(0,-prefix.length);
-	const native=/\\(?:sum|prod)_\{([a-zA-Z])=[^{}%$&\n]+\}\^\{[^{}%$&\n]+\}[ \t]*$/.exec(prior)
-		??/\\(?:lim|limsup|liminf)_\{([a-zA-Z])\s*\\to[^{}%$&\n]+\}[ \t]*$/.exec(prior);
-	const index=frame?.fragment===prefix && advice?.role==="term"?advice.bound:native?.[1];
+	const native=nativeSum(prior)?.args[0][0] ?? /\\(?:lim|limsup|liminf)_\{([a-zA-Z])\s*\\to[^{}%$&\n]+\}[ \t]*$/.exec(prior)?.[1];
+	const index=frame?.fragment===prefix && advice?.role==="term"?advice.bound:native;
 	if(!index){return;}
 	return {role:"term",items:[prefix.replace(/_$/,"")+"_{"+index+"}"]};
 }
