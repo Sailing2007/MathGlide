@@ -27,6 +27,7 @@
   "ultraSnips.snippets.recursionLimitHelp": "How many more times automatic snippets may expand on text that a snippet just inserted. `0` turns this off.",
   "ultraSnips.snippets.wordDelimitersHelp": "Characters that count as word boundaries for snippets with the `w` option. Write `\\n` and `\\t` for newline and tab.",
   "ultraSnips.doubleSpaceHelp": "At the outermost level, double-space to expand a complete expression and leave a space. Tab always works.",
+  "ultraSnips.contextualParametersHelp": "Use previous arguments and local math to suggest values and preselect editable defaults for omitted parameters. Explicit values and `?` take priority.",
   "ultraSnips.parameterHintsHelp": "Show the argument order and highlight the current field after a space.",
   "ultraSnips.parameterHints.0": "At the line end, or in the status bar when space is limited or faint virtual braces are visible",
   "ultraSnips.parameterHints.1": "Status bar only",

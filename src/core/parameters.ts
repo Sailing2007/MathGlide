@@ -1,9 +1,10 @@
+import {advise,boundName} from "./parameterSemantics";
 import {ArrayNode} from "./nodes";
 import type {Snippet} from "./snippets";
 import type {ResultInsert,TabstopSpec} from "./nodes";
 import {parseNotation} from "./notation";
 
-type Vocabulary=Parameters<typeof parseNotation>[1];
+type Vocabulary=Parameters<typeof parseNotation>[1] & {contextual?:boolean};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template>;
 type Dot={offset:number;depth:number;open?:boolean};
@@ -37,7 +38,7 @@ export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
 
 // Supplied fields disappear from the Tab sequence. Repeated references
 // share an index, including when earlier fields were deliberately skipped.
-function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string):ResultInsert{
+function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string,preferred?:string):ResultInsert{
 	let insert="",end=0;
 	const tabstops:TabstopSpec[]=[];
 	const live=new Map<string,number>();
@@ -58,7 +59,7 @@ function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string):Re
 			}
 			insert+=value.insert;
 		}else if(id!==t.count){
-			insert+=t.insert.slice(stop.from,end);
+			insert+=id===values.length && preferred?preferred:t.insert.slice(stop.from,end);
 			add(String(id),from,insert.length);
 		}
 		if(direction && id===1){insert+="^{"+direction+"}";}
@@ -159,7 +160,7 @@ function splitCall(text:string,templates:Templates,partial=false){
 	return {t,code,gap,parts,tail};
 }
 
-export type ParameterFrame={code:string;head?:string;index:number;grouped:boolean};
+export type ParameterFrame={code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
 
 // Read the prefix up to the caret, even inside an unfinished group. Use the
 // same head, compact defaults, index normalization and tokenizer as expansion.
@@ -172,7 +173,7 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 	if(index>=t.count+Number(tail)){return [];}
 	const raw=parts.slice(index).map(p=>p.raw).join(" ");
 	const grouped=raw.startsWith("{");
-	const path:ParameterFrame[]=[{code:t.label,index,grouped,head:t.label===code?undefined:code}];
+	const path:ParameterFrame[]=[{code:t.label,index,grouped,args:parts.slice(0,index).map(p=>p.raw),fragment:raw,head:t.label===code?undefined:code}];
 	if(grouped && !fields(raw)){
 		path.push(...frames(raw.slice(1),templates,depth+1));
 	}else if(tail && index===t.count && !grouped){
@@ -228,7 +229,7 @@ function compoundArgument(value:string){
 	return false;
 }
 
-function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number):Parsed|undefined{
+function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:string):Parsed|undefined{
 	if(depth>4){return;}
 	const current=splitCall(text,templates);
 	if(!current){return;}
@@ -261,7 +262,8 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		const short=compact(key,templates);
 		const unfinished=index===t.count && text.endsWith(" ") && head(key,templates);
 		const nestedKey=unfinished?key+" ":key;
-		const inner=short || grouped || index===t.count?call(short??nestedKey,offset,templates,v,depth+1):undefined;
+		const bound=t.kind==="index" && index===t.count?boundName(code,parts[0].raw):undefined;
+		const inner=short || grouped || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
 		const script=parseNotation(key,v);
 		let value=key;
 		if(inner){
@@ -290,7 +292,11 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		values.push({insert:value,tabstops:[]});
 	}
 	if(values.length===1 && t.count>1 && !values[0] && !text.endsWith(" ")){return;}
-	const result=bind(t,values,direction);
+	// Only omitted fields may receive a new default. Explicit ? keeps the
+	// original template, and every proposed value remains a live Tab stop.
+	const advice=v.contextual!==false && values.length<t.count && values.every(value=>value && !value.tabstops.length)
+		?advise(t.label,values.length,values.map(value=>value!.insert),parent):undefined;
+	const result=bind(t,values,direction,advice?.preferred);
 	if(t.kind==="logarithm" && values[0] && !values[0].tabstops.length){
 		const base=values[0].insert;
 		const command=base==="e"?"\\ln":base==="10"?"\\lg":undefined;
@@ -305,7 +311,8 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 }
 
 // Use the same complete templates inside an explicit script group.
-export function withGroups(templates:Templates,v:Vocabulary):Vocabulary{
+export function withGroups(templates:Templates,v:Vocabulary,contextual=true):Vocabulary{
+	v={...v,contextual};
 	return {...v,resolveGroup(text){
 		const nested=call(text,0,templates,v,1);
 		if(nested && !nested.tabstops.length && !nested.missing){return nested.insert.trimEnd();}

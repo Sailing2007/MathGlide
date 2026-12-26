@@ -24,7 +24,7 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	const begin=selectionStart??Math.max(from,end-257);
 	const input=source.slice(begin,end);
 	const text=!space && /\\[a-zA-Z]+ $/.test(input)?input.slice(0,-1):input;
-	const vocabulary=withGroups(templates,notation);
+	const vocabulary=withGroups(templates,notation,config.contextualParameters);
 	// Only take a closing brace if it completes a group inside the match.
 	// A following outer template delimiter must remain in the document.
 	function read(value:string){

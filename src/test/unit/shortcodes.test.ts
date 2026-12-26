@@ -1,10 +1,13 @@
+import {contextualSuggestions} from "../../core/contextSuggestions";
+import {nearbyTerms} from "../../core/nearby";
+import {parameterRoles} from "../../snippets/parameterRoles";
 import {parameterLabels} from "../../snippets/parameterLabels";
 import {parameterTemplates,parseParameters,parameterPath} from "../../core/parameters";
 import {notation} from "../../snippets/notation";
 import * as assert from "node:assert/strict";
 import {parseSnippets,matchFirstSnippet} from "../../core/snippets";
 import {createLatexSuiteApi} from "../../core/nodes";
-import {scanContext} from "../../core/context";
+import {parseContext,scanContext} from "../../core/context";
 import {catalog} from "../../core/catalog";
 
 suite("Short math codes",()=>{
@@ -16,6 +19,71 @@ suite("Short math codes",()=>{
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("semantic rules refer to earlier slots of the resolved template",()=>{
+  for(const [slot,rule] of parameterRoles){
+   const [code,index]=slot.split(".");
+   assert.ok(parameterLabels.get(code)?.[Number(index)],slot);
+   for(const prior of [rule.source,rule.exclude]){
+    if(prior!==undefined){assert.ok(prior<Number(index),slot);}
+   }
+  }
+ });
+ test("inferred values stay selected and never consume explicit slots",()=>{
+  for(const [input,expected,field] of [
+   ["int01 tk2","\\int_{0}^{1} t^{2}\\mathrm{d}t","t"],
+   ["indint f(u)","\\int f(u)\\mathrm{d}u","u"],
+   ["pd 2 F(t)","\\frac{\\partial^{2} F(t)}{\\partial t^{2}}","t"],
+   ["dd g(\\theta)","\\frac{\\mathrm{d}g(\\theta)}{\\mathrm{d}\\theta}","\\theta"],
+   ["sum1n binom n","\\sum_{i=1}^{n} \\binom{n}{i}","i"],
+   ["sum1n binom n ?","\\sum_{i=1}^{n} \\binom{n}{k}","k"],
+   ["int01 tk2 ?","\\int_{0}^{1} t^{2}\\mathrm{d}x","x"],
+   ["int01 f(t,u)","\\int_{0}^{1} f(t,u)\\mathrm{d}x","x"],
+   ["pd y","\\frac{\\partial y}{\\partial x}","x"]
+  ]){
+   const result=params(input)!;
+   assert.equal(result.insert,expected,input);
+   assert.equal(result.safe,false,input);
+   assert.deepEqual(result.tabstops.map(p=>result.insert.slice(p.from,p.to)),[field,""],input);
+  }
+  for(const [input,expected] of [["cpd G(T,V) T","V"],["mpd f(u,v) v","u"],["cpd G(T,V) x","p"],["cpd G(T,V) T ?","p"]]){
+   const result=params(input)!;
+   assert.equal(result.insert.slice(result.tabstops[0].from,result.tabstops[0].to),expected,input);
+  }
+  const linked=params("evald f(t)")!;
+  assert.deepEqual(linked.tabstops.map(p=>linked.insert.slice(p.from,p.to)),["t","t","a",""]);
+  assert.deepEqual(linked.tabstops[0].index,linked.tabstops[1].index);
+  assert.equal(params("int01 tk2 z")!.insert,"\\int_{0}^{1} t^{2}\\mathrm{d}z");
+  assert.equal(params("int01 tk2 z")!.safe,true);
+  assert.equal(parseParameters("int01 tk2",templates,{...notation,contextual:false})!.insert,"\\int_{0}^{1} t^{2}\\mathrm{d}x");
+ });
+ test("suggestions follow the active role and nearby math only",()=>{
+  function choices(value:string,prior="",manual=true){
+   const source=prior+"$"+value+"$",p=source.length-1,ctx=parseContext(source);
+   const {start}=nearbyTerms(source,p,ctx.at);
+   return contextualSuggestions(source,ctx.at(p),source.slice(start,p),templates,ctx.at,manual)?.items;
+  }
+  assert.deepEqual(choices("int01 f(t,u) "),["t","u"]);
+  assert.deepEqual(choices("pd F(x_{i}) "),["x_{i}"]);
+  assert.deepEqual(choices("cpd G(T,p) T "),["p"]);
+  assert.deepEqual(choices("mpd f(u,v) v "),["u"]);
+  assert.deepEqual(choices("limnoo sum1n binom n "),["i"]);
+  assert.deepEqual(choices("sumk1n a"),["a_{k}"]);
+  assert.deepEqual(choices("\\prod_{j=1}^{n} b_","",false),["b_{j}"]);
+  assert.deepEqual(choices("limnoo a"),["a_{n}"]);
+  assert.deepEqual(choices("lim t ","$\\lim_{t\\to \\infty}$ $\\lim_{u\\to 0}$ "),["\\infty"]);
+  assert.deepEqual(choices("sum k1 ","$\\sum_{k=1}^{m}+\\sum_{i=1}^{n}$ "),["m"]);
+  const history="f(q) `$f(z)$` $f(t)+g(x)+\\text{f(y)}$ ";
+  assert.deepEqual(choices("pd f ","$f(t)+f(t)+f(u)$"),["t","u"]);
+  assert.deepEqual(choices("f(u)+pd f ","$f(t)+f(t)$"),["u","t"]);
+  assert.deepEqual(choices("cpd G T ","$G(T,p)$"),["p"]);
+  assert.deepEqual(choices("pd f ",history),["t"]);
+  assert.deepEqual(choices("int01 ",history),["g(x)","f(t)"]);
+  assert.equal(choices("pd f ","$f(t)$"+" ".repeat(4100)),undefined);
+  assert.equal(choices("pd f ","$f(t)$",false),undefined);
+  assert.equal(choices("int01 {\\text{hello}} "),undefined);
+  assert.equal(choices("sum1n a+b_"),undefined);
+  assert.equal(choices("limnoo a","",false),undefined);
+ });
  test("parameter guides follow every template, preset, nested group and exit",()=>{
   const path=(s:string)=>parameterPath(s,templates).map(x=>x.code+"."+parameterLabels.get(x.code)?.[x.index]);
   for(const [name,t] of templates){

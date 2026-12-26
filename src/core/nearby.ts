@@ -43,10 +43,10 @@ function nearest(matches:Candidate[],at:(offset:number)=>CursorContext){
 	return [...first].sort((a,b)=>best.get(a)!-best.get(b)!).slice(0,12);
 }
 
-export function nearbyTerms(source:string,cursor:number,at:(offset:number)=>CursorContext){
+export function nearbyTerms(source:string,cursor:number,at:(offset:number)=>CursorContext,newField=false){
 	const from=Math.max(0,cursor-8192);
 	const text=source.slice(from,cursor+8192);
-	const prefix=text.slice(0,cursor-from).match(/(?:\\[A-Za-z]+ ?|[A-Za-z]+)_?$/)?.[0]??"";
+	const prefix=newField?"":text.slice(0,cursor-from).match(/(?:\\[A-Za-z]+ ?|[A-Za-z]+)_?$/)?.[0]??"";
 	const start=cursor-prefix.length;
 	const needle=prefix.replace(/^\\/,"").replace(" ","");
 	const matches:Candidate[]=[];

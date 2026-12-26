@@ -293,7 +293,8 @@ export class LatexSuiteController implements vscode.Disposable {
 						if(!acceptsMath(context) || (!manual && formulaInput(this.repository.templates,source,context,config))){return;}
 						const bundle=await this.getBundle(doc,config);
 						if(token.isCancellationRequested || version!==doc.version || !this.repository.isCurrent(bundle)){return;}
-						return mathCompletions(doc,pos,source,at,bundle,manual);
+						const parameters=config.contextualParameters && notationEnabled(config)?this.repository.templates:undefined;
+						return mathCompletions(doc,pos,source,at,bundle,manual,parameters);
 					}
 				},..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"),
 			vscode.commands.registerCommand("ultraSnips.nearby", () =>
@@ -2110,7 +2111,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		let inMatrix = false, listContinuation=false, inMath=false,canCommit=false;
 		let hint:ReturnType<typeof formulaInput>;
 		let frames:ParameterFrame[]=[];
-		let hintMode:HintMode="off";
+		let hintMode:HintMode="off",contextual=false;
 		if (this.usableEditor(editor) && editor.selection.isEmpty) {
 			const config = getConfig(editor.document);
 			if (config.enabled) {
@@ -2126,6 +2127,7 @@ export class LatexSuiteController implements vscode.Disposable {
 						if(!this.operationIsCurrent(editor,version,selection)){return;}
 					}
 					hintMode=config.parameterHints;
+					contextual=config.contextualParameters;
 					if(hintMode!=="off"){frames=parameterPath(prefix,this.repository.templates);}
 					if(source[cursor-1]===" "){canCommit=!!formulaInput(this.repository.templates,source,context,config,true);}
 					else if(source.slice(Math.max(0,cursor-256),cursor).includes("{")){hint=formulaInput(this.repository.templates,source,context,config);}
@@ -2139,7 +2141,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			inMath=config.enabled && acceptsMath(this.scan(doc.getText(),doc.offsetAt(editor.selection.start),doc,config));
 		}
 		this.hints.show(editor,hint);
-		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing);
+		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual);
 		await vscode.commands.executeCommand("setContext","ultraSnips.selectedNotation",
 			!!(this.usableEditor(editor) && !editor.selection.isEmpty && this.selectedNotation(editor)));
 		await vscode.commands.executeCommand("setContext","ultraSnips.canCommit",canCommit);

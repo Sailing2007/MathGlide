@@ -186,6 +186,22 @@ macOS 默认按 **Control + Shift + Command + →**，Windows/Linux 按 **Shift 
 | `int01␠?␠` | 被积函数暂时留空，继续填**变量** |
 | `int␠0␠{sum␠1␠` | `int·上限 › sum` 表示积分的上限是一个求和式，当前填**求和上限** |
 
+**沿用已经写过的变量。** 保持整串短写，省去最后的变量再按 Tab。MathGlide 会选中建议值，再按 Tab 接受，或直接键入替换。显式填写始终优先。用 `?` 保留原模板的待填位置和默认值。
+
+| 输入后按 Tab | 选中的位置 |
+|---|---|
+| `int01 tk2` | 被积函数是 `t^{2}`，微分变量预选 t |
+| `pd f(u)` | 求导变量预选 u |
+| `cpd G(T,V) T` | 已对 T 求导，固定量预选 V |
+| `sum1n binom n` | 二项式下项预选求和指标 i |
+| `sum1n binom n ?` | 保留模板原来的 k |
+
+**有多个选项时**，例如输入 `int01 f(t,u)` 后按一次空格，提示会列出 t 和 u。可以直接输入，或按 **Control + 句号**（Windows/Linux 用 **Ctrl + Alt + 句号**）打开建议，用方向键选择，回车接受，再按 Tab 展开。不会自动决定对哪个变量积分。
+
+- 前文有 `f(t)` 时，输入 `pd f` 加一个空格，调出建议可选 t。同一极限变量用过的趋向值、同一起点的求和上限也会优先显示。
+- 输入 `sumk1n a` 后调出建议，可选 `a_{k}`。已经写好 `\sum_{k=1}^{n}` 时，紧接着输入 `a_` 也可获得这个候选。
+- 参数补全只查看当前文档光标前最多 4096 个字符，优先当前公式，再按出现次数和距离排序。最多提供三个参数候选。只在当前请求内计数，不保存历史。关闭 `ultraSnips.contextualParameters` 即可恢复固定默认值及原有补全。
+
 **复杂的上下限**可以用花括号分组。组内的空格不切换外层参数。写完内层，越过右花括号再输入空格，提示就回到外层的下一项。可以混用短写、完整模板和已有的 TeX。
 
 - `sum {i=m+1} {n k2 + 1} aji` 得到 `\sum_{i=m+1}^{n^{2} + 1} a_{i}`。
@@ -398,6 +414,7 @@ macOS 默认按 **Control + Shift + Command + →**，Windows/Linux 按 **Shift 
 | `ultraSnips.doubleSpace` | 允许在最外层用双空格确认，关闭后仍可用 Tab |
 | `ultraSnips.spaceAfterInlineMath` | 开启离开公式整理时，Tab 跳出 Markdown 行内公式，仅在右侧紧接文字或数字时补一个空格。标点前、行尾和已有空白处不补。Shift+Tab 可返回。 |
 | `ultraSnips.snippets.compactInput` | 启用组合上下标、分段填参、带参数的短写和后缀 |
+| `ultraSnips.contextualParameters` | 根据已填参数和前文推荐候选，预选可改写的默认值 |
 | `ultraSnips.parameterHints` | 参数提示位置。`auto` 自动、`statusBar` 仅状态栏、`off` 关闭 |
 | `ultraSnips.nearbyHints` | 输入时自动显示公式候选，关闭后可以手动调用 |
 | `ultraSnips.formatOnMathLeave` | 光标离开公式时整理 |

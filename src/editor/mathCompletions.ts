@@ -1,3 +1,5 @@
+import {contextualSuggestions} from "../core/contextSuggestions";
+import {parameterPath,type Templates} from "../core/parameters";
 import {changePattern} from "../core/mathFields";
 import * as vscode from "vscode";
 import { acceptsMath, previousRight, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
@@ -22,13 +24,17 @@ function index(bundle:SnippetBundle){
 }
 
 export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,source:string,
-	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean){
+	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates){
 	const end=doc.offsetAt(pos), context=at(end);
 	if(!acceptsMath(context)){return;}
 	const before=source.slice(0,end);
 	const scope={mode:context.mode,scopes:context.latexStack};
 	if(!manual && canMatchAnySnippet(bundle.snippets,{...scope,before,automatic:false})){return;}
-	const {start,items}=nearbyTerms(source,end,at);
+	// A control word can own its trailing space in normal TeX. In compact
+	// notation the same space starts the next parameter. Keep the prior one.
+	const newField=manual && parameters && /\\[A-Za-z]+ $/.test(before.slice(-257)) &&
+		parameterPath(before.slice(Math.max(context.innerMathBounds!.inner_start,end-257)),parameters).at(-1)?.fragment==="";
+	const {start,items}=nearbyTerms(source,end,at,newField);
 	const prefix=source.slice(start,end);
 	const query=prefix.replace(/^\\/,"").trim();
 	if(!manual && query.length<2){return;}
@@ -46,6 +52,14 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		item.insertText=insert;
 		results.push(item);
 	};
+	const semantic=parameters && contextualSuggestions(source,context,prefix,parameters,at,manual);
+	if(semantic){
+		const labels={
+			variable:["Variable","变量"],fixed:["Held constant","固定量"],choose:["Index","指标"],term:["Indexed term","通项"],
+			function:["Nearby function","附近函数"],lower:["Lower bound","下限"],upper:["Upper bound","上限"],target:["Limit target","趋向值"]
+		};
+		for(const value of semantic.items){add(value,labels[semantic.role][en?0:1],value,prefix+value);}
+	}
 	const previous=manual && !prefix?previousRight(source,context):undefined;
 	if(previous){add(previous,en?"Previous right-hand side":"上一行等号右侧",previous,previous);}
 	// Offer at most one pattern, and only on explicit discovery. Compare the
@@ -67,11 +81,11 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		}
 	}
 	let offeredEdit=false;
-	for(const value of items.slice(0,6)){
+	for(const value of items.slice(0,6-(semantic?.items.length??0))){
 		if(value===prefix){continue;}
 		const keys=termCommands(value).map(cmd=>entries.find(e=>e.preview===cmd || e.preview===cmd+"{□}□")?.label)
 			.filter(Boolean).join(" ");
-		if(value!==previous){add(value,keys,value,prefix+value);}
+		if(value!==previous && !semantic?.items.includes(value)){add(value,keys,value,prefix+value);}
 		if(!offeredEdit){
 			offeredEdit=true;
 			const fields=editableTerm(value);

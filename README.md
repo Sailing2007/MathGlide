@@ -121,6 +121,24 @@ Type a shortcut and one space to see the arguments. The current field is highlig
 | `log 2 xji` | Expand to `\log_{2} x_{i}` |
 | `log e {x+1}` | Group the argument as `\ln \left(x+1\right)` |
 
+### Reuse a variable or bound
+
+Type the whole shortcut, omit the last argument and press **Tab**. The suggested value stays selected. Press **Tab** again to keep it or type over it. Explicit arguments take priority. Use `?` to keep the original placeholder and default.
+
+| Type, then press Tab | Selected value |
+| --- | --- |
+| `int01 tk2` | t in the differential after `t^{2}` |
+| `pd f(u)` | u as the differentiation variable |
+| `cpd G(T,V) T` | V as the variable held constant |
+| `sum1n binom n` | i as the lower entry of the binomial |
+| `sum1n binom n ?` | k from the original template |
+
+After `int01 f(t,u)` and a space, the hint lists both t and u. Type the variable or press **Control+.** (Windows/Linux **Ctrl+Alt+.**), choose with the arrow keys, press **Enter**, then **Tab** to expand.
+
+If you wrote `f(t)` earlier, try `pd f` and a space, then open suggestions for t. Limits with the same variable and sums with the same starting index can reuse earlier targets and upper bounds. After `sumk1n a`, open suggestions for `a_{k}`. Typing `a_` directly after `\sum_{k=1}^{n}` can also suggest it.
+
+Parameter suggestions check up to 4,096 preceding characters, favoring the current equation, then frequency and proximity. Up to three values appear. Counts are discarded after each request. Disable `ultraSnips.contextualParameters` to restore fixed defaults and ordinary suggestions.
+
 ### Leave blanks and nest expressions
 
 Use `?` for a field to fill later. Consecutive question marks reserve multiple fields. `prob ??` asks for the event and condition. In `pd ? f x`, entering the order once updates both copies. With `int01 ? t` only the integrand remains.
@@ -217,6 +235,7 @@ Search VS Code settings for `ultraSnips`. The original configuration keys remain
 | `ultraSnips.doubleSpace` | Confirm a complete expression with two spaces |
 | `ultraSnips.spaceAfterInlineMath` | Add a space before adjacent text on exiting inline math |
 | `ultraSnips.snippets.compactInput` | Enable composed scripts, templates and suffixes |
+| `ultraSnips.contextualParameters` | Suggest parameter values and editable defaults from context |
 | `ultraSnips.parameterHints` | Choose `auto`, `statusBar` or `off` |
 | `ultraSnips.nearbyHints` | Show suggestions automatically |
 | `ultraSnips.formatOnMathLeave` | Format on leaving math |

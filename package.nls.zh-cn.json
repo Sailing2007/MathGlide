@@ -27,6 +27,7 @@
   "ultraSnips.snippets.recursionLimitHelp": "自动展开后允许再次触发的次数上限。",
   "ultraSnips.snippets.wordDelimitersHelp": "用于判断单词边界的字符。",
   "ultraSnips.doubleSpaceHelp": "在公式最外层连按两次空格提交没有待填位置的参数模板或上下标组合，留下一个空格。关闭后仍可按 Tab。",
+  "ultraSnips.contextualParametersHelp": "根据已填参数和附近公式推荐候选，为省略的参数提供可覆盖的选中默认值。显式填写和 `?` 留位优先。",
   "ultraSnips.parameterHintsHelp": "公式模板名后输入空格，显示参数顺序并高亮当前项。",
   "ultraSnips.parameterHints.0": "在行尾显示，长行或有淡色虚拟右花括号时改用状态栏",
   "ultraSnips.parameterHints.1": "仅在状态栏显示",

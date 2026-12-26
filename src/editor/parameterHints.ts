@@ -1,3 +1,5 @@
+import {frameAdvice} from "../core/parameterSemantics";
+import {notation} from "../snippets/notation";
 import {english} from "../snippets/english";
 import {optionalHints,optionalFirst} from "../snippets/forms";
 import * as vscode from "vscode";
@@ -7,11 +9,14 @@ import {parameterLabels} from "../snippets/parameterLabels";
 export type HintMode="auto"|"statusBar"|"off";
 const gap="\u00a0\u00a0";
 
-function caption(path:ParameterFrame[]){
+function caption(path:ParameterFrame[],contextual:boolean){
 	const current=path.at(-1);
 	if(!current){return;}
 	const names=parameterLabels.get(current.code);
 	if(!names?.[current.index]){return;}
+	const advice=contextual && !current.fragment?frameAdvice(path,notation):undefined;
+	const values=advice?.bound?[advice.bound]:advice?.choices.slice(0,3)??[];
+	const suggestion=values.length?" · "+values.join(" / "):"";
 	const parent=path.at(-2);
 	const context=parent?(parent.head??parent.code)+"·"+parameterLabels.get(parent.code)?.[parent.index]+" › ":"";
 	const before=names.slice(0,current.index);
@@ -21,7 +26,7 @@ function caption(path:ParameterFrame[]){
 	const first=optionalFirst.get(current.code);
 	if(!current.index && first){before.push("("+first+")");}
 	return [context+(current.head??current.code)+gap+(before.length?before.join(gap)+gap:""),
-		"["+names[current.index]+"]",after.length?gap+after.join(gap):""];
+		"["+names[current.index]+suggestion+"]",after.length?gap+after.join(gap):""];
 }
 
 // Keep suggestions and Tab independent. Decorations are attached to the
@@ -38,8 +43,8 @@ export class ParameterHints {
 		for(const part of this.parts){part.dispose();}
 		this.status.dispose();
 	}
-	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean){
-		const parts=caption(path);
+	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean,contextual:boolean){
+		const parts=caption(path,contextual);
 		const pieces=vscode.env.language.startsWith("zh")?parts:parts?.map(english);
 		const caret=editor?.selection.active;
 		const line=editor && caret && pieces?editor.document.lineAt(caret.line):undefined;
