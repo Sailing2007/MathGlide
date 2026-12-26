@@ -236,22 +236,30 @@ const DELIMITERS = new Set([
 
 const tabPairs: Record<string, string> = { "(": ")", "[": "]", "{": "}", "\\{": "\\}", "\\lbrace": "\\rbrace", "\\langle": "\\rangle", "<": ">", "\\lvert": "\\rvert", "\\lVert": "\\rVert", "\\lfloor": "\\rfloor", "\\lceil": "\\rceil", "\\ulcorner": "\\urcorner" };
 
-// Native snippet mode can end while editing a nested numerator. Recover
-// only an empty fraction argument, never arbitrary adjacent TeX groups.
-export function emptyDenominator(source:string, boundary:number, bounds:MathBounds):number|null {
-	if (source[boundary-1]!=="}" || boundary<=bounds.inner_start) {return null;}
-	const gap=/^[ \t]*\{(?=[ \t]*\})/.exec(source.slice(boundary,bounds.inner_end));
-	if (!gap) {return null;}
+// Merge only structural seams. An ordinary closer, a populated sibling
+// or a position where the user may still extend a term remains a stop.
+export function nextEmptyArgument(source:string,boundary:number,bounds:MathBounds):number|null {
+	const close=source[boundary-1];
+	if((close!=="}" && close!=="]") || boundary<=bounds.inner_start){return null;}
+	const gap=/^[ \t]*([_^]?)[ \t]*\{(?=[ \t]*\})/.exec(source.slice(boundary,bounds.inner_end));
+	if(!gap){return null;}
 	const prefix=source.slice(bounds.inner_start,boundary);
 	const open=findOpeningBracket(prefix,prefix.length-1);
-	if (open===null) {return null;}
-	const command=/\\[dtc]?frac\s*$/.exec(prefix.slice(0,open));
-	return command && !isEscaped(prefix,command.index) ? boundary+gap[0].length : null;
+	if(open===null){return null;}
+	const before=prefix.slice(0,open);
+	const target=boundary+gap[0].length;
+	if(gap[1]){
+		const sign=before.trimEnd().length-1;
+		return close==="}" && sign>0 && before[sign]===(gap[1]==="_"?"^":"_") &&
+			!isEscaped(before,sign)?target:null;
+	}
+	const command=(close==="]"?/\\sqrt\s*$/:/\\[dtc]?frac\s*$/).exec(before);
+	return command && !isEscaped(before,command.index)?target:null;
 }
 
 /** Skip complete groups on the right, stopping at the current enclosing delimiter. */
 export function findTabOutTarget(source: string, cursor: number, bounds: MathBounds, closingSymbols: ReadonlySet<string>, immediateOnly = false): number | null {
-	const resume=emptyDenominator(source,cursor,bounds);
+	const resume=nextEmptyArgument(source,cursor,bounds);
 	if (resume!==null) {return resume;}
 	const text = source.slice(bounds.inner_start, bounds.inner_end);
 	const relativeCursor = cursor - bounds.inner_start;
@@ -287,7 +295,7 @@ export function findTabOutTarget(source: string, cursor: number, bounds: MathBou
 				continue;
 			}
 			const target=bounds.inner_start + token.end;
-			return emptyDenominator(source,target,bounds) ?? target;
+			return nextEmptyArgument(source,target,bounds) ?? target;
 		}
 	}
 	return null;
@@ -295,7 +303,7 @@ export function findTabOutTarget(source: string, cursor: number, bounds: MathBou
 
 /** Used by the matrix Tab shortcut: only skip a closer not enclosed after the cursor. */
 export function findUnenclosedClosingTarget(source: string, cursor: number, bounds: MathBounds, closingSymbols: ReadonlySet<string>): number | null {
-	const resume=emptyDenominator(source,cursor,bounds);
+	const resume=nextEmptyArgument(source,cursor,bounds);
 	if (resume!==null) {return resume;}
 	const tokens = tokenizeLatex(source.slice(cursor, bounds.inner_end));
 	const stack: string[] = [];
@@ -307,7 +315,7 @@ export function findUnenclosedClosingTarget(source: string, cursor: number, boun
 			stack.push(token.text);
 		} else if (closers.has(token.text)) {
 			if (stack.length === 0) {
-				return emptyDenominator(source,cursor+token.end,bounds) ?? cursor+token.end;
+				return nextEmptyArgument(source,cursor+token.end,bounds) ?? cursor+token.end;
 			}
 			stack.pop();
 		}

@@ -1,0 +1,98 @@
+import * as vscode from "vscode";
+import {captureScopes,displayOnly,linkSelected,postfixTemplate,precedingObject,preview,replaySelection} from "../core/reuse";
+import {acceptsMath} from "../core/nearby";
+import type {CursorContext} from "../core/context";
+import type {ResultInsert} from "../core/nodes";
+import {toVscodeSnippet} from "../core/vscodeSnippet";
+
+const zh=vscode.env.language.startsWith("zh");
+export type Memory={saved?:ResultInsert;last?:ResultInsert};
+type Choice=vscode.QuickPickItem & {save?:ResultInsert;edits?:string[]};
+export type ReuseAction="choose"|"capture"|"replay"|"insert"|"clear";
+
+// Explicit templates and the most recent postfix live separately. Neither
+// travels across documents, the clipboard, extension storage or telemetry.
+export class StructureReuse {
+	private records=new WeakMap<vscode.TextDocument,Memory>();
+	get(doc:vscode.TextDocument){return this.records.get(doc);}
+	close(doc:vscode.TextDocument){this.records.delete(doc);}
+	reset(){this.records=new WeakMap();}
+
+	remember(doc:vscode.TextDocument,raw:string,insert:string){
+		const last=postfixTemplate(raw,insert);
+		if(last){this.records.set(doc,{...this.get(doc),last});}
+	}
+
+	async run(editor:vscode.TextEditor,action:ReuseAction,at:(offset:number)=>CursorContext,
+		current:()=>boolean,edit:(apply:()=>Thenable<boolean>)=>Promise<boolean>){
+		const doc=editor.document,source=doc.getText(),selections=editor.selections;
+		const memory=this.get(doc);
+		const say=(message:string)=>vscode.window.setStatusBarMessage("MathGlide  "+message,3500);
+		if(action==="clear"){
+			this.close(doc);
+			say(zh?"已清除本文档的模板和重放":"Cleared this document’s template and replay");
+			return;
+		}
+		if(selections.length>16){return;}
+		const context=at(doc.offsetAt(editor.selection.start)),scope=context.mathBounds;
+		if(!scope?.closed || !context.innerMathBounds?.closed || !acceptsMath(context)){return;}
+		const bounds={from:scope.inner_start,to:scope.inner_end};
+		const spans=selections.map(s=>({from:doc.offsetAt(s.start),to:doc.offsetAt(s.end)}));
+		if(spans.some(s=>s.from<bounds.from || s.to>bounds.to || !acceptsMath(at(s.from)) || !acceptsMath(at(s.to)))){return;}
+		if(action==="insert"){
+			if(!memory?.saved || (displayOnly(memory.saved) && scope.mode==="inlineMath") || selections.length!==1 || !editor.selection.isEmpty){return;}
+			return edit(()=>editor.insertSnippet(new vscode.SnippetString(toVscodeSnippet(memory.saved!))));
+		}
+		const choices:Choice[]=[];
+		if(action==="replay" && selections.length===1 && editor.selection.isEmpty){
+			const obj=precedingObject(source,bounds,spans[0].to);
+			if(!obj){return;}
+			spans[0]=obj;
+		}
+		if(spans.some(s=>s.from===s.to)){return;}
+		if(action!=="capture"){
+			const templates=action==="replay"?[memory?.last??memory?.saved]:[memory?.last,memory?.saved];
+			for(const template of templates){
+				if(!template || template.tabstops.length!==2){continue;}
+				const edits=spans.map(s=>replaySelection(template,source,s));
+				if(!edits.every((value):value is string=>!!value)){continue;}
+				choices.push({label:edits[0],description:zh?"重放到选区":"Replay on selection",
+					detail:preview(template),edits});
+			}
+		}
+		if(action!=="replay"){
+			const regions=[scope,...context.environments.slice(0,6)];
+			const seen=new Set<string>();
+			for(const region of regions){
+				if(!region?.closed){continue;}
+				const area=region===scope
+					?{from:region.inner_start,to:region.inner_end}:{from:region.outer_start,to:region.outer_end};
+				if(seen.has(area.from+":"+area.to)){continue;}
+				seen.add(area.from+":"+area.to);
+				for(const save of captureScopes(source,area,spans)){
+					if(choices.some(c=>c.save?.insert===save.insert)){continue;}
+					const label=preview(save),detail=save.insert.replace(/\s+/g," ");
+					choices.push({label,description:zh?"记为临时模板":"Save temporary template",detail,save});
+					const linked=spans.length>1 && linkSelected(save);
+					if(linked){choices.push({label,description:zh?"同名选区联动":"Link selected symbols",detail,save:linked});}
+				}
+			}
+		}
+		if(!choices.length){
+			say(zh?"请选择完整公式里的可变部分":"Select the variable parts of a complete formula");
+			return;
+		}
+		const choice=action==="replay" || (action==="capture" && choices.length===1)?choices[0]:
+			await vscode.window.showQuickPick(choices,{placeHolder:zh?"选择重放结果或模板范围 · □ 为待填项":"Choose a replay or template scope · □ marks a field"});
+		if(!choice || !current() || memory!==this.get(doc)){return;}
+		if(choice.save){
+			this.records.set(doc,{...memory,saved:choice.save});
+			say((zh?"已保存 · 在公式中调出补全  ":"Saved · open math suggestions to insert  ")+choice.label);
+			return;
+		}
+		const values=choice.edits!;
+		return edit(()=>editor.edit(builder=>spans.forEach((span,i)=>{
+			builder.replace(new vscode.Range(doc.positionAt(span.from),doc.positionAt(span.to)),values[i]);
+		})));
+	}
+}

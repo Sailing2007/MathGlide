@@ -12,6 +12,19 @@ export class LiveParameters {
 	private constructor(readonly editor:vscode.TextEditor,private layout:ParameterLayout,private assist:boolean,
 		private fields:{from:number;to:number;index:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
 
+	// Native suggestions insert outside applyPlan. Only attach the exact,
+	// single-line, unlinked result with its first selection still active.
+	static template(editor:vscode.TextEditor,start:number,result:ResultInsert,outer?:LiveParameters){
+		if(/[\r\n]/.test(result.insert) || editor.selections.length!==1 ||
+			editor.document.getText().slice(start,start+result.insert.length)!==result.insert){return;}
+		const fields=result.tabstops.slice(0,-1).map(({from,to,index})=>({
+			from:start+from,to:start+to,index:index[0],touched:false
+		}));
+		if(!fields.length || fields.some((f,i)=>f.index!==i) || editor.document.offsetAt(editor.selection.start)!==fields[0].from ||
+			editor.document.offsetAt(editor.selection.end)!==fields[0].to){return;}
+		return new LiveParameters(editor,{code:"",args:[],indices:fields.map(f=>f.index)},true,fields,undefined,outer && outer.depth<5?outer:undefined);
+	}
+
 	static begin(editor:vscode.TextEditor,start:number,result:ResultInsert,assist:boolean,layout?:ParameterLayout,outer?:LiveParameters){
 		if(outer && outer.depth>=5){outer=undefined;}
 		if(!layout || layout.indices.length+1!==result.tabstops.length ||

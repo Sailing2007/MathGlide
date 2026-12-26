@@ -78,7 +78,8 @@ suite("fraction fallback",()=>{
   for (const [prefix,suffix,move] of [
    ["\\frac{\\sqrt{n}(\\overline{X}-\\mu)","}{}",2],["\\frac{x}","{}",1],
    ["\\dfrac{\\frac{1}{2}","} {}",3],["\\frac{x","}{y}",1],["\\binom{x","}{}",1],
-   ["\\frac{(x",")}{}",1],["\\frac{x","}{}{}",2]
+   ["x_{i","}^{}",3],["x^{2","}_{}",3],["x^{2","}_{i}",1],
+   ["x_{i","}_{}",1],["\\frac{n","}^{}",1],["\\frac{(x",")}{}",1],["\\frac{x","}{}{}",2]
   ] as const){
    test(find.name+prefix+suffix,()=>{
     const s="$"+prefix+suffix+"$", at=prefix.length+1;
@@ -86,4 +87,13 @@ suite("fraction fallback",()=>{
    });
   }
  }
+});
+
+suite("empty root after degree",()=>{
+ test("only a real root with an empty radicand skips the seam",()=>{
+  for(const [left,right,move] of [["\\sqrt[n","]{}",2],["\\sqrt[n","]{x}",1],["A[n","]{}",1]] as const){
+   const s="$"+left+right+"$",pos=1+left.length;
+   assert.equal(findTabOutTarget(s,pos,scanContext(s,pos).mathBounds!,new Set(["]","}"])),pos+move);
+  }
+ });
 });

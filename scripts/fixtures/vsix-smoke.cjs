@@ -27,6 +27,7 @@ exports.run = async () => {
  await require("./semantics.cjs")();
  await require("./ranking.cjs")();
  await require("./derivations.cjs")();
+ await require("./reuse.cjs")();
  await require("./series.cjs")();
  await require("./auto-pairs.cjs")();
  await require("./revisit.cjs")();

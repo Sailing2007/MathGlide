@@ -1,3 +1,5 @@
+import type {Memory} from "./structureReuse";
+import {displayOnly,precedingObject,preview as templatePreview,replay} from "../core/reuse";
 import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
 import {contextualSuggestions} from "../core/contextSuggestions";
 import type {LiveParameters} from "./liveParameters";
@@ -26,7 +28,7 @@ function index(bundle:SnippetBundle){
 }
 
 export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,source:string,
-	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates,live?:ReturnType<LiveParameters["current"]>,ranking?:SuggestionRanking){
+	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates,live?:ReturnType<LiveParameters["current"]>,ranking?:SuggestionRanking,memory?:Memory){
 	const end=doc.offsetAt(pos), context=at(end);
 	if(!acceptsMath(context)){return;}
 	const before=source.slice(0,end);
@@ -105,6 +107,26 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		// exact text so the last variable survives replacement.
 		add(label,detail,snippet,prefix+label);
 		if(results.length===1){results[0].preselect=true;}
+	}
+	// Reuse is explicit. A typed command, active parameter or derivation
+	// keeps its normal candidates and replacement range.
+	if(manual && memory && !selected && context.innerMathBounds?.closed){
+		const bounds=context.innerMathBounds;
+		const obj=!live && !semantic && !chain && memory.last && (!prefix || /^[a-zA-Z]$/.test(prefix))
+			?precedingObject(source,{from:bounds.inner_start,to:bounds.inner_end},end):undefined;
+		if(memory.last && obj && doc.positionAt(obj.from).line===pos.line && (!prefix || start===obj.from)){
+			const target=source.slice(obj.from,end);
+			const insert=replay(memory.last,target);
+			if(insert){
+				add(insert,en?"Replay last edit":"重放上次编辑",insert,target+insert);
+				results[results.length-1].range=new vscode.Range(doc.positionAt(obj.from),pos);
+			}
+		}
+		if(memory.saved && !prefix && (!displayOnly(memory.saved) || context.mathBounds?.mode!=="inlineMath")){
+			const label=templatePreview(memory.saved);
+			add(label,en?"Temporary template":"临时模板",new vscode.SnippetString(toVscodeSnippet(memory.saved)),label);
+			results[results.length-1].command={command:"ultraSnips.internal.templateInserted",title:"",arguments:[doc.version,end]};
+		}
 	}
 	let offeredEdit=false;
 	for(const value of items.slice(0,6-(semantic?.items.length??0))){

@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "1.3.39",
+  "version": "1.3.40",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -119,6 +119,31 @@
         "title": "%ultraSnips.nestedTab%"
       },
       {
+        "command": "ultraSnips.reuse",
+        "category": "MathGlide",
+        "title": "%ultraSnips.reuse%"
+      },
+      {
+        "command": "ultraSnips.captureTemplate",
+        "category": "MathGlide",
+        "title": "%ultraSnips.captureTemplate%"
+      },
+      {
+        "command": "ultraSnips.insertTemplate",
+        "category": "MathGlide",
+        "title": "%ultraSnips.insertTemplate%"
+      },
+      {
+        "command": "ultraSnips.replay",
+        "category": "MathGlide",
+        "title": "%ultraSnips.replay%"
+      },
+      {
+        "command": "ultraSnips.clearTemplate",
+        "category": "MathGlide",
+        "title": "%ultraSnips.clearTemplate%"
+      },
+      {
         "command": "ultraSnips.revisit",
         "category": "MathGlide",
         "title": "%ultraSnips.revisit%"
@@ -152,6 +177,21 @@
     "menus": {
       "editor/context": [
         {
+          "command": "ultraSnips.captureTemplate",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && editorHasSelection",
+          "group": "mathglide@2"
+        },
+        {
+          "command": "ultraSnips.replay",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode",
+          "group": "mathglide@3"
+        },
+        {
+          "command": "ultraSnips.insertTemplate",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && !editorHasSelection && !editorHasMultipleSelections",
+          "group": "mathglide@4"
+        },
+        {
           "command": "ultraSnips.revisit",
           "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode",
           "group": "mathglide@0"
@@ -163,6 +203,26 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "ultraSnips.reuse",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.captureTemplate",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && editorHasSelection"
+        },
+        {
+          "command": "ultraSnips.insertTemplate",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && !editorHasSelection && !editorHasMultipleSelections"
+        },
+        {
+          "command": "ultraSnips.replay",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode"
+        },
+        {
+          "command": "ultraSnips.clearTemplate",
+          "when": "ultraSnips.supportedDocument"
+        },
         {
           "command": "ultraSnips.revisit",
           "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode"
@@ -227,6 +287,12 @@
         "command": "ultraSnips.internal.commitSpace",
         "key": "space",
         "when": "editorTextFocus && ultraSnips.canCommit && config.ultraSnips.doubleSpace && !inSnippetMode && !inComposition && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert)"
+      },
+      {
+        "command": "ultraSnips.reuse",
+        "key": "ctrl+alt+.",
+        "mac": "ctrl+.",
+        "when": "editorTextFocus && editorHasSelection && ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && !inComposition && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert)"
       },
       {
         "command": "ultraSnips.nearby",
@@ -367,6 +433,12 @@
           "default": true,
           "scope": "resource",
           "markdownDescription": "%ultraSnips.doubleSpaceHelp%"
+        },
+        "ultraSnips.structureReuse": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "%ultraSnips.structureReuseHelp%"
         },
         "ultraSnips.personalizedSuggestions": {
           "type": "boolean",

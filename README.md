@@ -72,6 +72,20 @@ Right-click inside an existing equation or search for MathGlide in the Command P
 
 MathGlide compares two compatible examples in this document and offers at most one temporary pattern. Fields stay independent unless you choose the linked subscripts suggestion. For nearby terms, **Edit** takes precedence when both choices have identical stops. Incomplete groups or unfamiliar macros may be skipped.
 
+### Keep the structure and fill only what changes
+
+Press **Ctrl+.** on macOS or **Ctrl+Alt+.** on Windows and Linux. With a selection, choose a scope. At a caret, open math suggestions.
+
+1. In `\int_{0}^{1} \frac{\sqrt{x_{i}^{2}+1}}{1+t^{2}}\,\mathrm{d}t`, select `i` and the final `t` with multiple selections. Press the shortcut and choose the integral with two □ marks. The original stays intact.
+2. In an empty equation in the same document, press the same shortcut, choose the temporary template and press **Enter**. Type `vk2` and press **Tab** to expand the index to `v^{2}` and select the final `t`. The denominator keeps its own `t`. To change both together, select both when saving and choose **Link selected symbols**.
+3. Select a whole fraction to expose its numerator and denominator. Selections can span matrix cells. Insert multiline templates in display math. Templates support up to 16 selections and 2048 UTF-16 code units. Linked and multiline fields use native snippet navigation.
+
+**Replay a modifier.** Expand `xk2` with **Tab**, then open suggestions after `y_{j}` to pick `y_{j}^{2}`. Select the entire sum `u+v` to replay as `\left(u+v\right)^{2}`. Select its terms separately and run **Replay last structural edit** to get `u^{2}+v^{2}`. Undo once to restore both. Replay recognizes specific postfix operations and keeps your saved template separate.
+
+**Move straight to a blank.** With the caret marked by | in `\sqrt[3|]{}` or `x_{i|}^{}`, one **Tab** enters the empty radicand or exponent. Filled arguments keep their stops.
+
+Each open document holds one explicit template and one modifier in memory. Run **Clear template and replay in this document**, close the document or disable the setting to discard them.
+
 ## Subscripts, superscripts and accents
 
 Use `j` for a subscript and `k` for a superscript. One space starts a new segment. Braces group nested segments. Press **Tab** to expand the expression.
@@ -255,6 +269,7 @@ Search VS Code settings for `ultraSnips`. The original configuration keys remain
 | `ultraSnips.snippets.compactInput` | Enable composed scripts, templates and suffixes |
 | `ultraSnips.contextualParameters` | Suggest parameter values and editable defaults from context |
 | `ultraSnips.parameterHints` | Choose `auto`, `statusBar` or `off` |
+| `ultraSnips.structureReuse` | Enable selection templates and structural replay (on by default) |
 | `ultraSnips.personalizedSuggestions` | Rank suggestions by current math, recent templates and accepted completions (on by default) |
 | `ultraSnips.nearbyHints` | Show suggestions automatically |
 | `ultraSnips.formatOnMathLeave` | Format on leaving math |
