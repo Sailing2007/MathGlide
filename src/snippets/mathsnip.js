@@ -264,6 +264,7 @@ function matrix(rows, cols, env) {
 for (const [code, env, desc] of [["mat", "bmatrix", "Bracket matrix"], ["pmat", "pmatrix", "Parenthesized matrix"], ["det", "vmatrix", "Determinant"]]) {
     rule(new RegExp(boundary + code + "([1-9])$"), m => matrix(+m[1], +m[1], env),
         "mr", code + "N | " + (code==="det"?"行列式":code==="mat"?"方括号矩阵":"圆括号矩阵") + " / " + desc, 40);
+    if(compactEnabled) snippets.at(-1).parameterKind="grid:"+env;
     if (code !== "det") rule(new RegExp(boundary + code + "([1-9])x([1-9])$"), m => +m[1] === +m[2] ? false : matrix(+m[1], +m[2], env),
         "mr", code + "RxC | " + (code==="mat"?"方括号矩形矩阵":"圆括号矩形矩阵") + " / Rectangular matrix", 40);
 }
@@ -293,6 +294,7 @@ for (const [code, env, layout, desc] of [
 ]) {
     rule(new RegExp(boundary + code + "([1-9])$"), m => multiline(+m[1], env, layout, false),
         "Mr", code + "N | " + desc, 40);
+    if(compactEnabled && code==="cases") snippets.at(-1).parameterKind="grid:cases";
     rule(new RegExp("(?:^|(?<=\\n))([ \\t]*)" + code + "([1-9])$"), m => multiline(+m[2], env, layout, true, m[1]),
         "tr", code + "N | " + desc + " (new display block)", 40);
     snippets.at(-1).lineBlock=true;

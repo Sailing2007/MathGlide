@@ -2,11 +2,30 @@ import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
 import {ArrayNode} from "./nodes";
 import type {Snippet} from "./snippets";
 import type {ResultInsert,TabstopSpec} from "./nodes";
-import {parseNotation} from "./notation";
+import {canContinueIndex,parseNotation} from "./notation";
 
 type Vocabulary=Parameters<typeof parseNotation>[1] & {contextual?:boolean};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
-export type Templates=ReadonlyMap<string,Template>;
+export type Templates=ReadonlyMap<string,Template> & {grid?:(word:string)=>Template|undefined};
+
+// Parameter calls use a compact single-line layout even in nested arguments.
+// Build only the requested size. Never run a generator while typing.
+function gridTemplate(word:string,kinds:Map<string,string>,reserved:ReadonlySet<string>):Template|undefined{
+	const size=/^(mat|pmat|det|cases)([1-9])(?:x([1-9]))?$/.exec(word);
+	if(!size){return;}
+	const env=kinds.get(size[1]+"N");
+	if(!env || (size[3] && (env==="cases" || env==="vmatrix" || size[3]===size[2]))){return;}
+	const rows=Number(size[2]),cols=env==="cases"?2:Number(size[3]??size[2]);
+	let insert="\\begin{"+env+"} ";
+	const count=rows*cols,tabstops:TabstopSpec[]=[];
+	for(let i=0;i<count;i++){
+		if(i){insert+=i%cols?" & ":" \\\\ ";}
+		tabstops.push({index:[i],from:insert.length,to:insert.length});
+	}
+	insert+=" \\end{"+env+"}";
+	tabstops.push({index:[count],from:insert.length,to:insert.length});
+	return {label:word,kind:"grid",reserved,count,insert,tabstops};
+}
 type Dot={offset:number;depth:number;open?:boolean};
 type ChildRange={arg:number;back:number;count:number;left:number;right:number};
 type Slot={layout:ParameterLayout;index:number;children?:ChildRange[]};
@@ -20,6 +39,7 @@ type Parsed=ResultInsert & {layout?:ParameterLayout;code:string;start:number;dot
 // Compile static, opt-in templates once. No calls to dynamic replacements.
 export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
 	const map=new Map<string,Template>();
+	const grids=new Map<string,string>();
 	const reserved=new Set(snippets.map(s=>s.description.split(" | ")[0]).filter(word=>/^[a-zA-Z0-9]+$/.test(word)));
 	function compile(label:string,kind:string,template:ResultInsert):Template|undefined{
 		const last=template.tabstops.at(-1);
@@ -27,9 +47,12 @@ export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
 		return {...template,label,kind,reserved,count:last.index[0]};
 	}
 	for(const s of snippets){
-		if(typeof s.replacement==="function"){continue;}
 		const name=s.description.split(" | ")[0];
 		const kind=s.source.parameterKind;
+		if(typeof s.replacement==="function"){
+			if(kind && /^grid:(?:[bpv]matrix|cases)$/.test(kind)){grids.set(name,kind.slice(5));}
+			continue;
+		}
 		let base=kind?compile(name,kind,s.replacement.applyInsert()):undefined;
 		for(const layout of s.source.parameterVariants??[]){
 			if(!layout.parameterKind){continue;}
@@ -40,7 +63,7 @@ export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
 		}
 		if(base){map.set(name,base);}
 	}
-	return map;
+	return Object.assign(map,{grid:(word:string)=>gridTemplate(word,grids,reserved)});
 }
 
 // Preserve the original argument numbers across preset heads, explicit
@@ -56,7 +79,7 @@ function layout(t:Template,args:(string|undefined)[]):ParameterLayout{
 
 export function templateLayout(word:string,templates:Templates){
 	const op=head(word,templates);
-	if(op){return layout(op.template,op.preset);}
+	if(op && op.template.kind!=="grid"){return layout(op.template,op.preset);}
 }
 
 // Supplied fields disappear from the Tab sequence. Repeated references
@@ -92,7 +115,7 @@ function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string,pre
 }
 
 // Single top-level spaces split fields. Group contents stay intact.
-function fields(text:string,partial=false){
+function fields(text:string,partial=false,limit=32){
 	const result:{raw:string;at:number}[]=[];
 	const stack:string[]=[];
 	let at=0;
@@ -105,10 +128,10 @@ function fields(text:string,partial=false){
 		}else if(c==="}" || c===")" || c==="]"){
 			if(stack.pop()!==c){return;}
 		}else if((!stack.length && c===" ") || i===text.length){
-			if((at===i && !(partial && i===text.length)) || result.length>=32){return;}
+			if((at===i && !(partial && i===text.length)) || result.length>=limit){return;}
 			const raw=text.slice(at,i);
 			if(/^\?{2,}$/.test(raw)){
-				if(result.length+raw.length>32){return;}
+				if(result.length+raw.length>limit){return;}
 				for(let offset=at;offset<i;offset++){result.push({raw:"?",at:offset});}
 			}else{result.push({raw,at});}
 			at=i+1;
@@ -123,6 +146,8 @@ function head(word:string,templates:Templates){
 	let code=word;
 	let preset:string[]=[];
 	if(!templates.has(code)){
+		const grid=templates.grid?.(word);
+		if(grid){return {code,template:grid,preset};}
 		const bounds=word.match(/^([A-Za-z]+)([0-9])([0-9]|oo)$/);
 		const range=word.match(/^([A-Za-z]+)([0-9])([a-zA-Z]|oo)$/);
 		const limit=word.match(/^([A-Za-z]+)([A-Za-z])([0-9]|oo)$/);
@@ -162,7 +187,9 @@ function splitCall(text:string,templates:Templates,partial=false){
 	const op=head(text.slice(0,gap),templates);
 	if(!op){return;}
 	const rest=text.slice(gap+1);
-	const args=partial?fields(rest,true):!rest?[]:fields(rest.endsWith(" ")?rest.slice(0,-1):rest);
+	// Leave room for every cell of a 9x9 matrix, plus a nested final call.
+	const limit=op.template.kind==="grid"?op.template.count+32:32;
+	const args=partial?fields(rest,true,limit):!rest?[]:fields(rest.endsWith(" ")?rest.slice(0,-1):rest,false,limit);
 	if(!args){return;}
 	const {code,preset,template}=op;
 	const variant=template.variant;
@@ -242,6 +269,8 @@ function groupedTerms(text:string,v:Vocabulary){
 		if(c==="}" || c===")" || c==="]"){depth--;continue;}
 		if(depth || (c!==undefined && !"+-=*/<>,".includes(c))){continue;}
 		const raw=text.slice(from,n),term=raw.trim();
+		if(c==="*" && v.scripts.has(text[n-1]) && parseNotation(raw+c,v)?.insert.endsWith("{*}")){continue;}
+		if(c==="," && /[A-Za-z0-9*\\]/.test(text[n+1]??"") && canContinueIndex(raw,v)){continue;}
 		const parsed=parseNotation(term,v);
 		// In an explicit group, separate factors only at a typed space.
 		// Do not guess whether a run of letters denotes a product.
@@ -259,9 +288,9 @@ function groupedTerms(text:string,v:Vocabulary){
 			from=n+1;
 			continue;
 		}
-		if(parsed?.start===0 && !/^[_^]/.test(parsed.insert)){
-			const start=from+raw.indexOf(term);
-			insert+=text.slice(from,start)+parsed.insert+text.slice(start+term.length,n);
+		if(parsed && (parsed.start===0 || term.slice(0,parsed.start).trimEnd().endsWith("}")) && !/^[_^]/.test(parsed.insert)){
+			const start=from+raw.indexOf(term)+parsed.start;
+			insert+=text.slice(from,start)+parsed.insert+text.slice(start+term.length-parsed.start,n);
 			dots.push(...parsed.dots.map(d=>({...d,offset:start+d.offset})));
 			missing+=parsed.missing;
 		}else{insert+=raw;}
@@ -313,12 +342,23 @@ function operands(raw:string,partial=false){
 }
 
 function sequence(parts:NonNullable<ReturnType<typeof operands>>,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame){
-	let insert="";
-	const tabstops:TabstopSpec[]=[],dots:Dot[]=[];
-	const owners:Slot[]=[];
+	const values:(string|Parsed)[]=[],dots:Dot[]=[];
 	for(const part of parts){
 		const child=call(asCall(part.text,templates),start+part.at,templates,v,depth,parent);
 		if(!child || child.missing){return;}
+		values.push(child,part.separator);
+		dots.push(...child.dots);
+	}
+	return {...combine(values),dots,missing:0};
+}
+
+// Each occurrence has its own fields, even for two identical calls.
+// Native links within an occurrence survive, with just one final exit.
+function combine(values:(string|Parsed)[]){
+	let insert="";
+	const tabstops:TabstopSpec[]=[],owners:Slot[]=[];
+	for(const child of values){
+		if(typeof child==="string"){insert+=child;continue;}
 		const ids=new Map<number,number>();
 		for(const [i,stop] of child.tabstops.slice(0,-1).entries()){
 			const id=stop.index[0];
@@ -326,11 +366,32 @@ function sequence(parts:NonNullable<ReturnType<typeof operands>>,start:number,te
 			tabstops.push({index:[ids.get(id)!],from:insert.length+stop.from,to:insert.length+stop.to});
 			owners.push(owner(child.layout,i));
 		}
-		dots.push(...child.dots);
-		insert+=child.insert+part.separator;
+		insert+=child.insert;
 	}
 	if(tabstops.length){tabstops.push({index:[owners.length],from:insert.length,to:insert.length});}
-	return {insert,tabstops,dots,missing:0,layout:mixed(owners)};
+	return {insert,tabstops,layout:mixed(owners)};
+}
+
+// Wrappers and repeated scripts can reorder the rendered groups. Use
+// collision-free local references until rendering is complete, then build
+// offsets in output order. No reference is ever inserted in the document.
+export function scriptInput(text:string,templates:Templates,v:Vocabulary,inside=false,depth=0){
+	const children=new Map<string,Parsed>();
+	const plain=parseNotation(text,!text.includes("{") || /[\uE000-\uE0FF]/.test(text)?v:{...v,resolveGroup(value){
+		const nested=call(asCall(value,templates),0,templates,v,depth+1);
+		if(!nested || nested.missing){return groupedTerms(value,v).insert;}
+		if(!nested.tabstops.length){return nested.insert.trimEnd();}
+		if(children.size>=256){return value;}
+		const key=String.fromCharCode(0xE000+children.size);
+		children.set(key,nested);
+		return key;
+	}},inside);
+	if(!plain){return;}
+	if(!children.size){return {...plain,tabstops:[] as TabstopSpec[],layout:undefined};}
+	const parts=plain.insert.split(/([\uE000-\uE0FF])/).map(part=>children.get(part)??part);
+	const result=combine(parts);
+	if(result.insert.length>4096 || result.tabstops.length>97){return;}
+	return {...plain,...result,safe:plain.safe && !result.tabstops.length};
 }
 
 function owner(layout:ParameterLayout|undefined,i:number):Slot{
@@ -387,7 +448,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		const inner=multiple?sequence(terms,start+gap+1+at,templates,v,depth+1,bound)
 			:short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
 		if(!inner && (multiple || implicit || (grouped && head(key.split(" ")[0],templates)))){return;}
-		const script=parseNotation(key,v);
+		const script=inner?undefined:scriptInput(key,templates,v,false,depth);
 		let value=key;
 		if(inner){
 			values.push(inner);dots.push(...inner.dots);missing+=inner.missing;
@@ -396,13 +457,14 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			value=script.insert;
 			dots.push(...script.dots.map(d=>({...d,offset:d.offset+offset})));
 			missing+=script.missing;
+			if(script.tabstops.length){values.push(script);continue;}
 		}else if(/^[+-]?oo$/.test(key)){value=key.replace("oo","\\infty");}
 		else if(grouped){
 			const terms=groupedTerms(key,v);
 			value=terms.insert;
 			dots.push(...terms.dots.map(d=>({...d,offset:offset+d.offset})));
 			missing+=terms.missing;
-		}else if(!atomic(key)){return;}
+		}else if(!atomic(key) && !(t.kind==="grid" && /^[A-Za-z][<>]=?-?\d+(?:\.\d+)?$/.test(key))){return;}
 		// A power already present on the differentiation variable must
 		// be grouped before the template adds its own order.
 		if(index===1 && ((t.kind==="logarithm" || direction) && compoundArgument(value) || direction && value.includes("^"))){
@@ -414,13 +476,13 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		}
 		values.push({insert:value,tabstops:[]});
 	}
-	if(values.length===1 && t.count>1 && !values[0] && !text.endsWith(" ")){return;}
+	if(t.kind!=="grid" && values.length===1 && t.count>1 && !values[0] && !text.endsWith(" ")){return;}
 	// Only omitted fields may receive a new default. Explicit ? keeps the
 	// original template, and every proposed value remains a live Tab stop.
 	const advice=v.contextual!==false && values.length<t.count && values.every(value=>value && !value.tabstops.length)
 		?advise(t.label,values.length,values.map(value=>value!.insert),parent && boundName(parent.code,parent.args[0])):undefined;
 	const result=bind(t,values,direction,advice?.preferred);
-	if(result.insert.length>4096 || result.tabstops.length>65){return;}
+	if(result.insert.length>4096 || result.tabstops.length>97){return;}
 	if(t.kind==="logarithm" && values[0] && !values[0].tabstops.length){
 		const base=values[0].insert;
 		const command=base==="e"?"\\ln":base==="10"?"\\lg":undefined;

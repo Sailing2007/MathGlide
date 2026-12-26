@@ -1,8 +1,14 @@
 import * as assert from "node:assert/strict";
-import {parseNotation,outerLevel,hintPosition} from "../../core/notation";
+import {canContinueIndex,parseNotation,outerLevel,hintPosition} from "../../core/notation";
 import {notation} from "../../snippets/notation";
 
 suite("Composed scripts",()=>{
+	test("only active compact scripts keep a denominator comma",()=>{
+		for(const s of ["Tjm","Tjm,i","xji kS","\\Delta_{fus}Hjm"]){assert.ok(canContinueIndex(s,notation),s);}
+		for(const s of ["2","x","f(x,y)","\\alpha","T_{m,i}","\\frac{1}{2}","keep"]){
+			assert.ok(!canContinueIndex(s,notation),s);
+		}
+	});
 	test("virtual closures leave one cursor cell without splitting graphemes",()=>{
 		for(const char of ["$", "}", "+", "α", "e\u0301", "👩‍💻"]){
 			assert.deepEqual(hintPosition("jk"+char+"a",2,true),{column:2+char.length,pad:false});

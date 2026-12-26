@@ -1,9 +1,9 @@
-import {maxInput,parseParameters,withGroups,type Templates} from "../core/parameters";
+import {maxInput,scriptInput,parseParameters,withGroups,type Templates} from "../core/parameters";
 import * as vscode from "vscode";
 import type { LatexSuiteConfig } from "../config";
 import type { CursorContext } from "../core/context";
 import { acceptsMath } from "../core/nearby";
-import { parseNotation,outerLevel,hintPosition } from "../core/notation";
+import { outerLevel,hintPosition } from "../core/notation";
 import { notation } from "../snippets/notation";
 
 export function notationEnabled(config:LatexSuiteConfig){
@@ -30,9 +30,9 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	// A following outer template delimiter must remain in the document.
 	function read(value:string){
 		const params=parseParameters(value,templates,vocabulary);
-		const script=parseNotation(value,vocabulary,selected && source[begin-1]==="{");
+		const script=scriptInput(value,templates,vocabulary,selected && source[begin-1]==="{");
 		if(params && (!script || params.start<=script.start)){return {...params};}
-		if(script){return {...script,tabstops:[]};}
+		return script;
 	}
 	let result=read(text),finish=end;
 	if(!space && !selected && source[end]==="}" && text.includes("{")){
@@ -46,6 +46,7 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 		}
 	}
 	if(!result || (selected && result.start!==0)){return;}
+	if(result.insert.includes("\\begin{cases}") && context.mathBounds?.mode!=="blockMath"){return;}
 	if(space && (!result.safe || result.missing || !outerLevel(source.slice(from,end)))){return;}
 	result.start+=begin;
 	for(const mark of result.dots){mark.offset+=begin;}

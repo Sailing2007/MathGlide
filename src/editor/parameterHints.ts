@@ -9,16 +9,27 @@ import {parameterLabels} from "../snippets/parameterLabels";
 export type HintMode="auto"|"statusBar"|"off";
 const gap="\u00a0\u00a0";
 
+function cell(frame:ParameterFrame){
+	const shape=/^(mat|pmat|det|cases)([1-9])(?:x([1-9]))?$/.exec(frame.code);
+	if(!shape){return;}
+	const cases=shape[1]==="cases",cols=cases?2:Number(shape[3]??shape[2]);
+	const row=1+Math.floor(frame.index/cols),col=1+frame.index%cols;
+	if(cases){return row+" · "+(vscode.env.language.startsWith("zh")?(col===1?"表达式":"条件"):(col===1?"value":"condition"));}
+	return row+","+col;
+}
+
 function caption(path:ParameterFrame[],contextual:boolean){
 	const current=path.at(-1);
 	if(!current){return;}
+	const position=cell(current);
+	if(position){return [current.code+gap,"["+position+"]",""];}
 	const names=parameterLabels.get(current.code);
 	if(!names?.[current.index]){return;}
 	const advice=contextual && !current.fragment?frameAdvice(path,notation):undefined;
 	const values=advice?.bound?[advice.bound]:advice?.choices.slice(0,3)??[];
 	const suggestion=values.length?" · "+values.join(" / "):"";
 	const parent=path.at(-2);
-	const context=parent?(parent.head??parent.code)+"·"+parameterLabels.get(parent.code)?.[parent.index]+" › ":"";
+	const context=parent?(parent.head??parent.code)+"·"+(cell(parent)??parameterLabels.get(parent.code)?.[parent.index]??"")+" › ":"";
 	const before=names.slice(0,current.index);
 	const after=names.slice(current.index+1);
 	const optional=optionalHints.get(current.code);

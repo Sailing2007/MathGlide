@@ -1,0 +1,93 @@
+const v=require('vscode'),assert=require('node:assert/strict');
+module.exports=async function thermo(){
+ const run=v.commands.executeCommand;
+ const close=()=>run('workbench.action.revertAndCloseActiveEditor');
+ const type=async text=>{await run('type',{text});await run('ultraSnips.internal.waitForIdle');};
+ const tab=()=>run('ultraSnips.tab'),next=()=>run('ultraSnips.nestedTab');
+ async function open(marked){
+  const d=await v.workspace.openTextDocument({language:'markdown',content:marked.replace('§','')});
+  const e=await v.window.showTextDocument(d);
+  const go=i=>{e.selection=new v.Selection(d.positionAt(i),d.positionAt(i));};
+  go(marked.indexOf('§'));
+  return ()=>{const i=d.offsetAt(e.selection.active);return d.getText().slice(0,i)+'§'+d.getText().slice(i);};
+ }
+ for(const live of [true,false]){
+  const state=await open(live?'$RT log e §$':'$RT log e \\frac{xji kS§}{}$');
+  if(live){for(const c of '//xji kS')await type(c);}
+  const step=live?next:tab;
+  await step();
+  assert.equal(state(),'$RT log e \\frac{x_{i}^{S}§}{}$');
+  await step();
+  assert.equal(state(),'$RT \\ln \\frac{x_{i}^{S}}{§}$');
+  for(const c of 'xji kL')await type(c);
+  await step();
+  assert.equal(state(),'$RT \\ln \\frac{x_{i}^{S}}{x_{i}^{L}§}$');
+  await step();await tab();
+  await type('表示');
+  assert.equal(state(),'$RT \\ln \\frac{x_{i}^{S}}{x_{i}^{L}}$ 表示§');
+  await close();
+ }
+ {
+  const state=await open('$\\ln \\frac{x_{i}^{S}}{x_{i}^{L}}=\\frac{\\Delta_{fus}H_{m,i}^{*}}{R}\\left(\\frac{1}{T}-1§\\right)$');
+  for(const c of '/Tjm,')await type(c);
+  assert.ok(state().endsWith('\\frac{1}{Tjm,§}\\right)$'),state());
+  await type('i');await next();
+  assert.ok(state().endsWith('\\frac{1}{T_{m,i}§}\\right)$'),state());
+  await close();
+ }
+ for(const [text,gap] of [['中文',' '],['a',' '],['3',' '],['。',''],[',',''],[' ','']]){
+  const state=await open('设 $x§$');
+  await tab();assert.equal(state(),'设 $x$§');
+  await type(text);
+  assert.equal(state(),'设 $x$'+gap+text+'§');
+  await close();
+ }
+ {
+  const state=await open('$\\frac{1}{§}$');
+  await type('n');await tab();await tab();await type('结果');
+  assert.equal(state(),'$\\frac{1}{n}$ 结果§');
+  await close();
+ }
+ {
+  const state=await open('设 $x§$');
+  await type('=1');await tab();await type('成立');
+  assert.equal(state(),'设 $x = 1$ 成立§');
+  await run('undo');await run('ultraSnips.internal.waitForIdle');
+  assert.equal(state().replace('§',''),'设 $x = 1$');
+  await close();
+ }
+ {
+  const config=v.workspace.getConfiguration('ultraSnips'),old=config.inspect('spaceAfterInlineMath').globalValue;
+  try{
+   await config.update('spaceAfterInlineMath',false,v.ConfigurationTarget.Global);
+   const state=await open('$x§$');
+   await tab();await type('值');
+   assert.equal(state(),'$x$值§');
+   await close();
+  }finally{await config.update('spaceAfterInlineMath',old,v.ConfigurationTarget.Global);}
+ }
+ {
+  const state=await open('$ek{frac ? ?}§$');
+  await tab();assert.equal(state(),'$e^{\\frac{§}{}}$');
+  await type('xji');await next();assert.equal(state(),'$e^{\\frac{x_{i}}{§}}$');
+  await type('n');await next();assert.equal(state(),'$e^{\\frac{x_{i}}{n}}§$');
+  await close();
+ }
+ {
+  const state=await open('$mat2 {int01 ? t} ? {sum1n aji} 1§$');
+  await tab();assert.ok(state().includes('\\int_{0}^{1} §\\mathrm{d}t'),state());
+  await type('tk2');await next();assert.ok(state().includes('t^{2}\\mathrm{d}t & § '),state());
+  await type('b');await next();
+  assert.ok(state().endsWith('b \\\\ \\sum_{i=1}^{n} a_{i} & 1 \\end{bmatrix}§$'),state());
+  await close();
+ }
+ {
+  const state=await open('$$\ncases2 {sum1n aji} x>0 0 {x\\le0}§\n$$');
+  await tab();
+  assert.equal(state(),'$$\n\\begin{cases} \\sum_{i=1}^{n} a_{i} & x>0 \\\\ 0 & x\\le0 \\end{cases}§\n$$');
+  await run('undo');
+  assert.ok(state().includes('cases2 {sum1n aji}'),state());
+  await close();
+ }
+ console.log('THERMO PASS');
+};

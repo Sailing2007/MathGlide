@@ -189,7 +189,18 @@ limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}
 \lim_{n\to \infty} \sum_{k=1}^{n} \frac{1}{n}\int_{0}^{1} \frac{e^{-k x^{2}}}{\sqrt{1+x^{2}}}\mathrm{d}x
 ```
 
-One expansion scans up to 512 UTF-16 code units and 10 levels of template calls. Build longer expressions in stages. Recursive calls use static templates with declared parameters. Expand dynamic generators such as matrices separately in a suitable math context.
+One expansion scans up to 512 UTF-16 code units and 10 levels of template calls. Build longer expressions in stages. Recursive calls support static templates with declared arguments and the following size-based layouts.
+
+**Leave fields inside powers, matrices and cases.** Group child calls with braces. **Tab** visits the unfilled fields in order.
+
+| Input then Tab | Result |
+| --- | --- |
+| `ek{frac ? ?}` | Fill numerator and denominator in `e^{\frac{}{}}` |
+| `mat2 {int01 ? t} ? {sum1n aji} 1` | Fill the integrand and top right cell. The bottom row contains the sum and 1 |
+| `frac {det2 a b c d} {sqrt n}` | A two-by-two determinant over a square root |
+| `cases2 {sum1n aji} x>0 0 {x\le0}` | Two value and condition pairs in display math |
+
+Use `mat`, `pmat` or `det` with sizes from 1 to 9. Rectangular matrices accept sizes such as `mat2x3` or `pmat2x3`. With arguments, cells are filled in row order on one source line. Expanding the size alone keeps the original layout.
 
 ### Leave blanks and nest expressions
 
@@ -228,6 +239,8 @@ A space inside braces belongs to the inner expression. In `int 0 {sum 1 n aji} ?
 Type `//` to start empty or type `/` after an expression to use it as the numerator. In `a\partial x/`, the differential and x enter the numerator together and a stays outside. The same rule applies to `\mathrm{d}x`. Inside a script, `1/` uses just the 1. After a complete power, the whole power becomes the numerator.
 
 - Type `1/2,1/2` for two adjacent fractions. A comma ends completed automatic denominators. Commas inside grouped arguments stay inside.
+- In an unfinished compact script, a comma continues the index. Type `1/Tjm,i` and press **Tab** in the denominator for `\frac{1}{T_{m,i}}`. Expand the script first to use the comma as a fraction separator.
+- Type `RT log e //`, then `xji kS` in the numerator. The first **Tab** expands the scripts. The second expands `\ln` and enters the empty denominator. For one pass use `RT log e frac {xji kS} {xji kL}`.
 - Type `1/2+1/3+1/4` to build a continued fraction. To add separate fractions, press Tab after each denominator before typing the plus sign.
 - For a literal slash in ordinary math, type a space before it. In matrix cells, `a/b` and `a/(b+c)` already preserve the slash. Use `a//` for a stacked fraction.
 
@@ -289,7 +302,7 @@ Search VS Code settings for `ultraSnips`. The original configuration keys remain
 | Setting | Effect |
 | --- | --- |
 | `ultraSnips.doubleSpace` | Confirm a complete expression with two spaces |
-| `ultraSnips.spaceAfterInlineMath` | Add a space before adjacent text on exiting inline math |
+| `ultraSnips.spaceAfterInlineMath` | When formatting on exit, separate inline `$…$` from existing or newly typed letters and digits after Tab in Markdown and Quarto. No gap before punctuation, whitespace or a line break. |
 | `ultraSnips.snippets.compactInput` | Enable composed scripts, templates and suffixes |
 | `ultraSnips.contextualParameters` | Suggest parameter values and editable defaults from context |
 | `ultraSnips.parameterHints` | Choose `auto`, `statusBar` or `off` |

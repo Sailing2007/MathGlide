@@ -2,7 +2,7 @@ import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
 import {parameterLabels} from "../../snippets/parameterLabels";
-import {parameterTemplates,parseParameters,parameterPath,withGroups} from "../../core/parameters";
+import {scriptInput,parameterTemplates,parseParameters,parameterPath,withGroups} from "../../core/parameters";
 import {notation} from "../../snippets/notation";
 import * as assert from "node:assert/strict";
 import {parseSnippets,matchFirstSnippet} from "../../core/snippets";
@@ -19,6 +19,37 @@ suite("Short math codes",()=>{
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("thermodynamic indices stay together next to native LaTeX",()=>{
+  const p=params("RT log e frac {xji kS} {xji kL}");
+  assert.equal(p?.start,3);
+  assert.equal(p?.insert,"\\ln \\frac{x_{i}^{S}}{x_{i}^{L}}");
+  assert.equal(params("frac 1 Tjm,i")?.insert,"\\frac{1}{T_{m,i}}");
+  assert.equal(params("frac {\\Delta_{fus}Hjm,i k*} R")?.insert,"\\frac{\\Delta_{fus}H_{m,i}^{*}}{R}");
+ });
+ test("grid calls preserve row order, dimensions and the stops of nested cells",()=>{
+  assert.equal(params("mat2x3 1 2 3 4 5 6")?.insert,"\\begin{bmatrix} 1 & 2 & 3 \\\\ 4 & 5 & 6 \\end{bmatrix}");
+  const large=params("mat9 "+"1 ".repeat(80)+"1");
+  assert.equal(large?.tabstops.length,0);
+  assert.equal(large?.insert.match(/1/g)?.length,81);
+  const p=params("mat2 {int01 {sqrt ?}} ? {sum1n aji} 1")!;
+  assert.deepEqual(p.layout?.owners?.map(s=>s.layout.code),["sqrt","int","mat2"]);
+  assert.deepEqual(parameterPath("mat2 a {int01 ",templates).map(f=>[f.code,f.index]),[["mat2",1],["int",2]]);
+  assert.equal(params("frac {det2 a b c d} n")?.insert,"\\frac{\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}}{n}");
+  for(const raw of ["det2x3 a","mat0 a","mat2x2 a","mat1 a b","mat2 a & b","mat2 a \\\\ b"]){
+   assert.equal(params(raw),undefined,raw);
+  }
+ });
+ test("script groups keep editable children without leaking internal references",()=>{
+  for(const raw of ["ek{frac ? ?}","xj{frac ? ?} k{frac ? ?}","ek{frac ? ?} bar"]){
+   const p=scriptInput(raw,templates,notation)!;
+   assert.ok(p.insert.includes("\\frac{}{}"),raw);
+   assert.doesNotMatch(p.insert,/[\uE000-\uE0FF]/);
+   assert.equal(p.safe,false);
+   assert.equal(p.tabstops.length,raw.startsWith("x")?5:3);
+   for(const f of p.tabstops.slice(0,-1)){assert.equal(p.insert.slice(f.from-1,f.to+1),"{}");}
+  }
+  assert.equal(params("frac ek{frac ? ?} n")?.insert,"\\frac{e^{\\frac{}{}}}{n}");
+ });
  test("nested products, sums, integrals and mixed TeX expand in one pass",()=>{
   const parse=(s:string)=>parseParameters(s,templates,withGroups(templates,notation));
   for(const [raw,tex] of [

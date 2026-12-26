@@ -21,7 +21,7 @@ module.exports=async function expressions(){
    assert.ok(!e.selection.isEmpty,code+' skipped term '+i+' '+d.getText());
    await type('z+'+(i+1));await tab();
   }
-  for(let i=0;i<count;i++)assert.ok(d.getText().includes('z+'+(i+1)),d.getText());
+  for(let i=0;i<count;i++)assert.ok(d.getText().includes((code.endsWith('seq')?'z + ':'z+')+(i+1)),d.getText());
   assert.equal(d.offsetAt(e.selection.active),d.getText().length-(code.endsWith('seq')?0:1),code);
   console.log('TERM PASS',code);
   await close();

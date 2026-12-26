@@ -7,6 +7,12 @@ import { registerNeovim } from "./neovim";
 type Editor = vscode.TextEditor;
 type Pending = {editor:Editor; version:number; offset:number; bounds?:MathBounds};
 
+export function needsInlineGap(doc:vscode.TextDocument,text:string){
+	if(!["markdown","quarto","rmd"].includes(doc.languageId) || !/^[\p{L}\p{N}]/u.test(text)){return false;}
+	const options=vscode.workspace.getConfiguration("ultraSnips",doc);
+	return options.get("formatOnMathLeave",true) && options.get("spaceAfterInlineMath",true);
+}
+
 export function registerFormatter(
 	scan:(doc:vscode.TextDocument, offset:number)=>CursorContext,
 	format:(editor:Editor, edits:ReturnType<typeof formatFormula>)=>Promise<boolean>,
@@ -63,14 +69,13 @@ export function registerFormatter(
 	// padding cleanup before Tab returns, even for a previously saved formula.
 	async function onTabExit(editor:Editor,bounds:MathBounds) {
 		const doc=editor.document;
-		const dirty=bounds.mode==="blockMath" && pending?.editor===editor && pending.version===doc.version &&
+		const dirty=pending?.editor===editor && pending.version===doc.version &&
 			pending.offset>=bounds.inner_start && pending.offset<=bounds.inner_end;
 		if(!enabled(doc)){return;}
 		const source=doc.getText();
-		const separator=doc.languageId==="markdown" && bounds.delimiter==="$" && bounds.closed &&
+		const separator=bounds.delimiter==="$" && bounds.mode==="inlineMath" && bounds.closed &&
 			doc.offsetAt(editor.selection.active)===bounds.outer_end &&
-			/^[\p{L}\p{N}]/u.test(source.slice(bounds.outer_end,bounds.outer_end+2)) &&
-			vscode.workspace.getConfiguration("ultraSnips",doc).get("spaceAfterInlineMath",true);
+			needsInlineGap(doc,source.slice(bounds.outer_end,bounds.outer_end+2));
 		if (dirty || separator || hasInlinePadding(source,bounds)) {
 			await current(editor,bounds.inner_start,separator);
 		}

@@ -168,6 +168,14 @@ function parseFrom(text:string,v:Vocabulary,start:number,insideGroup:boolean,gro
 	}
 }
 
+// A pending index list takes precedence over the fraction separator.
+// Ask the same parser as Tab, including reserved words and TeX boundaries.
+export function canContinueIndex(body:string,v:Vocabulary){
+	if(!/[a-zA-Z0-9*]$/.test(body)){return false;}
+	const candidate=parseNotation(body.slice(-256)+",i",v);
+	return !!candidate && !candidate.missing && /[_^]\{[^{}]*,i\}$/.test(candidate.insert);
+}
+
 // A conservative check independent of the input grammar. Unknown or mismatched
 // delimiters, intervening comments and long expressions require explicit Tab.
 export function outerLevel(text:string){

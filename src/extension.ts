@@ -16,7 +16,8 @@ import { MathStops } from "./core/mathStops";
 import { IndexedSeries } from "./core/indexedSeries";
 import { showCatalog,parameterHover } from "./editor/picker";
 import { PairedBrackets } from "./editor/pairedBrackets";
-import { registerFormatter } from "./editor/format";
+import { canContinueIndex } from "./core/notation";
+import { needsInlineGap,registerFormatter } from "./editor/format";
 import { catalog, fractionEntry } from "./core/catalog";
 import {
 	createFunctionAdapter,
@@ -120,7 +121,8 @@ export class LatexSuiteController implements vscode.Disposable {
 	private readonly visits=new FieldVisits();
 	private readonly formatter:ReturnType<typeof registerFormatter>;
 	private exiting?: vscode.TextEditor;
-	private exitPoint?: {editor:vscode.TextEditor; inside:number; outside:number};
+	private pendingGap?: {editor:vscode.TextEditor;version:number;start:number;end:number};
+	private exitPoint?: {editor:vscode.TextEditor; inside:number; outside:number; inline:boolean};
 	private series = new WeakMap<vscode.TextEditor, IndexedSeries>();
 	private readonly denominators = new WeakMap<vscode.TextDocument,PairedBrackets>();
 	private readonly freshDenominator = new WeakMap<vscode.TextDocument, { version: number; offset: number; at: number }>();
@@ -187,6 +189,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			}),
 			vscode.window.onDidChangeActiveTextEditor((editor) => {
 				this.visits.stop();
+				this.pendingGap=undefined;
 				this.live=undefined;
 				this.exitPoint = undefined;
 				this.series = new WeakMap();
@@ -592,6 +595,30 @@ export class LatexSuiteController implements vscode.Disposable {
 			return;
 		}
 		const change = event.contentChanges[0];
+		// A single type command or IME commit can arrive in multiple events.
+		// Follow contiguous input only and let the newest version own the edit.
+		const gap=this.pendingGap;
+		const start=point?.inline && point.editor===editor && point.outside===change.rangeOffset?point.outside:
+			gap?.editor===editor && gap.version+1===document.version && gap.end===change.rangeOffset?gap.start:undefined;
+		if(start!==undefined && !change.rangeLength && currentText[start-1]==="$" &&
+			!/[\r\n]/.test(change.text) && needsInlineGap(document,currentText.slice(start,start+2)) && getConfig(document).enabled){
+			const pending=this.pendingGap={editor,start,version:document.version,end:change.rangeOffset+change.text.length};
+			const generation=this.configurationGeneration;
+			await new Promise<void>(resolve=>setTimeout(resolve,15));
+			if(this.pendingGap!==pending){return;}
+			this.pendingGap=undefined;
+			if(generation!==this.configurationGeneration ||
+				!this.operationIsCurrent(editor,pending.version,{anchor:pending.end,active:pending.end})){return;}
+			this.mutatingDocuments.add(key);
+			try{
+				await editor.edit(edit=>edit.insert(document.positionAt(start)," "),{undoStopBefore:false,undoStopAfter:false});
+			}finally{
+				this.mutatingDocuments.delete(key);
+				this.rememberDocument(document);
+			}
+			void this.refreshContextKeys();
+			return;
+		}
 		const visualTyping = change.rangeLength > 0 && previous
 			? detectVisualTyping(change, previous.text)
 			: null;
@@ -699,7 +726,9 @@ export class LatexSuiteController implements vscode.Disposable {
 			while (currentText[end]==="}") {
 				const open=fields?.openAtClose(end);
 				if (open===undefined || currentText[open]!=="{") { break; }
-				if (!denominatorComplete(currentText.slice(open+1,change.rangeOffset))) { break; }
+				const body=currentText.slice(open+1,change.rangeOffset);
+				if (!denominatorComplete(body) || (change.text==="," && notationEnabled(config) &&
+					canContinueIndex(body,notation))) { break; }
 				end++;
 			}
 			if (end>expectedCursor) {
@@ -1013,7 +1042,7 @@ export class LatexSuiteController implements vscode.Disposable {
 							await this.finishEquation(editor,bounds,selection.active);
 							return;
 						}
-						this.exitPoint = {editor,inside:selection.active,outside};
+						this.exitPoint = {editor,inside:selection.active,outside,inline:bounds.delimiter==="$"};
 						await this.formatter.onTabExit(editor,bounds);
 						await this.refreshContextKeys();
 					}
@@ -1110,7 +1139,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			ok=await this.applyPlan(editor,{start:field.from,end:field.end,replacement:{insert:field.lower,tabstops:[]}},
 				config,expectedVersion,expectedSelection,"notation",{nested});
 		}else if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
-			if(!("code" in result) && !result.missing){operation=result;}
+			if(!("code" in result) && !result.tabstops.length && !result.missing){operation=result;}
 			if(config.personalizedSuggestions && "code" in result){templateKey=this.ranking.key("template",result.code);}
 			advance=!!field && field.from===result.start && field.end===result.finish &&
 				!result.tabstops.length && !result.missing;
@@ -1129,6 +1158,19 @@ export class LatexSuiteController implements vscode.Disposable {
 				!match.replacement.tabstops.length && !result?.missing;
 			ok=await this.applyMatch(editor,match,match.replaceStart,match.replaceEnd,context,config,
 				expectedVersion,expectedSelection,{visualSelection,nested,block});
+		}
+		// The outer call can consume the real closing brace of a numerator
+		// while expanding around it. Never leave the caret between } and {.
+		if(ok && result && result.finish>end && !result.tabstops.length && !result.missing &&
+			expectedConfiguration===this.configurationGeneration && editor===vscode.window.activeTextEditor &&
+			editor.document.version===expectedVersion+1 && editor.selections.length===1 &&
+			isCollapsedAt(editor,result.start+result.insert.length)){
+			const text=editor.document.getText(),boundary=result.start+result.insert.length;
+			const bounds=this.scan(text,boundary,editor.document,config).innerMathBounds;
+			if(bounds && text.slice(result.start,boundary)===result.insert){
+				const target=nextEmptyArgument(text,boundary,bounds);
+				if(target!==null){setCursor(editor,target);}
+			}
 		}
 		if(ok && templateKey){this.ranking.accept(templateKey);}
 		if(ok && config.structureReuse && operation && notationEnabled(config) && acceptsMath(context) &&
@@ -1827,7 +1869,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				if (!await this.exitMultilineEquation(editor, bounds.outer_start, bounds.outer_end, cursor)) { return false; }
 			} finally { this.exiting = undefined; }
 		}
-		this.exitPoint = {editor, inside, outside:editor.document.offsetAt(editor.selection.active)};
+		this.exitPoint = {editor, inside, inline:bounds.delimiter==="$", outside:editor.document.offsetAt(editor.selection.active)};
 		await this.formatter.onTabExit(editor,bounds);
 		await this.refreshContextKeys();
 		return true;
