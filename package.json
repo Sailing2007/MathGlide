@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "1.3.46",
+  "version": "1.3.47",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -144,6 +144,11 @@
         "title": "%ultraSnips.clearTemplate%"
       },
       {
+        "command": "ultraSnips.editNotation",
+        "category": "MathGlide",
+        "title": "%ultraSnips.editNotation%"
+      },
+      {
         "command": "ultraSnips.revisit",
         "category": "MathGlide",
         "title": "%ultraSnips.revisit%"
@@ -192,6 +197,11 @@
           "group": "mathglide@4"
         },
         {
+          "command": "ultraSnips.editNotation",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.snippets.compactInput && config.ultraSnips.structureReuse && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode",
+          "group": "mathglide@0"
+        },
+        {
           "command": "ultraSnips.revisit",
           "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode",
           "group": "mathglide@0"
@@ -222,6 +232,10 @@
         {
           "command": "ultraSnips.clearTemplate",
           "when": "ultraSnips.supportedDocument"
+        },
+        {
+          "command": "ultraSnips.editNotation",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.snippets.compactInput && config.ultraSnips.structureReuse && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode"
         },
         {
           "command": "ultraSnips.revisit",

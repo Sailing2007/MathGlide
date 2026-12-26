@@ -6,6 +6,8 @@
 
 /** A VS Code/editor-independent description of a snippet placeholder. */
 export interface TabstopSpec {
+	/** Explicit numbered hole shared across nested calls in one expansion. */
+	link?:number;
 	/** Nested tabstops use a path such as `[2, 1]`. */
 	index: readonly number[];
 	from: number;

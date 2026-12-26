@@ -206,6 +206,23 @@ One expansion scans up to 512 UTF-16 code units and 10 levels of template calls.
 | `iseq {frac 1 Tjm,i} n +` | Add fractions whose denominators run from `T_{m,1}` through `T_{m,n}` |
 | `iseq Tk1 n ?` | Select all three commas. Type a semicolon once to replace them together |
 
+**Write a nested expression in one pass.** For complete child calls with a clear argument count, enter the outer operator first. Press **Tab** once at the end.
+
+| Type | Result |
+| --- | --- |
+| `int01 frac 1 sqrt x x` | `\int_{0}^{1} \frac{1}{\sqrt{x}}\mathrm{d}x` |
+| `frac pd f x pd g y` | A partial derivative in each half of the fraction |
+| `mat2 frac 1 t sqrt x pd f x 0` | A fraction, root, partial derivative and 0 in four cells |
+| `int01 frac 1 ?1 ?1` | Fill the denominator and integration variable together |
+| `frac aj?1,?2 bj?2,?1` | Fill i, advance and fill j to get `\frac{a_{i,j}}{b_{j,i}}` |
+| `iseq {frac xj?1 yj?1} n +` | Both indices vary together through 1, 2 and n |
+
+Use `?1` through `?9` to link fields within one expansion. Visit groups in order of first appearance. Plain `?` fields remain independent. Keep braces around sums, limits, optional variants or incomplete child calls when their scope needs clarification, as in `frac {sum1n aji} {sqrt 3 x}`. A series can vary several occurrences of one numbered field.
+
+**Return to existing LaTeX.** Place the caret in an object or select an expression and run **MathGlide · Edit as Math Notation…**. Edit the shorthand and check the LaTeX preview. **Enter** applies one edit and **Esc** cancels. Without a selection, MathGlide prefers the innermost recognized object. Only exact round trips qualify. Supported forms include common fractions, roots, scripts, derivatives, integrals, sums and adjacent calls joined by plus or minus. Finish all fields in a single line before confirming.
+
+**Watch for a continuation.** After two matching terms and another separator, or at a matching aligned relation, look for a □ preview in the status bar. Open suggestions with **Control+.** on macOS or **Ctrl+Alt+.** elsewhere, or keep typing. No text is inserted automatically. Turn off `ultraSnips.nearbyHints` or parameter hints to hide the preview.
+
 **Continue two examples.** Type `pd f x+pd g y+same h z` and press **Tab** to add the partial derivative of h with respect to z. With two existing LaTeX examples, open **Math suggestions** after the second plus sign and accept the □ preview to visit the differences. Use matching separators (`+`, `-`, comma or semicolon) at the same level. In an aligned environment, type `&= same h z` after two consecutive rows with the same relation.
 
 **Choose what varies.** Select a and b separately in `\frac{a}{b}` and run **Save selections as template fields**. In this document, `sqrt {use x y}` expands to `\sqrt{\frac{x}{y}}`. Arguments follow source order. With `use . ?`, keep a and select b. A dot keeps the value from the second example for `same` or the saved selection for `use`. Both calls support nesting with single-line templates. Press Tab to expand. The status bar marks editable positions with □.

@@ -31,7 +31,7 @@ function field(text:string,at:number,tex=false){
 		if(raw && raw.slice(1,-1).trim()){return {body:raw.slice(1,-1),length:raw.length};}
 		return;
 	}
-	let body=text.slice(at).match(tex?/^(?:[a-zA-Z0-9]|\\[a-zA-Z]{1,24})/:/^(?:[a-zA-Z0-9]{1,24}|\*|\\[a-zA-Z]{1,24})/)?.[0];
+	let body=text.slice(at).match(tex?/^(?:[a-zA-Z0-9]|\\[a-zA-Z]{1,24})/:/^(?:\?[1-9](?!\d)|[a-zA-Z0-9]{1,24}|\*|\\[a-zA-Z]{1,24})/)?.[0];
 	if(!body){return;}
 	if(body.startsWith("\\")){
 		if(/^\\(?:begin|end|left|right|middle|label|tag|ref|input|include|def|newcommand|renewcommand|require|usepackage)$/.test(body)){return;}
@@ -43,7 +43,7 @@ function field(text:string,at:number,tex=false){
 	}
 	// A comma belongs to a script only when another complete index follows.
 	if(!tex){
-		const list=text.slice(at+body.length).match(/^(?:,(?:[a-zA-Z0-9]{1,24}|\*|\\[a-zA-Z]{1,24})){1,12}/)?.[0];
+		const list=text.slice(at+body.length).match(/^(?:,(?:\?[1-9](?!\d)|[a-zA-Z0-9]{1,24}|\*|\\[a-zA-Z]{1,24})){1,12}/)?.[0];
 		if(list){body+=list;}
 	}
 	return {body,length:body.length};

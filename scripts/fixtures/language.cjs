@@ -12,6 +12,8 @@ module.exports=async function language(){
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
  for(const [input,expected] of [
+  ['int01 frac 1 sqrt x x','\\int_{0}^{1} \\frac{1}{\\sqrt{x}}\\mathrm{d}x'],
+  ['iseq {frac xj?1 yj?1} n +','\\frac{x_{1}}{y_{1}}+\\frac{x_{2}}{y_{2}}+\\cdots+\\frac{x_{n}}{y_{n}}'],
   ['pd f x+pd g y+same h z','\\frac{\\partial f}{\\partial x}+\\frac{\\partial g}{\\partial y}+\\frac{\\partial h}{\\partial z}'],
   ['iseq {T_{?,i}^{S}}','T_{1,i}^{S},T_{2,i}^{S},\\ldots,T_{n,i}^{S}'],
   ['sum k {} ajk','\\sum_{k} a_{k}'],
@@ -91,6 +93,28 @@ module.exports=async function language(){
   await run('ultraSnips.captureTemplate');go(original.length-1);
   await tab();assert.equal(d.getText(),'$\\frac{a}{b}$ $\\sqrt{\\frac{x}{y}}$');
   await run('undo');assert.equal(d.getText(),original);
+  await close();
+ }
+ {
+  const {d,e}=await open('$frac pd ?1 ?2 pd ?1 ?2§$');
+  await tab();assert.equal(e.selections.length,2,d.getText());
+  await type('f');await run('jumpToNextSnippetPlaceholder');
+  assert.equal(e.selections.length,2,d.getText());
+  await type('x');
+  assert.equal(d.getText(),'$\\frac{\\frac{\\partial f}{\\partial x}}{\\frac{\\partial f}{\\partial x}}$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$\\frac{1}{\\sqrt{§x}}$');
+  const before=d.getText(),version=d.version;
+  const wait=()=>new Promise(r=>setTimeout(r,350));
+  const cancel=run('ultraSnips.editNotation');await wait();
+  await run('workbench.action.closeQuickOpen');await cancel;
+  assert.equal(d.version,version);
+  const accept=run('ultraSnips.editNotation');await wait();
+  await run('workbench.action.acceptSelectedQuickOpenItem');await accept;
+  assert.equal(d.version,version);
+  assert.equal(d.getText(),before);
   await close();
  }
  console.log('LANGUAGE PASS');

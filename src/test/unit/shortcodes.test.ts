@@ -1,3 +1,4 @@
+import {draftTarget,expandDraft,reverseInput} from "../../core/reverseInput";
 import {patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
 import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
@@ -22,6 +23,52 @@ suite("Short math codes",()=>{
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("reverse only compact spellings that preserve all source",()=>{
+  for(const code of ["frac 1 T-frac 1 Tjm,i","sqrt {pd f x+pd g y}","int01 {frac 1 Tjm,i} t","frac {sqrt x} {pd g t}","sum1n {frac 1 aji}","cpd G T p","frac xjikS xjikL","sqrt 3 x","Tjm,i","sum k {} ajk"]){
+   const native=expandDraft(code,templates)!;
+   assert.ok(native,code);
+   const draft=reverseInput(native,templates);
+   assert.ok(draft,native);
+   assert.equal(expandDraft(draft,templates),native);
+  }
+  const integral=reverseInput("\\int_{0}^{1} \\frac{1}{T_{m,i}}\\mathrm{d}t",templates)!;
+  assert.equal(expandDraft(integral.replace("m,i","m,j"),templates),"\\int_{0}^{1} \\frac{1}{T_{m,j}}\\mathrm{d}t");
+  const text="\\frac{\\sqrt{x}}{n}";
+  assert.equal(draftTarget(text,{from:0,to:text.length},{from:12,to:12},templates)?.draft,"sqrt x");
+  for(const text of ["\\frac {x}{y}","\\text{a}","\\frac{x}{}","x_i","\\unknown{x}","\\frac{x}{y}%"]){
+   assert.equal(reverseInput(text,templates),undefined,text);
+  }
+  for(const code of ["frac x","x+frac a b","frac ?1 y","frac 1 {x","mat2 a b c d"]){
+   assert.equal(expandDraft(code,templates),undefined,code);
+  }
+ });
+ test("arity can delimit nonfinal child calls without extra braces",()=>{
+  for(const [flat,grouped] of [
+   ["int01 frac 1 t t","int01 {frac 1 t} t"],
+   ["frac pd f x pd g y","frac {pd f x} {pd g y}"],
+   ["int01 frac 1 sqrt x x","int01 {frac 1 {sqrt x}} x"],
+   ["mat2 frac 1 t sqrt x pd f x 0","mat2 {frac 1 t} {sqrt x} {pd f x} 0"],
+   ["frac int01 frac 1 t t sqrt x","frac {int01 {frac 1 t} t} {sqrt x}"]
+  ]){
+   const p=params(flat)!;
+   assert.equal(p?.start,0,flat);
+   assert.equal(p.insert,params(grouped)?.insert,flat);
+  }
+ });
+ test("explicit numbered holes link across parents and series",()=>{
+  const p=params("frac {pd ?1 ?2} {pd ?1 ?2}")!;
+  assert.deepEqual(p.tabstops.map(t=>t.index[0]),[0,1,0,1,2]);
+  assert.equal(p.insert,"\\frac{\\frac{\\partial }{\\partial }}{\\frac{\\partial }{\\partial }}");
+  const q=params("int01 frac 1 ?1 ?1")!;
+  assert.deepEqual(q.tabstops.map(t=>t.index[0]),[0,0,1]);
+  const joined=expressionInput("pd f ?1+pd g ?1",templates,notation)!;
+  assert.deepEqual(joined.tabstops.map(t=>t.index[0]),[0,0,1]);
+  assert.equal(params("iseq {frac xj?1 yj?1} n +")?.insert,params("iseq {frac x_{?1} y_{?1}} n +")?.insert);
+  assert.equal(params("iseq {frac x_{?1} y_{?1}} n +")?.insert,["1","2","n"].map(i=>"\\frac{x_{"+i+"}}{y_{"+i+"}}").join("+").replace("+\\frac{x_{n}","+\\cdots+\\frac{x_{n}"));
+  assert.equal(params("iseq {frac ?1 ?2}"),undefined);
+  assert.deepEqual(params("frac aj?1,?2 bj?2,?1")?.tabstops.map(t=>t.index[0]),[0,1,1,0,2]);
+  assert.deepEqual(params("frac ? ?")?.tabstops.map(t=>t.index[0]),[0,1,2]);
+ });
  test("two examples and selected fields are composable calls",()=>{
   const pair="pd f x+pd g y+";
   const pattern=siblingPattern(pair,templates)!;

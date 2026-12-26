@@ -95,7 +95,7 @@ export function captureScopes(source:string,bounds:Span,selected:Span[]):ResultI
 }
 
 export function preview(template:ResultInsert){
-	return template.tabstops.slice(0,-1).reduceRight((s,f)=>s.slice(0,f.from)+"□"+s.slice(f.to),template.insert).replace(/\s+/g," ");
+	return template.tabstops.slice(0,-1).reduceRight((s,f)=>s.slice(0,f.from)+"□"+(f.link??"")+s.slice(f.to),template.insert).replace(/\s+/g," ");
 }
 
 // Recover a postfix operation only when the successful expansion preserved

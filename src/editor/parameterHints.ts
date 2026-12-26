@@ -86,12 +86,12 @@ export class ParameterHints {
 		this.status.dispose();
 		this.field.dispose();
 	}
-	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean,contextual:boolean,focus:Focus,typing:boolean,outline?:string){
-		const parts=mode==="off"?undefined:outline?["Tab → ",outline,""]:caption(path,contextual,focus,typing);
+	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean,contextual:boolean,focus:Focus,typing:boolean,outline?:string,continuation?:string){
+		const parts=mode==="off"?undefined:continuation?[process.platform==="darwin"?"Ctrl+. → ":"Ctrl+Alt+. → ",continuation,""]:outline?["Tab → ",outline,""]:caption(path,contextual,focus,typing);
 		const pieces=vscode.env.language.startsWith("zh")?parts:parts?.map(english);
 		const caret=editor?.selection.active;
 		const line=editor && caret && pieces?editor.document.lineAt(caret.line):undefined;
-		const status=mode==="statusBar" || hasDots || !!(line && caret &&
+		const status=!!continuation || mode==="statusBar" || hasDots || !!(line && caret &&
 			(line.text.length-caret.character>16 || (pieces?.join("").length??0)+line.text.length>86 || line.text.replace(/[^\x00-\x7f]/g,"xx").length>48));
 		// A raw argument is only trustworthy when its literal suffix matches.
 		// Preset or normalized arguments may have no range in the source.

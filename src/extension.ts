@@ -1,3 +1,4 @@
+import { siblingPattern } from "./core/patternInput";
 import { StructureReuse,type ReuseAction } from "./editor/structureReuse";
 import { SuggestionRanking } from "./core/suggestionRanking";
 import { FieldVisits } from "./editor/fieldVisits";
@@ -12,7 +13,8 @@ import { notation } from "./snippets/notation";
 import { priorSource,priorValues,inheritedScript,maxInput,parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
 import { NotationHints, formulaInput, notationEnabled } from "./editor/notation";
 import { mathCompletions } from "./editor/mathCompletions";
-import { acceptsMath } from "./core/nearby";
+import { acceptsMath,derivation } from "./core/nearby";
+import { changePattern } from "./core/mathFields";
 import { afterListFormula, nextListItem } from "./editor/listEnter";
 import { blockPosition, markdownContainer } from "./core/markdownBlock";
 import { MathStops } from "./core/mathStops";
@@ -263,6 +265,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			vscode.commands.registerCommand("ultraSnips.replay",()=>this.runReuse("replay")),
 			vscode.commands.registerCommand("ultraSnips.insertTemplate",()=>this.runReuse("insert")),
 			vscode.commands.registerCommand("ultraSnips.clearTemplate",()=>this.runReuse("clear")),
+			vscode.commands.registerCommand("ultraSnips.editNotation",()=>this.runReuse("draft")),
 			vscode.commands.registerCommand("ultraSnips.revisit",()=>this.visitFields(false)),
 			vscode.commands.registerCommand("ultraSnips.selectMatching",()=>this.visitFields(true)),
 			vscode.commands.registerCommand("ultraSnips.internal.stopVisit",()=>this.visits.stop(true)),
@@ -1723,6 +1726,11 @@ export class LatexSuiteController implements vscode.Disposable {
 		const current=()=>!this.disposed && !doc.isClosed && editor===vscode.window.activeTextEditor &&
 			doc.version===version && generation===this.configurationGeneration && selections.length===editor.selections.length &&
 			selections.every((s,i)=>s.isEqual(editor.selections[i]));
+		if(action==="draft"){
+			if(!notationEnabled(config)){return;}
+			const bundle=await this.getBundle(doc,config);
+			if(!current() || !this.repository.isCurrent(bundle)){return;}
+		}
 		return this.reuse.run(editor,action,offset=>this.scan(source,offset,doc,config),current,async apply=>{
 			if(!current() || this.mutatingDocuments.has(key)){return false;}
 			this.visits.stop();
@@ -1734,7 +1742,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				}
 				return inserted;
 			}finally{this.mutatingDocuments.delete(key);this.rememberDocument(doc);}
-		});
+		},this.repository.templates);
 	}
 
 	private visitFields(batch:boolean){
@@ -2317,7 +2325,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		let inMatrix = false, listContinuation=false, inMath=false,canCommit=false;
 		let hint:ReturnType<typeof formulaInput>;
 		let frames:ParameterFrame[]=[];
-		let outline:string|undefined;
+		let outline:string|undefined,continuation:string|undefined;
 		let hintMode:HintMode="off",contextual=false;
 		if (this.usableEditor(editor) && editor.selection.isEmpty) {
 			const config = getConfig(editor.document);
@@ -2337,14 +2345,26 @@ export class LatexSuiteController implements vscode.Disposable {
 					hintMode=config.parameterHints;
 					contextual=config.contextualParameters;
 					if(hintMode!=="off"){frames=parameterPath(prefix,this.repository.templates,prefix.includes(" .")?precedingRow(source,context):undefined);}
+					if(hintMode!=="off" && config.structureReuse && fieldStart===undefined &&
+						/[+,;=-] *$/.test(prefix) && context.innerMathBounds?.closed &&
+						vscode.workspace.getConfiguration("ultraSnips",editor.document).get("nearbyHints",true)){
+						const line=prefix.split("\n").at(-1)!;
+						const row=/= *$/.test(line)?derivation(source,context):undefined;
+						const boundary=cursor===context.innerMathBounds.inner_end || /[}\])]/.test(source[cursor]??"");
+						const learned=row?.prior && !row.append?changePattern(row.rhs,row.prior,true):boundary?siblingPattern(line):undefined;
+						if(learned){
+							const value=templatePreview(learned);
+							continuation=concisePlan(value)??(value.length<=84?value:undefined);
+						}
+					}
 					if(source[cursor-1]===" "){canCommit=!!formulaInput(this.repository.templates,source,context,config,true);}
 					else{
 						const closing=hintMode!=="off" && fieldStart===undefined && frames.length>0 &&
 							prefix.length>=24 && /[)}]$/.test(prefix) && /[=+-]/.test(prefix);
-						const pattern=hintMode!=="off" && config.structureReuse && /\b(?:same|use) /.test(prefix);
+						const pattern=hintMode!=="off" && (config.structureReuse && /\b(?:same|use) /.test(prefix) || /\?[1-9]/.test(prefix));
 						if(pattern || closing || prefix.includes("{")){
 							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing || pattern,this.reuse.get(editor.document)?.saved);
-							if(pattern && hint && /\b(?:same|use) /.test(source.slice(hint.start,cursor))){
+							if(pattern && hint && (hint.tabstops.some(f=>f.link) || /\b(?:same|use) /.test(source.slice(hint.start,cursor)))){
 								const value=templatePreview(hint);
 								outline=concisePlan(value)??(value.length<=84?value:undefined);
 							}
@@ -2377,7 +2397,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 		await vscode.commands.executeCommand("setContext","ultraSnips.liveParameter",!!live);
 		this.hints.show(editor,hint);
-		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual,focus,typing,outline);
+		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual,focus,typing,outline,!focus && !typing?continuation:undefined);
 		await vscode.commands.executeCommand("setContext","ultraSnips.selectedNotation",
 			!!(this.usableEditor(editor) && !editor.selection.isEmpty && this.selectedNotation(editor)));
 		await vscode.commands.executeCommand("setContext","ultraSnips.canCommit",canCommit);

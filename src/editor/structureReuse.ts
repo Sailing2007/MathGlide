@@ -1,3 +1,5 @@
+import {draftTarget,expandDraft} from "../core/reverseInput";
+import type {Templates} from "../core/parameters";
 import * as vscode from "vscode";
 import {precedingCall} from "../core/callFields";
 import {applyFieldEdit,type FieldEdit} from "../core/mathFields";
@@ -29,7 +31,7 @@ export function replayTarget(source:string,bounds:{from:number;to:number},end:nu
 }
 
 type Choice=vscode.QuickPickItem & {save?:ResultInsert;edits?:string[]};
-export type ReuseAction="choose"|"capture"|"replay"|"insert"|"clear";
+export type ReuseAction="draft"|"choose"|"capture"|"replay"|"insert"|"clear";
 
 // Explicit templates and a bounded edit history live separately. Neither
 // travels across documents, the clipboard, extension storage or telemetry.
@@ -51,7 +53,7 @@ export class StructureReuse {
 	}
 
 	async run(editor:vscode.TextEditor,action:ReuseAction,at:(offset:number)=>CursorContext,
-		current:()=>boolean,edit:(apply:()=>Thenable<boolean>)=>Promise<boolean>){
+		current:()=>boolean,edit:(apply:()=>Thenable<boolean>)=>Promise<boolean>,templates?:Templates){
 		const doc=editor.document,source=doc.getText(),selections=editor.selections;
 		const memory=this.get(doc);
 		const say=(message:string)=>vscode.window.setStatusBarMessage("MathGlide  "+message,3500);
@@ -66,6 +68,30 @@ export class StructureReuse {
 		const bounds={from:scope.inner_start,to:scope.inner_end};
 		const spans=selections.map(s=>({from:doc.offsetAt(s.start),to:doc.offsetAt(s.end)}));
 		if(spans.some(s=>s.from<bounds.from || s.to>bounds.to || !acceptsMath(at(s.from)) || !acceptsMath(at(s.to)))){return;}
+		if(action==="draft"){
+			if(!templates || spans.length!==1){return;}
+			const inner=context.innerMathBounds;
+			const target=draftTarget(source,{from:inner.inner_start,to:inner.inner_end},spans[0],templates);
+			if(!target){
+				say(zh?"无法无损转换，请选中完整的分式、积分或上下标":"Select a complete fraction, integral or scripted term that can round-trip");
+				return;
+			}
+			const draft=await vscode.window.showInputBox({
+				title:zh?"用短写编辑公式":"Edit as math notation",
+				value:target.draft,valueSelection:[target.draft.length,target.draft.length],
+				prompt:zh?"Enter 确认 · Esc 保留原文":"Enter to apply · Esc to keep source",
+				validateInput(input){
+					const latex=expandDraft(input,templates);
+					return latex?{message:latex,severity:vscode.InputBoxValidationSeverity.Info}
+						:zh?"请填写完整的单个短写":"Complete one math expression";
+				}
+			});
+			if(!draft || !current()){return;}
+			const result=expandDraft(draft,templates);
+			if(!result || target.text===result){return;}
+			const range=new vscode.Range(doc.positionAt(target.from),doc.positionAt(target.to));
+			return edit(()=>editor.edit(builder=>builder.replace(range,result)));
+		}
 		if(action==="insert"){
 			if(!memory?.saved || (displayOnly(memory.saved) && scope.mode==="inlineMath") || selections.length!==1 || !editor.selection.isEmpty){return;}
 			return edit(()=>editor.insertSnippet(new vscode.SnippetString(toVscodeSnippet(memory.saved!))));

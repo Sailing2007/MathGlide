@@ -109,9 +109,10 @@ function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string,pre
 	let insert="",end=0;
 	const tabstops:TabstopSpec[]=[];
 	const live=new Map<string,number>();
-	function add(key:string,from:number,to:number){
+	function add(key:string,from:number,to:number,link?:number){
+		if(link){key="link"+link;}
 		if(!live.has(key)){live.set(key,live.size);}
-		tabstops.push({index:[live.get(key)!],from,to});
+		tabstops.push({index:[live.get(key)!],from,to,...(link?{link}:{})});
 	}
 	// Omission removes the upper script delimiters, preserving the original
 	// argument numbers and any editable children of the lower bound.
@@ -128,7 +129,7 @@ function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string,pre
 		if(value){
 			// The parent owns the final exit. Child fields keep their links.
 			for(const child of value.tabstops.slice(0,-1)){
-				add(id+"."+child.index.join("."),from+child.from,from+child.to);
+				add(id+"."+child.index.join("."),from+child.from,from+child.to,child.link);
 			}
 			insert+=value.insert;
 		}else if(id!==t.count){
@@ -238,13 +239,38 @@ function splitCall(text:string,templates:Templates,partial=false){
 		}else if(/^-?\d+$/.test(lower)){parts[0].raw="i="+lower;}
 		else{parts[0].raw=indexStart(lower);}
 	}
+	// Read complete prefix calls by arity only when the ordinary flat call
+	// overflows. Never consume an optional tail, an operator or a partial child.
+	const implicitSlots=new Set<number>();
+	if(!tail && t.kind!=="series" && parts.length>t.count && t.count>1){
+		function consume(pos:number,depth:number):number{
+			if(depth>=maxCallDepth || pos>=parts.length || !parts[pos].raw){return -1;}
+			const child=head(parts[pos].raw,templates);
+			if(!child || atomic(parts[pos].raw)){return pos+1;}
+			const {template,preset}=child;
+			if(["index","limit","series"].includes(template.kind)){return -1;}
+			let end=pos+1;
+			for(let n=preset.length;n<template.count;n++){
+				end=consume(end,depth+1);
+				if(end<0){return -1;}
+			}
+			return end;
+		}
+		for(let i=preset.length;i<t.count-1 && parts.length>t.count;i++){
+			const end=consume(i,0);
+			if(end<=i+1 || parts.length-end<t.count-i-1){continue;}
+			const at=parts[i].at;
+			parts.splice(i,end-i,{raw:rest.slice(at,parts[end].at-1),at});
+			implicitSlots.add(i);
+		}
+	}
 	const last=t.count-1,inner=parts[last];
 	const nested=t.kind!=="series" && !tail && inner && !atomic(inner.raw) && head(inner.raw,templates) &&
 		(parts.length>t.count || text.endsWith(" "));
 	if(nested){
 		parts.splice(last,parts.length-last,{raw:rest.slice(inner.at),at:inner.at});
 	}
-	return {t,code,gap,parts,tail,nested};
+	return {t,code,gap,parts,tail,nested,implicitSlots};
 }
 
 export type ParameterFrame={copied?:number[];inherited?:string[];earlierBlanks?:number;resolvedArgs?:string[];code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
@@ -494,19 +520,44 @@ function sequence(parts:NonNullable<ReturnType<typeof operands>>,start:number,te
 export function combine(values:(string|(ResultInsert & {layout?:ParameterLayout}))[]){
 	let insert="";
 	const tabstops:TabstopSpec[]=[],owners:Slot[]=[];
+	const shared=new Map<number,number>();
+	let next=0;
 	for(const child of values){
 		if(typeof child==="string"){insert+=child;continue;}
 		const ids=new Map<number,number>();
 		for(const [i,stop] of child.tabstops.slice(0,-1).entries()){
 			const id=stop.index[0];
-			if(!ids.has(id)){ids.set(id,owners.length);}
-			tabstops.push({index:[ids.get(id)!],from:insert.length+stop.from,to:insert.length+stop.to});
+			const group=stop.link?shared:ids,key=stop.link??id;
+			if(!group.has(key)){group.set(key,next++);}
+			tabstops.push({...stop,index:[group.get(key)!],from:insert.length+stop.from,to:insert.length+stop.to});
 			owners.push(owner(child.layout,i));
 		}
 		insert+=child.insert;
 	}
-	if(tabstops.length){tabstops.push({index:[owners.length],from:insert.length,to:insert.length});}
+	if(tabstops.length){tabstops.push({index:[next],from:insert.length,to:insert.length});}
 	return {insert,tabstops,layout:mixed(owners)};
+}
+
+// Explicit labels are local to one expansion. Anonymous ? still belongs
+// to its own parameter and keeps the template's original default.
+function linkedValue(value:string):ResultInsert|undefined{
+	if(!/\?[1-9]/.test(value) || /\\(?:text\w*|operatorname|mathrm|label|url)\b/.test(value)){return;}
+	const tabstops:TabstopSpec[]=[];
+	let insert="",end=0;
+	const ids=new Map<number,number>();
+	for(const m of value.matchAll(/\?([1-9])(?!\d)/g)){
+		if(value!==m[0] && !(/[_^]\{(?:(?:[a-zA-Z0-9]+|\?[1-9]),)*$/.test(value.slice(0,m.index)) &&
+			/^(?:,(?:[a-zA-Z0-9]+|\?[1-9]))*\}/.test(value.slice(m.index+2)))){return;}
+		insert+=value.slice(end,m.index);
+		const link=Number(m[1]);
+		if(!ids.has(link)){ids.set(link,ids.size);}
+		tabstops.push({from:insert.length,to:insert.length,index:[ids.get(link)!],link});
+		end=m.index+2;
+	}
+	if(!tabstops.length){return;}
+	insert+=value.slice(end);
+	tabstops.push({from:insert.length,to:insert.length,index:[ids.size]});
+	return {insert,tabstops};
 }
 
 // Wrappers and repeated scripts can reorder the rendered groups. Use
@@ -524,8 +575,11 @@ export function scriptInput(text:string,templates:Templates,v:Vocabulary,inside=
 		return key;
 	}},inside);
 	if(!plain){return;}
-	if(!children.size){return {...plain,tabstops:[] as TabstopSpec[],layout:undefined};}
-	const parts=plain.insert.split(/([\uE000-\uE0FF])/).map(part=>children.get(part)??part);
+	if(!children.size){
+		const fields=linkedValue(plain.insert);
+		return {...plain,tabstops:fields?.tabstops??[],insert:fields?.insert??plain.insert,safe:!fields && plain.safe,layout:undefined};
+	}
+	const parts=plain.insert.split(/([\uE000-\uE0FF])/).map(part=>children.get(part)??linkedValue(part)??part);
 	const result=combine(parts);
 	if(result.insert.length>4096 || result.tabstops.length>97){return;}
 	return {...plain,...result,safe:plain.safe && !result.tabstops.length};
@@ -619,6 +673,11 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const dots:Dot[]=[];
 	let missing=0;
 	for(const [index,{raw,at}] of parts.entries()){
+		const linked=raw.includes("?")?linkedValue(raw):undefined;
+		if(linked && (raw.startsWith("?") || !raw.startsWith("{") && atomic(raw.replace(/\?[1-9]/g,"1")))){
+			values.push(linked);
+			continue;
+		}
 		if(raw==="."){
 			const prior=inherited?.[index];
 			if(prior===undefined || (!prior && !(t.kind==="index" && index===1))){return;}
@@ -648,7 +707,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		if(!key.trim() || /[\r\n$%&#]/.test(key) || /\\(?:begin|end|input|include|def|require|label|tag)\b/.test(key)){return;}
 		const offset=start+gap+1+at+Number(grouped)+content.indexOf(key);
 		const short=compact(key,templates);
-		const implicit=nested && index===t.count-1;
+		const implicit=current.implicitSlots.has(index) || nested && index===t.count-1;
 		const unfinished=(implicit || index===t.count) && text.endsWith(" ") && head(key,templates);
 		const nestedKey=grouped?asCall(key,templates):unfinished?key+" ":key;
 		const bound=t.kind==="index" && index===t.count
@@ -699,7 +758,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			(value.includes("^") || /^[a-zA-Z0-9]+[+-]/.test(value))){
 			value="\\left("+value+"\\right)";
 		}
-		values.push({insert:value,tabstops:[]});
+		values.push(linkedValue(value)??{insert:value,tabstops:[]});
 	}
 	if(t.kind==="series"){
 		if(!values[0] || missing || values.slice(1).some(value=>!value || value.tabstops.length)){return;}
