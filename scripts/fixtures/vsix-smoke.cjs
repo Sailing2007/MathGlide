@@ -10,6 +10,7 @@ exports.run = async () => {
 	const restricted = process.env.LATEX_SUITE_RESTRICTED === '1';
 	assert.equal(vscode.workspace.isTrusted, !restricted, 'real workspace trust state');
 	await extension.activate();
+ await require("./language.cjs")();
  await require("./thermo.cjs")();
  {
   const doc=await vscode.workspace.openTextDocument({language:"markdown",content:"$\\sigma_{i}$ $sig$"});

@@ -21,6 +21,50 @@ suite("Short math codes",()=>{
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("omitted upper bounds, pending fields and literal names stay distinct",()=>{
+  assert.equal(params("sum k {}")?.insert.trimEnd(),"\\sum_{k}");
+  assert.equal(params("sum {i\\in I} {} {frac 1 aji}")?.insert,"\\sum_{i\\in I} \\frac{1}{a_{i}}");
+  assert.equal(params("prod j {} xjj")?.insert,"\\prod_{j} x_{j}");
+  assert.equal(params("sum k {} ?")?.tabstops.length,2);
+  assert.equal(params("sum k ?")?.tabstops.length,2);
+  assert.equal(params("sum k")?.insert.trimEnd(),"\\sum_{k}^{n}");
+  assert.equal(params("frac j k")?.insert,"\\frac{j}{k}");
+  assert.equal(params("frac {jk} T")?.insert,"\\frac{jk}{T}");
+  assert.equal(params("frac {{xji}} k")?.insert,"\\frac{{xji}}{k}");
+  assert.equal(params("frac {} x"),undefined);
+ });
+ test("explicit inheritance composes across terms and nested fields",()=>{
+  const expand=(s:string)=>{
+   const p=expressionInput(s,templates,withGroups(templates,notation));
+   return p && s.slice(0,p.start)+p.insert;
+  };
+  const input="int01 {frac 1 t} t+int . . {frac . u} u+int . . {frac . v} v";
+  assert.equal(expand(input),["t","u","v"].map(x=>"\\int_{0}^{1} \\frac{1}{"+x+"}\\mathrm{d}"+x).join("+"));
+  const partial=expressionInput("int01 {frac 1 t} t+int . . {frac . ?} .",templates,notation)!;
+  assert.equal(partial.tabstops.length,2);
+  assert.equal(partial.insert.slice(partial.tabstops[0].from-1,partial.tabstops[0].to+1),"{}");
+  assert.equal(expand("sum1n {frac 1 aji}+sum . m {frac . bji}"),"\\sum_{i=1}^{n} \\frac{1}{a_{i}}+\\sum_{i=1}^{m} \\frac{1}{b_{i}}");
+  assert.equal(expand("sum k {} ajk+sum . . bjk"),"\\sum_{k} a_{k}+\\sum_{k} b_{k}");
+  assert.equal(expand("pd f j+pd . k"),"\\frac{\\partial f}{\\partial j}+\\frac{\\partial f}{\\partial k}");
+  assert.ok(expand("cpd G T p+cpd H . .")?.endsWith("\\left(\\frac{\\partial H}{\\partial T}\\right)_{p}"));
+  assert.equal(params("frac 1 2.5")?.insert,"\\frac{1}{2.5}");
+  for(const s of ["pd . x","pd f x+frac . n","pd f x+z+pd . k","int01 f t+int . . {frac . n} ."]){
+   assert.equal(expand(s),undefined,s);
+  }
+  const hint=parameterGuide(parameterPath("int01 f t+int . . ? .",templates))!;
+  assert.deepEqual(hint.filled,["…","↳1","□"]);
+  assert.equal(hint.active,"t");
+  assert.equal(hint.holes,1);
+  assert.equal(parameterGuide(parameterPath("pd .",templates))?.active,"×");
+ });
+ test("series compile the first expression once and only expose requested punctuation",()=>{
+  assert.equal(params("iseq Tk1")?.insert,"T^{1},T^{2},\\ldots,T^{n}");
+  assert.equal(params("iseq {Tjm,i kS} n +")?.insert,"T_{m,1}^{S}+T_{m,2}^{S}+\\cdots+T_{m,n}^{S}");
+  assert.equal(params("iseq {frac 1 Tk1} m +")?.tabstops.length,0);
+  const linked=params("iseq Tk1 n ?")!;
+  assert.deepEqual(linked.tabstops.map(f=>f.index[0]),[0,0,0,1]);
+  assert.equal(params("iseq xji n arbitrary"),undefined);
+ });
  test("thermodynamic indices stay together next to native LaTeX",()=>{
   const p=params("RT log e frac {xji kS} {xji kL}");
   assert.equal(p?.start,3);

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {seriesSeparators} from "../core/indexedSeries";
 import {fieldEdit,visitValues,type FieldEdit,fieldTarget,refreshGroup,type FieldGroup} from "../core/mathFields";
 import type {Span} from "../core/mathObjects";
 import {acceptsMath} from "../core/nearby";
@@ -37,6 +38,14 @@ export class FieldVisits {
 		const from=doc.offsetAt(selection.start),to=doc.offsetAt(selection.end);
 		const context=at(from),bounds=context.innerMathBounds;
 		if(!bounds?.closed || !acceptsMath(context) || to>bounds.inner_end){return;}
+		if(batch && to-from<=1 && bounds.inner_end-bounds.inner_start<=512){
+			const base=bounds.inner_start;
+			const separators=seriesSeparators(doc.getText().slice(base,bounds.inner_end),from-base);
+			if(separators && (from===to || separators.includes(from-base)) && separators.every(i=>acceptsMath(at(base+i)))){
+				editor.selections=separators.map(i=>select(editor,{from:base+i,to:base+i+1}));
+				return;
+			}
+		}
 		const target=fieldTarget(doc.getText(),{from:bounds.inner_start,to:bounds.inner_end},{from,to});
 		if(!target){
 			vscode.window.setStatusBarMessage(zh?"请把光标放在完整的公式参数中":"Place the caret in a complete math argument",3000);

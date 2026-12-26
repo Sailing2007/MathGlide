@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {precedingCall} from "../core/callFields";
 import {applyFieldEdit,type FieldEdit} from "../core/mathFields";
 import {captureScopes,displayOnly,linkSelected,postfixTemplate,precedingObject,preview,replayableRange,replaySelection} from "../core/reuse";
 import {acceptsMath} from "../core/nearby";
@@ -16,6 +17,17 @@ export function replayEdit(op:Operation,source:string,span:{from:number;to:numbe
 	}
 	return replaySelection(op,source,span);
 }
+export function replayTarget(source:string,bounds:{from:number;to:number},end:number,op:Operation|undefined){
+	if(op && "changes" in op && end-bounds.from<=512){
+		const start=precedingCall(source.slice(bounds.from,end));
+		if(start!==undefined){
+			const span={from:bounds.from+start,to:end};
+			if(replayEdit(op,source,span)){return span;}
+		}
+	}
+	return precedingObject(source,bounds,end);
+}
+
 type Choice=vscode.QuickPickItem & {save?:ResultInsert;edits?:string[]};
 export type ReuseAction="choose"|"capture"|"replay"|"insert"|"clear";
 
@@ -60,7 +72,7 @@ export class StructureReuse {
 		}
 		const choices:Choice[]=[];
 		if(action==="replay" && selections.length===1 && editor.selection.isEmpty){
-			const obj=precedingObject(source,bounds,spans[0].to);
+			const obj=replayTarget(source,bounds,spans[0].to,memory?.recent?.[0]);
 			if(!obj){return;}
 			spans[0]=obj;
 		}

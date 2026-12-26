@@ -1,3 +1,4 @@
+import {callFields} from "./callFields";
 import {atomEnd,partialFields,readObject,type ObjectRange,type Span} from "./mathObjects";
 import type {ResultInsert} from "./nodes";
 
@@ -6,10 +7,22 @@ export type FieldGroup=Span & {fields:Field[]};
 const binder=/^\\(?:sum|prod|int|iint|iiint|lim|forall|exists)$/;
 const unsafe=/[%$#\r\n]|\\\\|\\(?:text\w*|begin|end|label|url|href|operatorname|ce|pu|input|include|def|write|tag|html)\b/;
 
+function namedGroup(text:string,from:number):FieldGroup|undefined{
+	const call=callFields(text);
+	if(!call || !["pd","dd","int","sum","prod"].includes(call.code)){return;}
+	const fields=call.fields.flatMap((f,i)=>f.to>f.from?
+		[{from:from+f.from,to:from+f.to,role:call.code+":"+i}]:[]);
+	return {from,to:from+text.length,fields};
+}
+
 function parameters(s:string,obj:ObjectRange):Field[]{
 	const partial=partialFields(s,obj);
 	if(partial){return partial.map((field,i)=>({...field,role:"cpd:"+i}));}
 	const head=s.slice(obj.from,atomEnd(s,obj.from,obj.to));
+	if(head==="\\frac" && s.startsWith("\\",obj.fields[0]?.from)){
+		const named=namedGroup(s.slice(obj.from,obj.to),obj.from);
+		if(named){return named.fields;}
+	}
 	const fields:Field[]=[];
 	// A bare brace group may belong to an unknown command.
 	if(head!=="{"){
@@ -37,6 +50,14 @@ function siblings(s:string,range:Span){
 		const end=atomEnd(s,i,range.to);
 		const head=s.slice(i,end);
 		if(ch==="&" || head==="\\\\" || binder.test(head)){scope++;}
+		if(/^\\(?:sum|prod|int)$/.test(head) && range.to-i<=512){
+			const named=namedGroup(s.slice(i,range.to).trimEnd(),i);
+			if(named){
+				groups.push({...named,scope});
+				i=named.to;
+				continue;
+			}
+		}
 		const obj=readObject(s,i,range.to);
 		if(!obj && "{[(".includes(ch)){break;}
 		if(obj && (obj.fields.length || obj.scripts.length)){
@@ -145,8 +166,10 @@ export function changePattern(insert:string,example:string,linkIndices=false):Re
 // another expression, Tab still belongs to the original set of siblings.
 export function refreshGroup(source:string,group:FieldGroup){
 	const obj=readObject(source,group.from,group.to);
-	if(!obj || obj.to!==group.to || unsafe.test(source.slice(group.from,group.to))){return;}
-	const fields=parameters(source,obj);
+	const text=source.slice(group.from,group.to);
+	if(!obj || unsafe.test(text)){return;}
+	const fields=namedGroup(text,group.from)?.fields??(obj.to===group.to?parameters(source,obj):undefined);
+	if(!fields){return;}
 	if(fields.length!==group.fields.length || fields.some((f,i)=>{
 		const old=group.fields[i];
 		return old.role!==f.role || old.from!==f.from || old.to!==f.to;
@@ -166,7 +189,7 @@ export function visitValues(source:string,group:FieldGroup){
 export function fieldEdit(group:FieldGroup,before:string[],after:string[]):FieldEdit|undefined{
 	const roles=group.fields.map(f=>f.role);
 	if(before.length!==roles.length || after.length!==roles.length ||
-		!roles.every(r=>/^(?:[_^]\{\}|\\(?:[dt]?frac|binom):[01]|\\sqrt:body|cpd:[0-2])$/.test(r))){return;}
+		!roles.every(r=>/^(?:[_^]\{\}|\\(?:[dt]?frac|binom):[01]|\\sqrt:body|(?:cpd|pd|dd|int|sum|prod):[0-3])$/.test(r))){return;}
 	const changes:Delta[]=[];
 	for(const [index,value] of before.entries()){
 		if(value===after[index]){continue;}
@@ -176,16 +199,31 @@ export function fieldEdit(group:FieldGroup,before:string[],after:string[]):Field
 	if(changes.length){return {roles,changes};}
 }
 
+// Descend only through known complete argument boundaries. A second
+// possible destination makes the whole replay ambiguous.
 export function applyFieldEdit(edit:FieldEdit,target:string){
 	if(target.length>512 || unsafe.test(target)){return;}
-	const obj=readObject(target,0,target.length);
-	if(!obj || obj.to!==target.length){return;}
-	const fields=parameters(target,obj);
-	if(fields.length!==edit.roles.length || fields.some((f,i)=>f.role!==edit.roles[i])){return;}
+	const matches:Field[][]=[];
+	let budget=64;
+	function visit(from:number,to:number,depth:number){
+		if(--budget<0 || depth>8){budget=-1;return;}
+		const obj=readObject(target,from,to);
+		if(!obj){return;}
+		const fields=namedGroup(target.slice(from,to),from)?.fields??(obj.to===to?parameters(target,obj):undefined);
+		if(!fields?.length){return;}
+		if(fields.length===edit.roles.length && fields.every((f,i)=>f.role===edit.roles[i])){
+			if(edit.changes.every(c=>target.slice(fields[c.index].from,fields[c.index].to)===c.before)){matches.push(fields);}
+			return;
+		}
+		for(const f of fields){
+			if(f.to>f.from && !f.role.includes("_") && !f.role.includes("^")){visit(f.from,f.to,depth+1);}
+		}
+	}
+	visit(0,target.length,0);
+	if(budget<0 || matches.length!==1){return;}
 	let result=target;
 	for(const change of edit.changes.slice().reverse()){
-		const {from,to}=fields[change.index];
-		if(target.slice(from,to)!==change.before){return;}
+		const {from,to}=matches[0][change.index];
 		result=result.slice(0,from)+change.after+result.slice(to);
 	}
 	return result;

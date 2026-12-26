@@ -26,12 +26,13 @@ export function parameterGuide(path:ParameterFrame[],live=false){
 	const current=path.at(-1);
 	if(!current){return;}
 	const {args,fragment}=current;
-	const inherited=inheritedScript(current,notation);
-	const active=compactValue(inherited??fragment);
+	const inherited=fragment==="."?current.inherited?.[current.index]:inheritedScript(current,notation);
+	const active=fragment==="." && inherited===undefined?"×":inherited==="" || fragment==="{}"?"∅":compactValue(inherited??fragment);
 	const filled=args.slice(-2).map((value,i)=>{
 		const pos=Math.max(0,args.length-2)+i;
 		const resolved=live?undefined:inheritedScript({...current,index:pos,fragment:value,grouped:false},notation);
-		return compactValue(resolved??value);
+		if(current.copied?.includes(pos)){return "↳"+(value?compactValue(value):"∅");}
+		return value==="{}"?"∅":compactValue(resolved??value);
 	});
 	if(args.length>2){filled.unshift("…");}
 	const next:FieldRole[]=[];
@@ -46,7 +47,7 @@ export function parameterGuide(path:ParameterFrame[],live=false){
 			for(let i=frame.index+1;i<count && next.length<2;i++){next.push({code:frame.code,index:i});}
 		}
 	}
-	return {filled,active,inherited:!!inherited,next,remaining,holes};
+	return {filled,active,inherited:inherited!==undefined,next,remaining,holes};
 }
 
 // At the end of a balanced compound, show the same plan as explicit Tab.

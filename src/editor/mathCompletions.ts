@@ -1,10 +1,10 @@
-import {replayEdit,type Memory} from "./structureReuse";
-import {displayOnly,precedingObject,preview as templatePreview} from "../core/reuse";
+import {replayTarget,replayEdit,type Memory} from "./structureReuse";
+import {displayOnly,preview as templatePreview} from "../core/reuse";
 import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
 import {contextualSuggestions} from "../core/contextSuggestions";
 import type {LiveParameters} from "./liveParameters";
 import {parameterPath,type Templates} from "../core/parameters";
-import {changePattern} from "../core/mathFields";
+import {applyFieldEdit,changePattern} from "../core/mathFields";
 import * as vscode from "vscode";
 import { acceptsMath, derivation, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
 import { catalog, shortMeaning } from "../core/catalog";
@@ -83,6 +83,19 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		if(chain.append){continueRow(label,body,action);}
 		else{add(label,action,body,prefix+chain.rhs);}
 	}
+	// A matching edit is a previewable alternative on an explicit
+	// derivation request. Never apply it on Enter or when typing a term.
+	if(chain && !pinned && memory?.recent){
+		for(const op of memory.recent){
+			if(!("changes" in op)){continue;}
+			const changed=applyFieldEdit(op,chain.rhs);
+			if(!changed){continue;}
+			const action=(en?"Replay · ":"重放 · ")+op.changes.map(c=>c.before+" → "+c.after).join(" · ");
+			if(chain.append){continueRow(changed,new vscode.SnippetString().appendText(changed),action);}
+			else{add(changed,action,changed,prefix+changed);}
+			break;
+		}
+	}
 	const examples=chain?[chain.prior]:items.slice(1);
 	if(!pinned && manual && patternBase && (chain || prefix)){
 		const edit=editableTerm(patternBase);
@@ -121,8 +134,8 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	if(manual && memory && !selected && context.innerMathBounds?.closed){
 		const bounds=context.innerMathBounds;
 		const obj=!live && !semantic && !chain && memory.recent?.length && (!prefix || /^[a-zA-Z]$/.test(prefix))
-			?precedingObject(source,{from:bounds.inner_start,to:bounds.inner_end},end):undefined;
-		if(memory.recent && obj && doc.positionAt(obj.from).line===pos.line && (!prefix || start===obj.from)){
+			?replayTarget(source,{from:bounds.inner_start,to:bounds.inner_end},end,memory.recent[0]):undefined;
+		if(memory.recent && obj && doc.positionAt(obj.from).line===pos.line && (!prefix || start===obj.from || (start>obj.from && source[obj.from]==="\\"))){
 			const target=source.slice(obj.from,end);
 			const seen=new Set<string>();
 			for(const op of memory.recent){

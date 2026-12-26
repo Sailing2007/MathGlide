@@ -1,15 +1,18 @@
 import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
 import {notation} from "../snippets/notation";
 import {parameterRoles} from "../snippets/parameterRoles";
+import {callFields,precedingTerm,type precedingRow} from "./callFields";
+import {seriesInput} from "./indexedSeries";
 import {readObject} from "./mathObjects";
 import {ArrayNode} from "./nodes";
 import type {Snippet} from "./snippets";
 import type {ResultInsert,TabstopSpec} from "./nodes";
 import {canContinueIndex,parseNotation} from "./notation";
 
-type Vocabulary=Parameters<typeof parseNotation>[1] & {contextual?:boolean};
+type Row=ReturnType<typeof precedingRow>;
+type Vocabulary=Parameters<typeof parseNotation>[1] & {contextual?:boolean;row?:Row;previous?:string};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
-export type Templates=ReadonlyMap<string,Template> & {grid?:(word:string)=>Template|undefined};
+export type Templates=ReadonlyMap<string,Template> & {layoutFor?:(word:string)=>Template|undefined};
 
 // Parameter calls use a compact single-line layout even in nested arguments.
 // Build only the requested size. Never run a generator while typing.
@@ -53,6 +56,7 @@ type Parsed=ResultInsert & {additive?:boolean;layout?:ParameterLayout;code:strin
 export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
 	const map=new Map<string,Template>();
 	const grids=new Map<string,string>();
+	const series=new Map<string,Template>();
 	const reserved=new Set(snippets.map(s=>s.description.split(" | ")[0]).filter(word=>/^[a-zA-Z0-9]+$/.test(word)));
 	function compile(label:string,kind:string,template:ResultInsert):Template|undefined{
 		const last=template.tabstops.at(-1);
@@ -75,8 +79,12 @@ export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
 			else if(variant){base={...variant,label:name};}
 		}
 		if(base){map.set(name,base);}
+		if(s.source.indexedSeries && (name==="seq" || name==="iseq")){
+			const seriesTemplate=compile(name,"series",s.replacement.applyInsert());
+			if(seriesTemplate){series.set(name,seriesTemplate);}
+		}
 	}
-	return Object.assign(map,{grid:(word:string)=>gridTemplate(word,grids,reserved)});
+	return Object.assign(map,{layoutFor:(word:string)=>series.get(word)??gridTemplate(word,grids,reserved)});
 }
 
 // Preserve the original argument numbers across preset heads, explicit
@@ -92,7 +100,7 @@ function layout(t:Template,args:(string|undefined)[]):ParameterLayout{
 
 export function templateLayout(word:string,templates:Templates){
 	const op=head(word,templates);
-	if(op && op.template.kind!=="grid"){return layout(op.template,op.preset);}
+	if(op && op.template.kind!=="grid" && op.template.kind!=="series"){return layout(op.template,op.preset);}
 }
 
 // Supplied fields disappear from the Tab sequence. Repeated references
@@ -105,9 +113,15 @@ function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string,pre
 		if(!live.has(key)){live.set(key,live.size);}
 		tabstops.push({index:[live.get(key)!],from,to});
 	}
+	// Omission removes the upper script delimiters, preserving the original
+	// argument numbers and any editable children of the lower bound.
+	const lowerOnly=t.kind==="index" && values[1]?.insert==="";
 	for(const stop of t.tabstops){
 		const id=stop.index[0];
-		insert+=t.insert.slice(end,stop.from);
+		let literal=t.insert.slice(end,stop.from);
+		if(lowerOnly && id===1){literal=literal.replace(/\^\{$/,"");}
+		if(lowerOnly && id===t.count){literal=literal.replace(/^\}/,"");}
+		insert+=literal;
 		end=stop.to;
 		const value=values[id];
 		const from=insert.length;
@@ -159,8 +173,8 @@ function head(word:string,templates:Templates){
 	let code=word;
 	let preset:string[]=[];
 	if(!templates.has(code)){
-		const grid=templates.grid?.(word);
-		if(grid){return {code,template:grid,preset};}
+		const generated=templates.layoutFor?.(word);
+		if(generated){return {code,template:generated,preset};}
 		const bounds=word.match(/^([A-Za-z]+)([0-9])([0-9]|oo)$/);
 		const range=word.match(/^([A-Za-z]+)([0-9])([a-zA-Z]|oo)$/);
 		const limit=word.match(/^([A-Za-z]+)([A-Za-z])([0-9]|oo)$/);
@@ -225,7 +239,7 @@ function splitCall(text:string,templates:Templates,partial=false){
 		else{parts[0].raw=indexStart(lower);}
 	}
 	const last=t.count-1,inner=parts[last];
-	const nested=!tail && inner && !atomic(inner.raw) && head(inner.raw,templates) &&
+	const nested=t.kind!=="series" && !tail && inner && !atomic(inner.raw) && head(inner.raw,templates) &&
 		(parts.length>t.count || text.endsWith(" "));
 	if(nested){
 		parts.splice(last,parts.length-last,{raw:rest.slice(inner.at),at:inner.at});
@@ -233,7 +247,27 @@ function splitCall(text:string,templates:Templates,partial=false){
 	return {t,code,gap,parts,tail,nested};
 }
 
-export type ParameterFrame={earlierBlanks?:number;resolvedArgs?:string[];code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
+export type ParameterFrame={copied?:number[];inherited?:string[];earlierBlanks?:number;resolvedArgs?:string[];code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
+
+export const copySlot=/(?:^| )\.(?= |[}]|$)/;
+export function priorValues(code:string,source?:string){
+	if(!source){return;}
+	const native=callFields(source);
+	if(native?.code!==code){return;}
+	return native.fields.map(f=>source.slice(f.from,f.to));
+}
+
+// A single dot is an explicit reference to one corresponding parameter.
+// Read a preceding complete call, never search past an unrelated term.
+export function priorSource(prefix:string,templates:Templates,row?:Row,depth=0):string|undefined{
+	if(depth>=maxCallDepth){return;}
+	if(row && prefix.trim()===row.prefix.trim()){return row.source;}
+	const term=precedingTerm(prefix);
+	if(!term || term.startsWith("\\")){return term;}
+	const prior=copySlot.test(term)?priorSource(prefix.slice(0,prefix.lastIndexOf(term)),templates,row,depth+1):undefined;
+	const expanded=call(term,0,templates,withGroups(templates,notation,false),depth,undefined,prior);
+	if(expanded && !expanded.missing && !expanded.tabstops.length){return expanded.insert.trimEnd();}
+}
 
 // Read the prefix up to the caret, even inside an unfinished group. Use the
 // same head, compact defaults, index normalization and tokenizer as expansion.
@@ -259,17 +293,17 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 	return path;
 }
 
-export function parameterPath(before:string,templates:Templates){
+export function parameterPath(before:string,templates:Templates,row?:Row){
 	if(!templates.size || !before.includes(" ") || before.endsWith("  ")){return [];}
 	// A closed earlier call must not hide the active term on the right.
 	const line=before.slice(-maxInput);
 	let offset=0;
 	const openings:number[]=[];
-	for(const token of line.matchAll(/\\(?:[a-zA-Z]+|.)|[{}()=]/g)){
+	for(const token of line.matchAll(/\\(?:[a-zA-Z]+|.)|[{}()=+\-]/g)){
 		const ch=token[0];
 		if(ch==="{" || ch==="("){openings.push(token.index);}
 		else if(ch==="}" || ch===")"){openings.pop();}
-		else if(ch==="=" && !openings.length && callAt(line,token.index+1,templates)!==undefined){
+		else if("=+-".includes(ch) && !openings.length && callAt(line,token.index+1,templates)!==undefined){
 			offset=token.index+1;
 		}
 	}
@@ -281,6 +315,16 @@ export function parameterPath(before:string,templates:Templates){
 		if(!offset && before.length>maxInput && !match.index){continue;}
 		const path=frames(tail.slice(match.index),templates,0);
 		if(path.length){
+			if(copySlot.test(tail.slice(match.index))){
+				let origin=priorSource(line.slice(0,offset+match.index).split("\n").at(-1)!,templates,row);
+				for(const frame of path){
+					const values=priorValues(frame.code,origin);
+					frame.inherited=values;
+					frame.copied=frame.args.flatMap((a,i)=>a==="." && values?.[i]!==undefined?[i]:[]);
+					origin=values?.[frame.index];
+					frame.args=frame.args.map((a,i)=>a==="."?values?.[i]??a:a);
+				}
+			}
 			// Only resolve the field used as evidence, and never turn the
 			// letters in an unfinished template name into variable choices.
 			const current=path.at(-1)!;
@@ -543,11 +587,12 @@ function siblingScript(target:string,modifier:string,v:Vocabulary){
 	}
 }
 
-function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame):Parsed|undefined{
+function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame,previous?:string):Parsed|undefined{
 	if(depth>=maxCallDepth){return;}
 	const current=splitCall(text,templates);
 	if(!current){return;}
 	const {t,code,gap,parts,tail,nested}=current;
+	const inherited=copySlot.test(text)?priorValues(t.label,previous):undefined;
 	if(tail && parts.length>t.count+1){
 		const rest=parts.splice(t.count);
 		const raw=rest.map(f=>f.raw).join(" ");
@@ -569,6 +614,20 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const dots:Dot[]=[];
 	let missing=0;
 	for(const [index,{raw,at}] of parts.entries()){
+		if(raw==="."){
+			const prior=inherited?.[index];
+			if(prior===undefined || (!prior && !(t.kind==="index" && index===1))){return;}
+			values.push({insert:prior,tabstops:[]});
+			continue;
+		}
+		if(t.kind==="index" && index===1 && raw==="{}"){
+			values.push({insert:"",tabstops:[]});
+			continue;
+		}
+		if(t.kind==="series" && index===2){
+			values.push({insert:raw,tabstops:[]});
+			continue;
+		}
 		if(raw==="?"){
 			if(index===t.count && tail){
 				values.push({insert:"",layout:{code:t.label,args:values.map(v=>v?.insert),indices:[index]},tabstops:[{index:[0],from:0,to:0},{index:[1],from:0,to:0}]});
@@ -593,7 +652,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		if(grouped && !terms){return;}
 		const multiple=terms && terms.length>1;
 		const inner=multiple?sequence(terms,start+gap+1+at,templates,v,depth+1,bound)
-			:short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
+			:short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound,inherited?.[index]):undefined;
 		if(!inner && (multiple || implicit || (grouped && head(key.split(" ")[0],templates)))){return;}
 		const script=inner?undefined:scriptInput(key,templates,v,false,depth);
 		let value=key;
@@ -633,6 +692,12 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			value="\\left("+value+"\\right)";
 		}
 		values.push({insert:value,tabstops:[]});
+	}
+	if(t.kind==="series"){
+		if(!values[0] || missing || values.some(value=>!value || value.tabstops.length)){return;}
+		const row=seriesInput(code,values[0].insert,values[1]?.insert,values[2]?.insert);
+		if(!row || row.insert.length>4096){return;}
+		return {...row,start,code,dots,missing,safe:!row.tabstops.length};
 	}
 	if(t.kind!=="grid" && values.length===1 && t.count>1 && !values[0] && !text.endsWith(" ")){return;}
 	// Only omitted fields may receive a new default. Explicit ? keeps the
@@ -679,7 +744,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		fields=first && owners.every(o=>o.layout===first.layout)
 			?{...first.layout,trail:first.trail}:mixed(owners);
 	}
-	return {...result,layout:fields,code,start,dots,missing,safe:!result.tabstops.length && !missing};
+	return {...result,layout:fields,code,start,dots,missing,safe:!result.tabstops.length && !missing && !inherited};
 }
 
 // Use the same complete templates inside an explicit script group.
@@ -700,7 +765,9 @@ export function parseParameters(before:string,templates:Templates,v:Vocabulary){
 	for(const m of tail.matchAll(headPattern)){
 		if(from && !m.index){continue;}
 		const parent=m[0]==="binom"?nativeSum(tail.slice(0,m.index)):undefined;
-		const result=call(tail.slice(m.index),from+m.index,templates,v,0,parent);
+		const phrase=tail.slice(m.index);
+		const previous=copySlot.test(phrase)?(m.index?priorSource(tail.slice(0,m.index),templates,v.row):v.previous):undefined;
+		const result=call(phrase,from+m.index,templates,v,0,parent,previous);
 		if(result){return result;}
 	}
 	if(higher && (!from || higher.index)){

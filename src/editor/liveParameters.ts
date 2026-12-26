@@ -9,7 +9,7 @@ import {nativeSum,indexStart} from "../core/parameterSemantics";
 // while the entire nested edit stays inside a single argument.
 export class LiveParameters {
 	private readonly depth:number;
-	private constructor(readonly editor:vscode.TextEditor,private layout:ParameterLayout,private assist:boolean,
+	private constructor(readonly editor:vscode.TextEditor,readonly start:number,private layout:ParameterLayout,private assist:boolean,
 		private fields:{from:number;to:number;index:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
 
 	// Native suggestions insert outside applyPlan. Only attach the exact,
@@ -22,7 +22,7 @@ export class LiveParameters {
 		}));
 		if(!fields.length || fields.some((f,i)=>f.index!==i) || editor.document.offsetAt(editor.selection.start)!==fields[0].from ||
 			editor.document.offsetAt(editor.selection.end)!==fields[0].to){return;}
-		return new LiveParameters(editor,{code:"",args:[],indices:fields.map(f=>f.index)},true,fields,undefined,outer && outer.depth<maxCallDepth?outer:undefined);
+		return new LiveParameters(editor,start,{code:"",args:[],indices:fields.map(f=>f.index)},true,fields,undefined,outer && outer.depth<maxCallDepth?outer:undefined);
 	}
 
 	static begin(editor:vscode.TextEditor,start:number,result:ResultInsert,assist:boolean,layout?:ParameterLayout,outer?:LiveParameters){
@@ -34,7 +34,7 @@ export class LiveParameters {
 		}));
 		const parent=layout.parent??(layout.code==="binom"
 			?nativeSum(editor.document.getText().slice(Math.max(0,start-257),start)):undefined);
-		return new LiveParameters(editor,layout,assist,fields,parent,outer);
+		return new LiveParameters(editor,start,layout,assist,fields,parent,outer);
 	}
 
 	change(event:vscode.TextDocumentChangeEvent){
@@ -105,7 +105,7 @@ export class LiveParameters {
 			if(last===field.index-1 && child.arg===index-1){fromChild=true;}
 		}
 		const fragment=selection.isEmpty?source.slice(from,end):"";
-		const frame={code:layout.code,index,args,fragment,grouped:false};
+		const frame:ParameterFrame={code:layout.code,index,args,fragment,grouped:false};
 		const parent=layout.parent??this.parent;
 		const path=parent?[parent,frame]:[frame];
 		const lower=index===0 && (frame.code==="sum" || frame.code==="prod")?indexStart(fragment):fragment;

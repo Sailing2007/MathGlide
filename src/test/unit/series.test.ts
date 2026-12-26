@@ -1,5 +1,5 @@
 import * as assert from "node:assert/strict";
-import {expandSeries, IndexedSeries} from "../../core/indexedSeries";
+import {seriesSeparators,expandSeries, IndexedSeries} from "../../core/indexedSeries";
 const vec=["x_{1}","x_{2}","x_{n}"];
 const grid=["a_{1,1}","a_{1,n}","a_{m,1}","a_{m,n}"];
 suite("indexed templates",()=>{
@@ -16,6 +16,20 @@ suite("indexed templates",()=>{
   assert.equal(expandSeries("A_{ij}+1",grid)?.at(-1),"A_{mn}+1");
  });
  test("sequence",()=>assert.deepEqual(expandSeries("i^2+1",["1","2","n"]),["1^2+1","2^2+1","n^2+1"]));
+ test("a variable power is secondary to an existing moving subscript",()=>{
+  assert.equal(expandSeries("T^{1}",vec)?.at(-1),"T^{n}");
+  assert.equal(expandSeries("T_{m,i}^{1}",vec)?.at(-1),"T_{m,n}^{1}");
+  for(const raw of ["X^{10}","a^2+1","\\text{T^{1}}","\\int_{0}^{1} f(t)\\mathrm{d}t"]){
+   assert.equal(expandSeries(raw,vec),undefined,raw);
+  }
+ });
+ test("only select same-level punctuation around one ellipsis",()=>{
+  const s="a_{1,j},a_{2,j},\\ldots,a_{n,j}";
+  assert.deepEqual(seriesSeparators(s,7),[7,15,22]);
+  assert.equal(seriesSeparators(s,4),undefined);
+  assert.equal(seriesSeparators(s+",z",7),undefined);
+  assert.equal(seriesSeparators(s.replace("ldots","alpha"),7),undefined);
+ });
  test("never replace edited neighbors",()=>{
   const active=new IndexedSeries(0,{insert:"1,2,n",tabstops:[0,2,4].map((from,i)=>({index:[i],from,to:from+1}))});
   assert.equal(active.plan("1,2,n",2,3)?.expand,false);

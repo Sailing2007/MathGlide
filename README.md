@@ -193,6 +193,25 @@ limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}
 
 One expansion scans up to 512 UTF-16 code units and 10 levels of template calls. Build longer expressions in stages. Recursive calls support static templates with declared arguments and the following size-based layouts.
 
+**Write only the changes.** A space separates arguments and braces group a child expression. Use `?` for a field to fill later, a standalone `.` to copy the corresponding argument from the adjacent matching structure, and `{}` to omit the upper bound of a sum or product. Press **Tab** to expand. Decimal points keep their ordinary meaning.
+
+| Type | Result |
+| --- | --- |
+| `sum k {} ajk` | `\sum_{k} a_{k}`. With `sum k` the upper bound remains editable |
+| `sum1n aji+sum . m .` | Reuse the lower bound and summand with a new upper bound |
+| `pd f j+pd . k` | Two partial derivatives of f with respect to j and k |
+| `int01 {frac 1 t} t+int . . {frac . u} u` | Copy both limits and the inner numerator. Supply the new denominator and integration variable |
+| `int01 f t+int . . ? .` | Visit only the second integrand |
+| `iseq Tk1` | `T^{1},T^{2},\ldots,T^{n}` with no punctuation stops |
+| `iseq {frac 1 Tjm,i} n +` | Add fractions whose denominators run from `T_{m,1}` through `T_{m,n}` |
+| `iseq Tk1 n ?` | Select all three commas. Type a semicolon once to replace them together |
+
+Hints mark copied arguments with `↳`, the proposed value with `⇒`, blanks with `□`, omissions with `∅` and unresolved references with `×`. The previous term can be native LaTeX. In aligned derivations the preceding row must use the same relation. Only a complete matching structure supplies values. In a separately expanded outer template, contextual assistance also supports `.` followed by Tab. Changing one variable leaves other fields untouched.
+
+On an outer comma of `a_{1,j},a_{2,j},\ldots,a_{n,j}` run **Select Matching Math Parameters** to select all three separators. This works with three matching top-level commas or semicolons around one ellipsis. After revisiting a partial derivative and changing its variable, open suggestions manually in an aligned derivation to preview that edit inside an integral or sum. A nested edit requires exactly one match.
+
+Use `frac j k` for individual variables, `xjk` for a subscript and `frac {jk} T` to keep both letters. An extra native group preserves literal input in `frac {{xji}} k`.
+
 **Write a whole equation or stop partway through.** In inline math, enter this line and press **Tab** once.
 
 ```text

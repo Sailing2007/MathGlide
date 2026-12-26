@@ -1102,10 +1102,15 @@ if(compactEnabled){
 
     // Space-separated arguments follow each template's own tab order.
     // Only opt in fixed mathematical templates, never generators or prose.
+    for(const code of ["seq","iseq"]){
+        const base=prepared.get(code);
+        base.catalogTerms+=" 分隔符 逗号 上标序列 separator comma powers";
+        base.catalogExamples=code==="iseq"?"iseq Tk1|iseq xji n ?":"seq i n +";
+    }
     const argumentExamples={
         frac:"frac 1 n",prob:"prob A",ev:"ev X",set:"set x",norm:"norm x",sqrt:"sqrt x",
         pd:"pd f xji|pd2fx|pd3fx",dd:"dd y t|dd2xt",mpd:"mpd f x y",
-        sum:"sum k0 oo ajk",prod:"prod 1 n aji",
+        sum:"sum k0 oo ajk|sum k {} ajk",prod:"prod 1 n aji",
         lim:"lim n oo ajn",int:"int01 ? t",fint:"fint 0 oo f t",binom:"binom n+1 k",
         inner:"inner xji yjj",cov:"cov Xji Yjj",
         eval:"eval xk2 0 1",conv:"conv Xjn P X",ndist:"ndist 0 1",

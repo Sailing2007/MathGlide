@@ -1,7 +1,7 @@
 // Names follow the template's Tab order. Linked fields have a single name.
 export const parameterLabels=new Map<string,string[]>();
 for(const [codes,labels] of [
-	["frac","分子 分母"],["prob","事件"],["ev dif part","变量"],["set","元素"],["norm","向量"],["sqrt","被开方数"],
+	["seq iseq","首项 末指标 分隔符"],["frac","分子 分母"],["prob","事件"],["ev dif part","变量"],["set","元素"],["norm","向量"],["sqrt","被开方数"],
 	["sum","下限 上限 通项"],["prod","下限 上限 因子"],
 	["bwd bvee bopl bten coprod bsqu","下限 上限 运算项"],
 	["lim liminf limsup","变量 趋向值 表达式"],

@@ -44,8 +44,12 @@ function caption(path:ParameterFrame[],contextual:boolean,focus:Focus,typing:boo
 	if(focus || position || path.length>1 || current.index || current.fragment){
 		const before=guide.filled.length?guide.filled.join(" · ")+gap:"";
 		const value=current.fragment?(guide.inherited?" ⇒ ":" ")+guide.active:suggestion;
-		const ahead=guide.next.map(f=>f.code===current.code?
-			(cell(f)??parameterLabels.get(f.code)?.[f.index]):role(f)).join(" · ");
+		const ahead=guide.next.map(f=>{
+			if(f.code!==current.code){return role(f);}
+			const label=cell(f)??parameterLabels.get(f.code)?.[f.index];
+			if(f.code==="seq" || f.code==="iseq"){return "("+label+" "+(f.index===1?"n":",")+")";}
+			return label;
+		}).join(" · ");
 		const rest=guide.remaining>guide.next.length?" +"+(guide.remaining-guide.next.length):"";
 		const holes=guide.holes?gap+"□×"+guide.holes:"";
 		const suffix=ahead?" → "+ahead+rest:"";

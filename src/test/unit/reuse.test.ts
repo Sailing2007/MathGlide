@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import {callFields} from "../../core/callFields";
 import {applyFieldEdit,fieldEdit,fieldTarget} from "../../core/mathFields";
 import {captureScopes,linkSelected,postfixTemplate,precedingObject,preview,replay,replayableRange,replaySelection} from "../../core/reuse";
 import {toVscodeSnippet} from "../../core/vscodeSnippet";
@@ -29,6 +30,18 @@ suite("Reuse selected math structure",()=>{
   const denominator=fieldEdit(frac,["x","n"],["x","m"])!;
   assert.equal(applyFieldEdit(denominator,"\\frac{a+b}{n}"),"\\frac{a+b}{m}");
   assert.equal(applyFieldEdit(denominator,"\\binom{a}{n}"),undefined);
+ });
+ test("one matching nested role is reusable, ambiguous or mismatched roles are not",()=>{
+  const pd="\\frac{\\partial f}{\\partial x}";
+  const group=fieldTarget(pd,{from:0,to:pd.length},{from:pd.length-2,to:pd.length-2})!.group;
+  const change=fieldEdit(group,["f","x"],["f","y"])!;
+  const target="\\int_{0}^{1} "+pd.replace(" f"," g")+"\\mathrm{d}t";
+  assert.equal(applyFieldEdit(change,target),target.replace(" x"," y"));
+  assert.equal(applyFieldEdit(change,"\\sum_{i=1}^{n} "+pd),"\\sum_{i=1}^{n} "+pd.replace(" x"," y"));
+  assert.equal(applyFieldEdit(change,"\\frac{"+pd+"}{"+pd+"}"),undefined);
+  assert.equal(applyFieldEdit(change,"\\frac{f}{x}"),undefined);
+  assert.equal(callFields(target+"+"+target),undefined);
+  assert.equal(callFields("\\sum_{k} a_{k}+b"),undefined);
  });
  test("offer inner and outer scopes without flattening a nested integral",()=>{
   const s="\\int_{0}^{1} \\frac{\\sqrt{x_{k}^{2}+1}}{1+t^{2}}\\,\\mathrm{d}t";

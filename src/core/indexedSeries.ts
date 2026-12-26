@@ -1,11 +1,15 @@
-import type { ResultInsert } from "./nodes";
+import type { ResultInsert,TabstopSpec } from "./nodes";
 
+import {outerLevel} from "./notation";
 import { GREEK_NAMES } from "./features";
 
 const symbol = new RegExp("^(?:[A-Za-z]|\\\\(?:"+GREEK_NAMES+"))$");
 // Treat control words, escaped characters and text arguments as indivisible.
 // A plain number 1 never indicates a varying term: X_1-1 keeps the minus one.
-const token = /\\(?:text|operatorname|mathrm)\{[^{}]*\}|\\(?:[a-zA-Z]+|.)|_\{\s*(?:1\s*,\s*1|i\s*,\s*j|ij|[1ij])\s*\}|_[1ij](?![A-Za-z0-9])|(?<![A-Za-z0-9_])i(?![A-Za-z0-9])/g;
+// Fall back to a varying exponent only when no varying index exists.
+// Do not touch powers in text, escaped carets, or constants in X_i^1.
+const exponent=/\\(?:text\w*|operatorname|mathrm)\{[^{}]*\}|\\(?:[a-zA-Z]+|.)|\^(?:\{\s*[1i]\s*\}|[1i](?![A-Za-z0-9]))/g;
+const token = /\\(?:text|operatorname|mathrm)\{[^{}]*\}|\\(?:[a-zA-Z]+|.)|_\{\s*(?:[a-zA-Z0-9]+(?:\s*,\s*[a-zA-Z0-9]+)+|ij|[1ij])\s*\}|_[1ij](?![A-Za-z0-9])|(?<![A-Za-z0-9_])i(?![A-Za-z0-9])/g;
 
 export function expandSeries(input:string, defaults:string[]):string[] | undefined {
 	const scalar=defaults[0]==="1";
@@ -32,11 +36,23 @@ export function expandSeries(input:string, defaults:string[]):string[] | undefin
 			if (marker==="i") {replacement=row;}
 			if (marker==="j") {replacement=col;}
 		} else if (marker==="1" || marker==="i") {replacement=index;}
+		else if(marker.includes(",")){
+			const parts=marker.split(",");
+			const variable=parts.filter(x=>x==="1" || x==="i");
+			if(variable.length===1){replacement=parts.map(x=>x===variable[0]?index:x).join(",");}
+		}
 		if (!replacement) {return part;}
 		matched=true;
 		return "_{"+replacement+"}";
 	}));
-	return matched ? terms : undefined;
+	if(matched){return terms;}
+	if(matrix || /\\(?:sum|prod|int|lim|begin|end|text\w*|operatorname|mathrm)(?![A-Za-z])/.test(text)){return;}
+	const powers=indices.map(index=>text.replace(exponent,part=>{
+		if(!part.startsWith("^")){return part;}
+		matched=true;
+		return "^{"+index+"}";
+	}));
+	return matched?powers:undefined;
 }
 
 export class IndexedSeries {
@@ -54,6 +70,10 @@ export class IndexedSeries {
 		this.fields=stops.map(stop=>({from:stop.from-stops[0].to,to:stop.to-stops[0].to}));
 		this.tail=template.insert.slice(stops[0].to);
 		this.defaults=stops.map(stop=>template.insert.slice(stop.from,stop.to));
+	}
+
+	canComplete(from:number,to:number,insert:string){
+		return this.edited && from===this.first && to===this.end && !!expandSeries(insert,this.defaults);
 	}
 
 	// Stop tracking as soon as an edit touches anything but the first term.
@@ -76,4 +96,45 @@ export class IndexedSeries {
 		}));
 		return {ranges,exit:this.end+this.tail.length,expand:!!terms};
 	}
+}
+
+// Fixed separators have no stops. An explicit ? makes all separators a
+// single native mirrored field. Reuse the first-term expansion of seq/iseq.
+export function seriesInput(code:string,first:string,last="n",separator=","):ResultInsert|undefined{
+	if(!(symbol.test(last) || /^\d{1,6}$/.test(last) || last==="\\infty") ||
+		!/^(?:[,;+?]|\\(?:cdot|times|quad|;|,))$/.test(separator)){return;}
+	const defaults=["1","2",last].map(x=>code==="iseq"?"a_{"+x+"}":x);
+	const terms=expandSeries(first,defaults);
+	if(!terms){return;}
+	let insert=terms[0];
+	const tabstops:TabstopSpec[]=[];
+	const dots=separator==="+" || separator==="\\cdot" || separator==="\\times"?"\\cdots":"\\ldots";
+	for(const term of [terms[1],dots,terms[2]]){
+		if(separator==="?"){
+			tabstops.push({index:[0],from:insert.length,to:insert.length+1});
+			insert+=",";
+		}else{insert+=separator+(/^\\[A-Za-z]+$/.test(separator)?" ":"");}
+		insert+=term;
+	}
+	if(tabstops.length){tabstops.push({index:[1],from:insert.length,to:insert.length});}
+	return {insert,tabstops};
+}
+
+// Reopen punctuation on existing source without adding stops to normal Tab.
+// Match one three-separator list only. A comma inside an index is not a cell.
+export function seriesSeparators(text:string,caret:number){
+	if(text.length>512 || /[\r\n$%&#]/.test(text) || !outerLevel(text)){return;}
+	const positions:number[]=[];
+	let depth=0;
+	for(const m of text.matchAll(/\\(?:[A-Za-z]+|.)|[{}()[\],;=]/g)){
+		const c=m[0];
+		if("([{".includes(c)){depth++;}
+		else if(")]}".includes(c)){depth--;}
+		else if(!depth && (c==="," || c===";")){positions.push(m.index);}
+	}
+	const [a,b,c]=positions;
+	if(positions.length!==3 || text[a]!==text[b] || text[b]!==text[c] ||
+		!positions.some(pos=>pos===caret || pos+1===caret) ||
+		!/^\\(?:ldots|dots|cdots)$/.test(text.slice(b+1,c).trim())){return;}
+	return positions;
 }

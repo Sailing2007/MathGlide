@@ -1,6 +1,7 @@
 import {atomEnd,readObject,type Span} from "./mathObjects";
+import {precedingTerm} from "./callFields";
 import {outerLevel} from "./notation";
-import {callAt,combine,maxCallDepth,maxInput,parseParameters,scriptInput,type Templates,type ParameterLayout} from "./parameters";
+import {copySlot,callAt,combine,maxCallDepth,maxInput,parseParameters,scriptInput,type Templates,type ParameterLayout} from "./parameters";
 import type {ResultInsert} from "./nodes";
 
 type Piece=ResultInsert & {layout?:ParameterLayout};
@@ -24,7 +25,12 @@ export function expressionInput(text:string,templates:Templates,v:Parameters<typ
 		const raw=text.slice(from,to);
 		// A successful full call owns arithmetic in its arguments. In
 		// particular frac 1 T-1 must not become a difference of terms.
-		const call=parseParameters(raw,templates,v);
+		const lastChange=changes.at(-1);
+		const adjacent=raw.includes(" .") && from?precedingTerm(text.slice(0,from)):undefined;
+		const previous=adjacent && lastChange && !lastChange.piece.tabstops.length &&
+			adjacent===text.slice(lastChange.from,lastChange.to) && /^ *[+=-] *$/.test(text.slice(lastChange.to,from))
+			?lastChange.piece.insert.trimEnd():adjacent;
+		const call=parseParameters(raw,templates,previous?{...v,previous}:v);
 		if(call?.start===0 && !call.missing && !/\\(?:[dt]?frac|sqrt)\s*[{[]/.test(raw)){
 			replace(from,to,call);
 			return;
@@ -108,6 +114,6 @@ export function expressionInput(text:string,templates:Templates,v:Parameters<typ
 	}
 	parts.push(text.slice(at));
 	const result=combine(parts);
-	if(result.insert.length>4096 || result.tabstops.length>97){return;}
+	if(copySlot.test(result.insert) || result.insert.length>4096 || result.tabstops.length>97){return;}
 	return {...result,start,missing:0,safe:false,dots:[]};
 }

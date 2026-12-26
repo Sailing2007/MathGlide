@@ -1,5 +1,6 @@
 // Translate only built-in UI labels. User input and LaTeX stay untouched.
 const labels: Record<string,string> = {
+  "首项":"first term","末指标":"last index","分隔符":"separator",
   "公式结构":"Formula structure","分式与根式":"Fractions and roots","符号与运算":"Symbols and operators",
   "关系与运算":"Relations and operations","极限与箭头":"Limits and arrows","趋于与收敛":"Convergence",
   "希腊字母":"Greek letters","映射与推理":"Maps and implications","概率统计":"Probability and statistics",
