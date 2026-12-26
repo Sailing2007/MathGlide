@@ -29,7 +29,7 @@
   "ultraSnips.parameterHints.0": "At the line end, or in the status bar when space is limited or faint virtual braces are visible",
   "ultraSnips.parameterHints.1": "Status bar only",
   "ultraSnips.parameterHints.2": "Off",
-  "ultraSnips.nearbyHintsHelp": "Suggest nearby variables and snippets in the VS Code completion list.",
+  "ultraSnips.nearbyHintsHelp": "Automatically suggest nearby expressions and snippets. Manual suggestions remain available.",
   "ultraSnips.snippets.compactInputHelp": "Use Tab to expand scripts, suffixes and templates. Separate arguments with spaces and use ? for a blank, as in `int01 ? t`.",
   "ultraSnips.snippets.removeTrailingWhitespaceHelp": "Remove trailing spaces from snippet output in inline math.",
   "ultraSnips.forceMathLanguagesHelp": "Markdown code-fence languages whose contents are treated as display math.",

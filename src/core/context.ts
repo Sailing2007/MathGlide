@@ -839,47 +839,40 @@ export function parseContext(source: string, options: ContextScanOptions = {}): 
 	}
 	const baseIgnored = new IntervalLookup(baseIgnoredIntervals);
 
-	// Markdown `%` is ordinary prose outside math. Discover provisional math
-	// without comment suppression, then enable TeX comments only in those ranges.
-	const rawComments = scanComments(source, baseIgnored);
-	const provisionalCommands = scanCommandTokens(source, baseIgnored);
-	const provisionalPairs = buildBracePairs(source, baseIgnored);
-	const provisionalEnvironments = collectEnvironments(source, provisionalCommands, provisionalPairs);
 	const mathEnvironmentNames = new Set(options.mathEnvironments ?? DEFAULT_MATH_ENVIRONMENTS);
-	const provisionalMath = [
-		...collectDollarMath(source, baseIgnored),
-		...collectCommandDelimitedMath(source, baseIgnored),
-		...provisionalEnvironments
-			.filter((environment) => mathEnvironmentNames.has(environment.name))
-			.map((environment): MathBounds => ({
-				...environment,
-				mode: environment.name === "math" ? "inlineMath" : "blockMath",
-				delimiter: `\\begin{${environment.name}}`,
-			})),
-	];
-	const provisionalMathLookup = cursorBoundsLookup([...provisionalMath, ...mathFences]);
-	const comments = language === "latex"
-		? rawComments
-		: rawComments.filter((comment) => provisionalMathLookup.has(comment.outer_start));
-	const commentIntervals = comments.map((item) => ({ start: item.outer_start, end: item.outer_end }));
-	const latexIgnored = new IntervalLookup([...baseIgnoredIntervals, ...commentIntervals]);
-	const commands = scanCommandTokens(source, latexIgnored);
-	const bracePairs = buildBracePairs(source, latexIgnored);
-	const allEnvironments = collectEnvironments(source, commands, bracePairs);
-	const allMacros = collectMacros(source, commands, bracePairs);
+	function scanMath(ignored: IntervalLookup) {
+		const commands = scanCommandTokens(source, ignored);
+		const bracePairs = buildBracePairs(source, ignored);
+		const allEnvironments = collectEnvironments(source, commands, bracePairs);
+		const delimiterMath = [
+			...collectDollarMath(source, ignored),
+			...collectCommandDelimitedMath(source, ignored),
+			...allEnvironments
+				.filter((environment) => mathEnvironmentNames.has(environment.name))
+				.map((environment): MathBounds => ({
+					...environment,
+					mode: environment.name === "math" ? "inlineMath" : "blockMath",
+					delimiter: `\\begin{${environment.name}}`,
+				})),
+		];
+		return { commands, bracePairs, allEnvironments, delimiterMath };
+	}
 
-	const environmentMath: MathBounds[] = allEnvironments
-		.filter((environment) => mathEnvironmentNames.has(environment.name))
-		.map((environment) => ({
-			...environment,
-			mode: environment.name === "math" ? "inlineMath" as const : "blockMath" as const,
-			delimiter: `\\begin{${environment.name}}`,
-		}));
-	const delimiterMath = [
-		...collectDollarMath(source, latexIgnored),
-		...collectCommandDelimitedMath(source, latexIgnored),
-		...environmentMath,
-	];
+	// Only Markdown needs provisional math to distinguish prose percentages
+	// from TeX comments. Reuse that scan unless a comment actually hides text.
+	let comments = scanComments(source, baseIgnored);
+	let parsed;
+	if (language === "markdown" && comments.length) {
+		parsed = scanMath(baseIgnored);
+		const math = cursorBoundsLookup([...parsed.delimiterMath, ...mathFences]);
+		comments = comments.filter((comment) => math.has(comment.outer_start));
+	}
+	if (comments.length) {
+		const intervals = comments.map((item) => ({ start: item.outer_start, end: item.outer_end }));
+		parsed = scanMath(new IntervalLookup([...baseIgnoredIntervals, ...intervals]));
+	}
+	const { commands, bracePairs, allEnvironments, delimiterMath } = parsed ?? scanMath(baseIgnored);
+	const allMacros = collectMacros(source, commands, bracePairs);
 	const textAreas = options.textMacros ?? DEFAULT_TEXT_MACROS;
 	const snippetlessAreas = options.snippetlessMacros ?? DEFAULT_SNIPPETLESS_MACROS;
 	const at = (offset: number): CursorContext => {

@@ -1,3 +1,4 @@
+import { selectionSpans } from "./core/mathObjects";
 import { ParameterHints,type HintMode } from "./editor/parameterHints";
 import { parameterPath,type ParameterFrame } from "./core/parameters";
 import { NotationHints, formulaInput, notationEnabled } from "./editor/notation";
@@ -228,6 +229,30 @@ export class LatexSuiteController implements vscode.Disposable {
 			}),
 			vscode.commands.registerCommand("ultraSnips.returnToMath", () => this.returnToMath()),
 			vscode.commands.registerCommand("ultraSnips.nestedTab", () => this.nestedTab()),
+			vscode.languages.registerSelectionRangeProvider(["markdown","latex","quarto","rmd"],{
+				provideSelectionRanges:(doc,positions,token)=>{
+					if(!isSupportedDocument(doc)){return;}
+					const config=getConfig(doc);
+					if(!config.enabled){return;}
+					const source=doc.getText();
+					const result:vscode.SelectionRange[]=[];
+					for(const pos of positions){
+						if(token.isCancellationRequested){return;}
+						const cursor=doc.offsetAt(pos);
+						const context=this.scan(source,cursor,doc,config);
+						const bounds=context.innerMathBounds;
+						if(!bounds || !acceptsMath(context)){return;}
+						const spans=selectionSpans(source,bounds.inner_start,bounds.inner_end,cursor);
+						let parent:vscode.SelectionRange|undefined;
+						for(const span of spans.reverse()){
+							parent=new vscode.SelectionRange(new vscode.Range(doc.positionAt(span.from),doc.positionAt(span.to)),parent);
+						}
+						if(!parent){return;}
+						result.push(parent);
+					}
+					return result;
+				}
+			}),
 			vscode.languages.registerHoverProvider(["markdown","latex","quarto","rmd"],{
 				provideHover:async(doc,pos,token)=>{
 					if(!isSupportedDocument(doc)){return;}

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { acceptsMath, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
+import { acceptsMath, previousRight, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
 import { catalog, shortMeaning } from "../core/catalog";
 import { canMatchAnySnippet, matchSnippet } from "../core/snippets";
 import { toVscodeSnippet } from "../core/vscodeSnippet";
@@ -45,12 +45,16 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		item.insertText=insert;
 		results.push(item);
 	};
+	const previous=manual && !prefix?previousRight(source,context):undefined;
+	if(previous){add(previous,en?"Previous right-hand side":"上一行等号右侧",previous,previous);}
+	let offeredEdit=false;
 	for(const value of items.slice(0,6)){
 		if(value===prefix){continue;}
 		const keys=termCommands(value).map(cmd=>entries.find(e=>e.preview===cmd || e.preview===cmd+"{□}□")?.label)
 			.filter(Boolean).join(" ");
-		add(value,keys,value,prefix+value);
-		if(results.length===1){
+		if(value!==previous){add(value,keys,value,prefix+value);}
+		if(!offeredEdit){
+			offeredEdit=true;
 			const fields=editableTerm(value);
 			if(fields.tabstops.length){add(value+(en?"  ·  Edit":"  ·  改写"),en?"Tab between fields":"Tab 换字段",new vscode.SnippetString(toVscodeSnippet(fields)),prefix+value);}
 		}

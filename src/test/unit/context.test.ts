@@ -35,6 +35,16 @@ suite("parsed document context", () => {
 		assert.equal(parsed.at(2).kind, "text");
 	});
 
+	test("percent signs only hide math delimiters in active TeX comments", () => {
+		const text = "50% $x$\n$y % $ hidden\n + z$";
+		const markdown = parseContext(text);
+		assert.equal(markdown.at(text.indexOf("x")).kind, "inlineMath");
+		assert.equal(markdown.at(text.indexOf("hidden")).kind, "latexComment");
+		assert.equal(markdown.at(text.indexOf("z")).kind, "inlineMath");
+		assert.equal(parseContext(text,{language:"latex"}).at(text.indexOf("x")).kind, "latexComment");
+		assert.equal(parseContext("50% $x$").at(5).kind, "inlineMath");
+	});
+
 	test("new document revisions and fence settings produce independent parse results", () => {
 		const previous = parseContext("$x$");
 		const changed = parseContext(" x ");

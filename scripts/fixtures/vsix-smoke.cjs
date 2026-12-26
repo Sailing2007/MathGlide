@@ -22,6 +22,7 @@ exports.run = async () => {
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   console.log("NATIVE COMPLETION PASS");
  }
+ await require("./objects.cjs")();
  await require("./series.cjs")();
  await require("./auto-pairs.cjs")();
  await require("./revisit.cjs")();

@@ -29,7 +29,7 @@
   "ultraSnips.parameterHints.0": "在行尾显示，长行或有淡色虚拟右花括号时改用状态栏",
   "ultraSnips.parameterHints.1": "仅在状态栏显示",
   "ultraSnips.parameterHints.2": "关闭参数提示",
-  "ultraSnips.nearbyHintsHelp": "在公式内使用 VS Code 原生补全列表，推荐当前文档的变量和相关片段。",
+  "ultraSnips.nearbyHintsHelp": "在公式内自动推荐附近的表达式和片段。关闭后仍可手动调出建议。",
   "ultraSnips.snippets.compactInputHelp": "数学模式下用 Tab 确认分段填参、组合上下标和后缀。空格分参，? 留空，例如 `int01 ? t`、`limnoo sum1n aji`、 `xji`、`xkn`、`ccf`、`pd2fx`、`sum1n`、`xinv`。允许在 `x_i` 后继续输入已有的 sr、cb 和 sp。",
   "ultraSnips.snippets.removeTrailingWhitespaceHelp": "删除片段末尾的空白。",
   "ultraSnips.forceMathLanguagesHelp": "将这些 Markdown 代码围栏中的内容当作数学公式。",

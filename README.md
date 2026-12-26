@@ -43,6 +43,16 @@ If you have already written `\sigma_{i}`, type `sig` in another equation. Pick t
 
 Suggestions start after two letters or a variable and underscore. MathGlide searches up to 8,192 characters on either side of the cursor and removes duplicates. A matching shortcut appears alongside the suggestion when available.
 
+**Edit a fraction or constrained derivative.** With `\frac{x_{i}}{y_{j}}` nearby, type `fr`, open suggestions and choose **Edit** on the whole fraction to visit the numerator and denominator. After expanding `cpd G T p` with Tab, type `cpd` in another equation and press **Control+.** (Windows/Linux **Ctrl+Alt+.**). Choose **Edit** on the previous expression, type H over G, then press Tab to visit T and p. Tab alone still expands the shortcut.
+
+**Continue a derivation.** In `aligned`, `align` or `align*`, try `a &= x_{i}+1 \\` followed by `b &= ` on the next line. Open suggestions manually and choose **Previous right-hand side** to insert `x_{i}+1`. Use one top-level `&=` per line and leave the current right side empty. Chained equalities, comments and unbalanced groups suppress this suggestion.
+
+### Select parts of an existing equation
+
+Place the caret after i in `\frac{x_{i}+1}{\sqrt{y}}`. Repeat VS Code’s **Expand Selection** to select i, `x_{i}`, `x_{i}+1` and the whole fraction. Typing z with the numerator selected preserves the denominator. This works on pasted or reopened equations too.
+
+Press **Control+Shift+Command+Right** on macOS or **Shift+Alt+Right** on Windows/Linux. Use Left instead of Right to shrink. Other language extensions may contribute intermediate ranges.
+
 ## Subscripts, superscripts and accents
 
 Use `j` for a subscript and `k` for a superscript. One space starts a new segment. Braces group nested segments. Press **Tab** to expand the expression.
