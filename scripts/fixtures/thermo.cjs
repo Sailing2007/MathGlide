@@ -2,7 +2,7 @@ const v=require('vscode'),assert=require('node:assert/strict');
 module.exports=async function thermo(){
  const run=v.commands.executeCommand;
  const close=()=>run('workbench.action.revertAndCloseActiveEditor');
- const type=async text=>{await run('type',{text});await run('ultraSnips.internal.waitForIdle');};
+ const type=async text=>{await run('workbench.action.focusActiveEditorGroup');await run('type',{text});await run('ultraSnips.internal.waitForIdle');};
  const tab=()=>run('ultraSnips.tab'),next=()=>run('ultraSnips.nestedTab');
  async function open(marked){
   const d=await v.workspace.openTextDocument({language:'markdown',content:marked.replace('§','')});
@@ -19,7 +19,7 @@ module.exports=async function thermo(){
   const state=await open(chunks[0]===mixed?'$'+mixed+'§$':'$§$');
   for(const chunk of chunks){
    if(chunk.includes(';D')){
-    for(const c of chunk){await run('workbench.action.focusActiveEditorGroup');await type(c);}
+    for(const c of chunk){await type(c);}
     assert.equal(state(),'$'+short.replace('_{fus}',' jfus ')+'§$');
    }else if(chunk!==mixed){await type(chunk);}
    await tab();

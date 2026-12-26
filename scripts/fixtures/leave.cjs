@@ -15,6 +15,7 @@ module.exports=async function checkLeave(){
  assert.equal(editor.selection.active.character,11);
  go(18);await wait();go(1);await wait();
  assert.equal(doc.getText(),'$x = a + b$ and $y=z$');
+ await run('workbench.action.focusActiveEditorGroup');
  await run('undo');await wait();
  assert.equal(doc.getText(),'$x=a+b$ and $y=z$');
  await run('workbench.action.revertAndCloseActiveEditor');

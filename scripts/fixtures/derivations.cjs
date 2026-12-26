@@ -9,7 +9,7 @@ module.exports=async function derivations(){
   ed.selection=new v.Selection(pos,pos);
   return ed;
  }
- const type=async text=>{await run('type',{text});await run('ultraSnips.internal.waitForIdle');};
+ const type=async text=>{await run('workbench.action.focusActiveEditorGroup');await run('type',{text});await run('ultraSnips.internal.waitForIdle');};
  async function accept(ed){
   const version=ed.document.version;
   await run('ultraSnips.nearby');

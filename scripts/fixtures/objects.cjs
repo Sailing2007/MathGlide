@@ -40,6 +40,7 @@ module.exports=async function objects(){
  assert.equal(doc.getText(editor.selection),'p');
  assert.equal(doc.getText(),content.replace('cpd',partial.replace('G','H')));
  await run('leaveSnippet');
+ await run('workbench.action.focusActiveEditorGroup');
  await run('undo');
  assert.equal(doc.getText(),content.replace('cpd',partial));
  await run('undo');

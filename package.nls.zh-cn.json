@@ -18,7 +18,7 @@
   "ultraSnips.insertTemplate": "插入临时公式模板",
   "ultraSnips.replay": "重放上次结构编辑",
   "ultraSnips.clearTemplate": "清除本文档的模板和重放",
-  "ultraSnips.structureReuseHelp": "每份打开的文档仅在内存中保留一个手选模板和最近三次可复用的修饰或简单参数改写。关闭文档、禁用此项或清除后即丢弃。",
+  "ultraSnips.structureReuseHelp": "输入 `same` 沿用前两例，输入 `use` 调用手选模板。每份打开的文档仅在内存中保留一个手选模板和最近三次可复用的修饰或简单参数改写。关闭文档、禁用此项或清除后即丢弃。",
   "ultraSnips.revisit": "重访公式参数",
   "ultraSnips.selectMatching": "选择同层相同参数",
   "ultraSnips.nearby": "公式智能补全",

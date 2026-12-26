@@ -1,3 +1,5 @@
+import {patternTemplates} from "../core/patternInput";
+import type {ResultInsert} from "../core/nodes";
 import {precedingRow} from "../core/callFields";
 import {expressionInput} from "../core/expressionInput";
 import {maxInput,scriptInput,parseParameters,withGroups,type Templates} from "../core/parameters";
@@ -14,7 +16,7 @@ export function notationEnabled(config:LatexSuiteConfig){
 		(!vscode.workspace.isTrusted || !(options.source.trim() || options.files.some(f=>f.trim())));
 }
 
-export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number,explicit=false){
+export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number,explicit=false,saved?:ResultInsert){
 	if(!notationEnabled(config) || !acceptsMath(context)){return;}
 	const from=context.mathBounds!.inner_start;
 	const end=context.offset-(space?1:0);
@@ -28,6 +30,12 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	const begin=selectionStart??Math.max(from,end-(local?.length??maxInput+1),fieldStart??from);
 	const input=source.slice(begin,end);
 	const text=!space && /\\[a-zA-Z]+ $/.test(input)?input.slice(0,-1):input;
+	if(config.structureReuse && !space && /\b(?:use|same) /.test(text)){
+		const env=context.environments[0];
+		const rows=!selected && fieldStart===undefined && env?.closed && ["align","align*","aligned"].includes(env.name)
+			?source.slice(Math.max(begin-2*maxInput-4,env.inner_start),begin).split(/\r?\n/).slice(-3,-1):undefined;
+		templates=patternTemplates(templates,text,saved,rows);
+	}
 	const vocabulary=withGroups(templates,notation,config.contextualParameters);
 	if(text.includes(" .") && fieldStart===undefined && !selected){vocabulary.row=precedingRow(source,context);}
 	// Only take a closing brace if it completes a group inside the match.

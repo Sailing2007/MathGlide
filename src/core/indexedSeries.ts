@@ -100,11 +100,21 @@ export class IndexedSeries {
 
 // Fixed separators have no stops. An explicit ? makes all separators a
 // single native mirrored field. Reuse the first-term expansion of seq/iseq.
-export function seriesInput(code:string,first:string,last="n",separator=","):ResultInsert|undefined{
+export function seriesInput(code:string,first:string,last="n",separator=",",slots:TabstopSpec[]=[]):ResultInsert|undefined{
 	if(!(symbol.test(last) || /^\d{1,6}$/.test(last) || last==="\\infty") ||
 		!/^(?:[,;+?]|\\(?:cdot|times|quad|;|,))$/.test(separator)){return;}
 	const defaults=["1","2",last].map(x=>code==="iseq"?"a_{"+x+"}":x);
-	const terms=expandSeries(first,defaults);
+	// An explicit field wins over every inferred i or 1. A manually linked
+	// selection may have several occurrences of that one field.
+	let terms:string[]|undefined;
+	if(slots.length){
+		if(first.includes("?")){return;}
+		terms=["1","2",last].map(index=>slots.reduceRight((s,f)=>s.slice(0,f.from)+index+s.slice(f.to),first));
+	}else if(first.includes("?")){
+		if(!/^[^?]*[_^]\{(?:[a-zA-Z0-9]+,)*\?(?:,[a-zA-Z0-9]+)*\}[^?]*$/.test(first) ||
+			/\\(?:text\w*|operatorname|mathrm)\b/.test(first)){return;}
+		terms=["1","2",last].map(index=>first.replace("?",index));
+	}else{terms=expandSeries(first,defaults);}
 	if(!terms){return;}
 	let insert=terms[0];
 	const tabstops:TabstopSpec[]=[];

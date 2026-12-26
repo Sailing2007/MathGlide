@@ -117,7 +117,7 @@ function differences(a:string,b:string,depth:number):Difference[]|undefined {
 		const current=a.slice(f.from,f.to),previous=b.slice(other.from,other.to);
 		if(!current || !previous){return;}
 		if(current!==previous){
-			const nested=differences(current,previous,depth+1);
+			const nested=differences(current,previous,depth+1)??indexChanges(f.role,current,previous);
 			if(nested?.length){
 				for(const part of nested){delta.push({...part,from:f.from+part.from,to:f.from+part.to});}
 			}else{
@@ -134,6 +134,15 @@ function differences(a:string,b:string,depth:number):Difference[]|undefined {
 		y=other.to;
 	}
 	return a.slice(x)===b.slice(y)?delta:undefined;
+}
+
+// Narrow a tuple index only if its punctuation and component count agree.
+function indexChanges(role:string,a:string,b:string):Difference[]|undefined{
+	const tuple=/^[a-zA-Z0-9]+(?:,\s*[a-zA-Z0-9]+)+$/;
+	if(role!=="_{}" || !tuple.test(a) || !tuple.test(b) ||
+		a.replace(/[a-zA-Z0-9]+/g,"#")!==b.replace(/[a-zA-Z0-9]+/g,"#")){return;}
+	const old=b.split(/,\s*/);
+	return [...a.matchAll(/[a-zA-Z0-9]+/g)].flatMap((m,i)=>old[i]===m[0]?[]:[{from:m.index,to:m.index+m[0].length}]);
 }
 
 // Preserve the surrounding expression in a changed bound such as k+12.

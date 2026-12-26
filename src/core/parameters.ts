@@ -10,7 +10,7 @@ import type {ResultInsert,TabstopSpec} from "./nodes";
 import {canContinueIndex,parseNotation} from "./notation";
 
 type Row=ReturnType<typeof precedingRow>;
-type Vocabulary=Parameters<typeof parseNotation>[1] & {contextual?:boolean;row?:Row;previous?:string};
+type Vocabulary=Parameters<typeof parseNotation>[1] & {series?:boolean;contextual?:boolean;row?:Row;previous?:string};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template> & {layoutFor?:(word:string)=>Template|undefined};
 
@@ -592,7 +592,12 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const current=splitCall(text,templates);
 	if(!current){return;}
 	const {t,code,gap,parts,tail,nested}=current;
-	const inherited=copySlot.test(text)?priorValues(t.label,previous):undefined;
+	if(t.kind==="series"){v={...v,series:true};}
+	const inherited=t.kind==="pattern"
+		?Array.from({length:t.count},(_,id)=>{
+			const f=t.tabstops.find(s=>s.index[0]===id)!;
+			return t.insert.slice(f.from,f.to);
+		}):copySlot.test(text)?priorValues(t.label,previous):undefined;
 	if(tail && parts.length>t.count+1){
 		const rest=parts.splice(t.count);
 		const raw=rest.map(f=>f.raw).join(" ");
@@ -675,6 +680,9 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			value=terms.insert;
 			dots.push(...terms.dots.map(d=>({...d,offset:offset+d.offset})));
 			missing+=terms.missing;
+		}else if(v.series && key.includes("?") && atomic(key.replace("?","1"))){
+			// Validate the exact marker position after composing the whole term.
+			value=key;
 		}else if(!atomic(key) && /^[jk][a-zA-Z0-9*]/.test(key)){
 			const ref=referenceIndex(t.label,index);
 			const source=ref===undefined?undefined:values[ref];
@@ -694,8 +702,10 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		values.push({insert:value,tabstops:[]});
 	}
 	if(t.kind==="series"){
-		if(!values[0] || missing || values.some(value=>!value || value.tabstops.length)){return;}
-		const row=seriesInput(code,values[0].insert,values[1]?.insert,values[2]?.insert);
+		if(!values[0] || missing || values.slice(1).some(value=>!value || value.tabstops.length)){return;}
+		const slots=values[0].tabstops.slice(0,-1);
+		if(slots.length && (!parts[0].raw.includes("?") || new Set(slots.map(s=>s.index[0])).size!==1)){return;}
+		const row=seriesInput(code,values[0].insert,values[1]?.insert,values[2]?.insert,slots);
 		if(!row || row.insert.length>4096){return;}
 		return {...row,start,code,dots,missing,safe:!row.tabstops.length};
 	}

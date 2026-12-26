@@ -12,6 +12,8 @@ module.exports=async function language(){
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
  for(const [input,expected] of [
+  ['pd f x+pd g y+same h z','\\frac{\\partial f}{\\partial x}+\\frac{\\partial g}{\\partial y}+\\frac{\\partial h}{\\partial z}'],
+  ['iseq {T_{?,i}^{S}}','T_{1,i}^{S},T_{2,i}^{S},\\ldots,T_{n,i}^{S}'],
   ['sum k {} ajk','\\sum_{k} a_{k}'],
   ['sum {i\\in I} {} {frac 1 aji}','\\sum_{i\\in I} \\frac{1}{a_{i}}'],
   ['iseq Tk1','T^{1},T^{2},\\ldots,T^{n}'],
@@ -65,6 +67,30 @@ module.exports=async function language(){
    await new Promise(resolve=>setTimeout(resolve,75));await run('acceptSelectedSuggestion');
   }
   assert.ok(d.getText().includes('B &= \\int_{0}^{1} \\frac{\\partial g}{\\partial y}\\mathrm{d}t'),d.getText());
+  await close();
+ }
+ {
+  const tex='\\int_{0}^{1} \\frac{1}{T_{m,i}^{S}}\\mathrm{d}t';
+  const line=tex+'+'+tex.replace(',i',',j')+'+';
+  const {d,e,read}=await open('$'+line+'same ?§$');
+  await tab();assert.equal(read(),'j',d.getText());
+  await type('q');assert.equal(d.getText(),'$'+line+tex.replace(',i',',q')+'$');
+  await close();
+ }
+ {
+  const {d}=await open('$$\n\\begin{aligned}\na &= \\frac{1}{x} \\\\\nb &= \\frac{1}{y} \\\\\nc &= same z§\n\\end{aligned}\n$$');
+  await tab();assert.ok(d.getText().includes('c &= \\frac{1}{z}'),d.getText());
+  await close();
+ }
+ {
+  const {d,e,go}=await open('$\\frac{a}{b}$ $sqrt {use x y}§$');
+  const original=d.getText();
+  e.selections=['a}','b}'].map(vv=>{
+   const i=original.indexOf(vv);return new v.Selection(d.positionAt(i),d.positionAt(i+1));
+  });
+  await run('ultraSnips.captureTemplate');go(original.length-1);
+  await tab();assert.equal(d.getText(),'$\\frac{a}{b}$ $\\sqrt{\\frac{x}{y}}$');
+  await run('undo');assert.equal(d.getText(),original);
   await close();
  }
  console.log('LANGUAGE PASS');

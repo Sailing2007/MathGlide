@@ -1,3 +1,4 @@
+import {patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
 import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
@@ -21,6 +22,37 @@ suite("Short math codes",()=>{
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("two examples and selected fields are composable calls",()=>{
+  const pair="pd f x+pd g y+";
+  const pattern=siblingPattern(pair,templates)!;
+  assert.equal(pattern.insert,"\\frac{\\partial g}{\\partial y}");
+  const run=(s:string)=>{
+   const map=patternTemplates(templates,s,pattern);
+   const result=expressionInput(s,map,withGroups(map,notation))??parseParameters(s,map,withGroups(map,notation));
+   return result && s.slice(0,result.start)+result.insert;
+  };
+  assert.equal(run(pair+"same h z"),["f x","g y","h z"].map(x=>params("pd "+x)!.insert).join("+"));
+  assert.equal(run("frac {use . t} {sqrt x}"),"\\frac{\\frac{\\partial g}{\\partial t}}{\\sqrt{x}}");
+  assert.equal(run("iseq {T_{m,?}^{S}}"),"T_{m,1}^{S},T_{m,2}^{S},\\ldots,T_{m,n}^{S}");
+  assert.equal(run("iseq {frac 1 ?} n +"),"\\frac{1}{1}+\\frac{1}{2}+\\cdots+\\frac{1}{n}");
+  assert.equal(run("iseq {frac 1 T_{m,?}^{S}} n +"),"\\frac{1}{T_{m,1}^{S}}+\\frac{1}{T_{m,2}^{S}}+\\cdots+\\frac{1}{T_{m,n}^{S}}");
+  assert.equal(run("iseq {use . ?}"),["1","2","\\ldots","n"].map(x=>x==="\\ldots"?x:"\\frac{\\partial g}{\\partial "+x+"}").join(","));
+  assert.equal(run(pair+"frac {same h z} R"),["f x","g y"].map(x=>params("pd "+x)!.insert).join("+")+"+\\frac{"+params("pd h z")!.insert+"}{R}");
+  assert.equal(run("mat2 {use a x} {use b y} 0 1"),"\\begin{bmatrix} \\frac{\\partial a}{\\partial x} & \\frac{\\partial b}{\\partial y} \\\\ 0 & 1 \\end{bmatrix}");
+  const source="\\int_{0}^{1} \\frac{1}{T_{m,i}^{S}}\\mathrm{d}t";
+  const second=source.replace(",i",",j");
+  const prefix=source+"+"+second+"+";
+  assert.equal(run(prefix+"same k"),prefix+source.replace(",i",",k"));
+  assert.equal(run("int01 {frac 1 T_{m,i}^{S}} t+int01 {frac 1 T_{m,j}^{S}} t+same k"),prefix+source.replace(",i",",k"));
+  assert.equal(params("iseq {frac ? ?}"),undefined);
+  assert.equal(params("iseq {T_{?,?}}"),undefined);
+  assert.equal(templates.has("same") || templates.has("use"),false);
+  assert.equal(rowPattern(["a &= "+source+" \\\\","b &= "+second+" \\\\","&= "])?.insert,second);
+  assert.equal(rowPattern(["a &= "+source+" \\\\","b &= "+second+" \\\\","&< "]),undefined);
+  for(const s of ["a_{i}+a_{i}+","a_{i}+a_{j}=","a_{i}+a_{j},","a_{i}+a^{j}+","a_{i}+a_{}+","a_{i}+\\text{a_{j}}+"]){
+   assert.equal(siblingPattern(s),undefined,s);
+  }
+ });
  test("omitted upper bounds, pending fields and literal names stay distinct",()=>{
   assert.equal(params("sum k {}")?.insert.trimEnd(),"\\sum_{k}");
   assert.equal(params("sum {i\\in I} {} {frac 1 aji}")?.insert,"\\sum_{i\\in I} \\frac{1}{a_{i}}");

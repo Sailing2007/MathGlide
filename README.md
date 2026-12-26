@@ -206,6 +206,12 @@ One expansion scans up to 512 UTF-16 code units and 10 levels of template calls.
 | `iseq {frac 1 Tjm,i} n +` | Add fractions whose denominators run from `T_{m,1}` through `T_{m,n}` |
 | `iseq Tk1 n ?` | Select all three commas. Type a semicolon once to replace them together |
 
+**Continue two examples.** Type `pd f x+pd g y+same h z` and press **Tab** to add the partial derivative of h with respect to z. With two existing LaTeX examples, open **Math suggestions** after the second plus sign and accept the □ preview to visit the differences. Use matching separators (`+`, `-`, comma or semicolon) at the same level. In an aligned environment, type `&= same h z` after two consecutive rows with the same relation.
+
+**Choose what varies.** Select a and b separately in `\frac{a}{b}` and run **Save selections as template fields**. In this document, `sqrt {use x y}` expands to `\sqrt{\frac{x}{y}}`. Arguments follow source order. With `use . ?`, keep a and select b. A dot keeps the value from the second example for `same` or the saved selection for `use`. Both calls support nesting with single-line templates. Press Tab to expand. The status bar marks editable positions with □.
+
+**Fill a series slot.** In `iseq {frac 1 T_{m,?}^{S}} n +`, only the second index varies. Move the question mark to the first index to vary that one instead. With the saved fraction, `iseq {use . ?}` varies the denominator through 1, 2 and n. Choose one independent slot per series. The separator remains a separate option.
+
 Hints mark copied arguments with `↳`, the proposed value with `⇒`, blanks with `□`, omissions with `∅` and unresolved references with `×`. The previous term can be native LaTeX. In aligned derivations the preceding row must use the same relation. Only a complete matching structure supplies values. In a separately expanded outer template, contextual assistance also supports `.` followed by Tab. Changing one variable leaves other fields untouched.
 
 On an outer comma of `a_{1,j},a_{2,j},\ldots,a_{n,j}` run **Select Matching Math Parameters** to select all three separators. This works with three matching top-level commas or semicolons around one ellipsis. After revisiting a partial derivative and changing its variable, open suggestions manually in an aligned derivation to preview that edit inside an integral or sum. A nested edit requires exactly one match.
@@ -345,7 +351,7 @@ Search VS Code settings for `ultraSnips`. The original configuration keys remain
 | `ultraSnips.snippets.compactInput` | Enable composed scripts, templates and suffixes |
 | `ultraSnips.contextualParameters` | Suggest parameter values and editable defaults from context |
 | `ultraSnips.parameterHints` | Choose `auto`, `statusBar` or `off` |
-| `ultraSnips.structureReuse` | Enable selection templates and structural replay (on by default) |
+| `ultraSnips.structureReuse` | Enable continuation from two examples, selection templates and structural replay (on by default) |
 | `ultraSnips.personalizedSuggestions` | Rank suggestions by current math, recent templates and accepted completions (on by default) |
 | `ultraSnips.nearbyHints` | Show suggestions automatically |
 | `ultraSnips.formatOnMathLeave` | Format on leaving math |

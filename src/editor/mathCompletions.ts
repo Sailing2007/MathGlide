@@ -1,3 +1,4 @@
+import {siblingPattern} from "../core/patternInput";
 import {replayTarget,replayEdit,type Memory} from "./structureReuse";
 import {displayOnly,preview as templatePreview} from "../core/reuse";
 import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
@@ -28,7 +29,7 @@ function index(bundle:SnippetBundle){
 }
 
 export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,source:string,
-	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates,live?:ReturnType<LiveParameters["current"]>,ranking?:SuggestionRanking,memory?:Memory){
+	at:(offset:number)=>CursorContext,bundle:SnippetBundle,manual:boolean,parameters?:Templates,live?:ReturnType<LiveParameters["current"]>,ranking?:SuggestionRanking,memory?:Memory,structureReuse=true){
 	const end=doc.offsetAt(pos), context=at(end);
 	if(!acceptsMath(context)){return;}
 	const before=source.slice(0,end);
@@ -74,6 +75,14 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		for(const value of semantic.items){add(value,labels[semantic.role][en?0:1],value,prefix+value,semantic.role);}
 	}
 	const chain=manual && !selected && !semantic && (query.length<=1 || source[end-1]===" ")?derivation(source,context):undefined;
+	if(manual && structureReuse && !chain && !prefix && !live && !semantic && /[+,;\-]\s*$/.test(before.slice(-12))){
+		const line=source.slice(Math.max(end-513,context.innerMathBounds!.inner_start),end).split("\n").at(-1)!;
+		const pattern=siblingPattern(line);
+		if(pattern){
+			const label=templatePreview(pattern);
+			add(label,en?"Repeat two examples":"沿用前两项结构",new vscode.SnippetString(toVscodeSnippet(pattern)),label);
+		}
+	}
 	const previous=chain && !chain.append?chain.rhs:undefined;
 	const patternBase=chain?.rhs??items[0];
 	const pinned=chain && memory?.saved?.insert===chain.rhs?memory.saved:undefined;

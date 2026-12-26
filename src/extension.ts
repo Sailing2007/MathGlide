@@ -3,6 +3,7 @@ import { SuggestionRanking } from "./core/suggestionRanking";
 import { FieldVisits } from "./editor/fieldVisits";
 import { selectionSpans } from "./core/mathObjects";
 import { precedingRow } from "./core/callFields";
+import { preview as templatePreview } from "./core/reuse";
 import { concisePlan } from "./core/parameterGuide";
 import { ParameterHints,type HintMode } from "./editor/parameterHints";
 import { LiveParameters } from "./editor/liveParameters";
@@ -327,7 +328,7 @@ export class LatexSuiteController implements vscode.Disposable {
 						const live=parameters && manual && ed?.document===doc && ed.selection.active.isEqual(pos)
 							?this.live?.current(ed):undefined;
 						return mathCompletions(doc,pos,source,at,bundle,manual,parameters,live,config.personalizedSuggestions?this.ranking:undefined,
-							manual && config.structureReuse?this.reuse.get(doc):undefined);
+							manual && config.structureReuse?this.reuse.get(doc):undefined,config.structureReuse);
 					}
 				},..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"),
 			vscode.commands.registerCommand("ultraSnips.internal.acceptSuggestion",(key:unknown)=>{
@@ -1073,7 +1074,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		if(selection.isEmpty || !selection.isSingleLine || selection.end.character-selection.start.character>maxInput){return;}
 		const config=getConfig(document), source=document.getText();
 		const start=document.offsetAt(selection.start),end=document.offsetAt(selection.end);
-		return formulaInput(this.repository.templates,source,this.scan(source,end,document,config),config,false,start);
+		return formulaInput(this.repository.templates,source,this.scan(source,end,document,config),config,false,start,undefined,false,this.reuse.get(document)?.saved);
 	}
 
 	private async commitSpace(){
@@ -1144,7 +1145,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 		match??=this.matchSafely(bundle.snippets,input);
 		const field=nested && selection.isEmpty?this.live?.current(editor):undefined;
-		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,nested?this.live?.startFor(editor):undefined,true):undefined;
+		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,nested?this.live?.startFor(editor):undefined,true,this.reuse.get(editor.document)?.saved):undefined;
 		let ok:boolean,advance=false;
 		const series=nested && selection.isEmpty?this.series.get(editor):undefined;
 		const finishSeries=series && result && !result.missing && !result.tabstops.length &&
@@ -2340,8 +2341,13 @@ export class LatexSuiteController implements vscode.Disposable {
 					else{
 						const closing=hintMode!=="off" && fieldStart===undefined && frames.length>0 &&
 							prefix.length>=24 && /[)}]$/.test(prefix) && /[=+-]/.test(prefix);
-						if(closing || prefix.includes("{")){
-							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing);
+						const pattern=hintMode!=="off" && config.structureReuse && /\b(?:same|use) /.test(prefix);
+						if(pattern || closing || prefix.includes("{")){
+							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing || pattern,this.reuse.get(editor.document)?.saved);
+							if(pattern && hint && /\b(?:same|use) /.test(source.slice(hint.start,cursor))){
+								const value=templatePreview(hint);
+								outline=concisePlan(value)??(value.length<=84?value:undefined);
+							}
 							if(closing && hint && !hint.missing && !hint.tabstops.length && hint.finish===cursor &&
 								hint.start>=cursor-prefix.length && !prefix.includes("\n")){
 								outline=concisePlan(source.slice(cursor-prefix.length,hint.start)+hint.insert);

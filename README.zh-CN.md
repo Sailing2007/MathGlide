@@ -226,6 +226,12 @@ limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}
 | `iseq {frac 1 Tjm,i} n +` | 分母依次为 `T_{m,1}`、`T_{m,2}`、`T_{m,n}`，用加号连接 |
 | `iseq Tk1 n ?` | 选中三个逗号，输入一次分号即可全部改成分号 |
 
+**用两个例子续写。** 输入 `pd f x+pd g y+same h z` 后按 **Tab**，第三项保留偏导结构，函数换成 h，变量换成 z。前两项也可以是已经写好的 LaTeX。在第二个加号后调出「公式智能补全」，接受带 □ 的候选，就能逐个改变化项。两个例子须在同层，用相同的 `+`、`-`、逗号或分号连接。在对齐环境中，前两行关系符一致时，第三行也可以写 `&= same h z`。
+
+**自己选变化位置。** 在 `\frac{a}{b}` 中分别选中 a 和 b，运行「将选区记为模板参数」。在同一文档里写 `sqrt {use x y}` 得到 `\sqrt{\frac{x}{y}}`。参数按源码顺序排列。`use . ?` 沿用 a 并选中 b。`same` 取第二例的原值，`use` 取保存的原值。两者都能嵌套，使用单行模板，按 Tab 展开。底栏预览中的 □ 表示仍可修改的位置。
+
+**让序列填一个空位。** `iseq {frac 1 T_{m,?}^{S}} n +` 只变化第二个下标。把 `?` 移到 m 的位置就能变化第一个下标。`iseq {use . ?}` 生成分母依次为 1、2、n 的分式序列。只指定一个独立变化位置，分隔符仍可另填。
+
 预览中，`↳` 表示已沿用，`⇒` 预告当前项，`□` 表示待填，`∅` 表示省略，`×` 表示没有可确认的来源。可以先展开上一项。相邻对齐行也能在相同关系符后复用上一行右侧。来源必须是能完整识别的同类结构，不能跨过无关项。开启参数辅助后，在单独展开的外层模板里也可用 `.` 加 Tab 填当前项。继承只复制对应源码，不会替换其他变量。
 
 在已有的 `a_{1,j},a_{2,j},\ldots,a_{n,j}` 的外层逗号上运行「选择同层相同参数」，可一起改这三个逗号。只识别包含一处省略号和三个相同顶层逗号或分号的序列。重访偏导改完变量后，可在对齐推导里手动调出补全，预览同一改动在积分或求和内部的效果。嵌套位置必须唯一匹配。
@@ -532,7 +538,7 @@ log e frac xjikS kL=frac {\Delta_{fus}Hjm,i k*} R(frac 1 T-frac 1 Tjm,i)
 | `ultraSnips.snippets.compactInput` | 启用组合上下标、分段填参、带参数的短写和后缀 |
 | `ultraSnips.contextualParameters` | 根据已填参数和前文推荐候选，预选可改写的默认值 |
 | `ultraSnips.parameterHints` | 参数提示位置。`auto` 自动、`statusBar` 仅状态栏、`off` 关闭 |
-| `ultraSnips.structureReuse` | 启用选区模板与结构重放，默认开启 |
+| `ultraSnips.structureReuse` | 启用双例续写、选区模板与结构重放，默认开启 |
 | `ultraSnips.personalizedSuggestions` | 按当前公式、近期模板和接受的补全调整候选顺序，默认开启 |
 | `ultraSnips.nearbyHints` | 输入时自动显示公式候选，关闭后可以手动调用 |
 | `ultraSnips.formatOnMathLeave` | 光标离开公式时整理 |

@@ -2,7 +2,7 @@ const v=require('vscode'),assert=require('node:assert/strict');
 module.exports=async function reuse(){
  const run=v.commands.executeCommand;
  const close=()=>run('workbench.action.revertAndCloseActiveEditor');
- const type=async text=>{await run('type',{text});await run('ultraSnips.internal.waitForIdle');};
+ const type=async text=>{await run('workbench.action.focusActiveEditorGroup');await run('type',{text});await run('ultraSnips.internal.waitForIdle');};
  const tab=()=>run('ultraSnips.nestedTab');
  async function open(content){
   const doc=await v.workspace.openTextDocument({language:'markdown',content});
@@ -13,6 +13,7 @@ module.exports=async function reuse(){
  }
  const accept=async ed=>{
   const version=ed.document.version;
+  await run('workbench.action.focusActiveEditorGroup');
   await run('ultraSnips.nearby');
   for(let i=0;i<20 && ed.document.version===version;i++){
    await new Promise(resolve=>setTimeout(resolve,75));
@@ -21,6 +22,14 @@ module.exports=async function reuse(){
   await run('ultraSnips.internal.waitForIdle');
   assert.ok(ed.document.version>version,'suggestion accepted');
  };
+ {
+  const prefix='$\\sqrt{\\frac{1}{x}+\\frac{1}{y}+';
+  const {doc,ed,select,selected}=await open(prefix+'}$');
+  select([prefix.length]);await accept(ed);
+  assert.equal(selected(),'y',doc.getText());
+  await type('z');assert.equal(doc.getText(),prefix+'\\frac{1}{z}}$');
+  await close();
+ }
  {
   const source='$x_{i}^{S}+y_{j}^{S}+z_{j}^{Q}$';
   const {doc,select,selected}=await open(source);
