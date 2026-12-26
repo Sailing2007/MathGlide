@@ -1,4 +1,6 @@
 import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
+import {notation} from "../snippets/notation";
+import {parameterRoles} from "../snippets/parameterRoles";
 import {readObject} from "./mathObjects";
 import {ArrayNode} from "./nodes";
 import type {Snippet} from "./snippets";
@@ -11,12 +13,20 @@ export type Templates=ReadonlyMap<string,Template> & {grid?:(word:string)=>Templ
 
 // Parameter calls use a compact single-line layout even in nested arguments.
 // Build only the requested size. Never run a generator while typing.
-function gridTemplate(word:string,kinds:Map<string,string>,reserved:ReadonlySet<string>):Template|undefined{
+export function gridShape(word:string){
 	const size=/^(mat|pmat|det|cases)([1-9])(?:x([1-9]))?$/.exec(word);
 	if(!size){return;}
-	const env=kinds.get(size[1]+"N");
-	if(!env || (size[3] && (env==="cases" || env==="vmatrix" || size[3]===size[2]))){return;}
-	const rows=Number(size[2]),cols=env==="cases"?2:Number(size[3]??size[2]);
+	const rows=Number(size[2]),cases=size[1]==="cases";
+	const cols=cases?2:Number(size[3]??size[2]);
+	return {rows,cols,cases,kind:size[1],rectangular:!!size[3]};
+}
+
+function gridTemplate(word:string,kinds:Map<string,string>,reserved:ReadonlySet<string>):Template|undefined{
+	const shape=gridShape(word);
+	if(!shape){return;}
+	const {rows,cols,kind,rectangular}=shape;
+	const env=kinds.get(kind+"N");
+	if(!env || (rectangular && (env==="cases" || env==="vmatrix" || rows===cols))){return;}
 	let insert="\\begin{"+env+"} ";
 	const count=rows*cols,tabstops:TabstopSpec[]=[];
 	for(let i=0;i<count;i++){
@@ -223,7 +233,7 @@ function splitCall(text:string,templates:Templates,partial=false){
 	return {t,code,gap,parts,tail,nested};
 }
 
-export type ParameterFrame={code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
+export type ParameterFrame={earlierBlanks?:number;resolvedArgs?:string[];code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
 
 // Read the prefix up to the caret, even inside an unfinished group. Use the
 // same head, compact defaults, index normalization and tokenizer as expansion.
@@ -251,11 +261,47 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 
 export function parameterPath(before:string,templates:Templates){
 	if(!templates.size || !before.includes(" ") || before.endsWith("  ")){return [];}
-	const tail=before.slice(-maxInput);
+	// A closed earlier call must not hide the active term on the right.
+	const line=before.slice(-maxInput);
+	let offset=0;
+	const openings:number[]=[];
+	for(const token of line.matchAll(/\\(?:[a-zA-Z]+|.)|[{}()=]/g)){
+		const ch=token[0];
+		if(ch==="{" || ch==="("){openings.push(token.index);}
+		else if(ch==="}" || ch===")"){openings.pop();}
+		else if(ch==="=" && !openings.length && callAt(line,token.index+1,templates)!==undefined){
+			offset=token.index+1;
+		}
+	}
+	for(const open of openings){
+		if(line[open]==="(" && callAt(line,open+1,templates)!==undefined){offset=open+1;}
+	}
+	const tail=line.slice(offset);
 	for(const match of tail.matchAll(headPattern)){
-		if(before.length>maxInput && !match.index){continue;}
+		if(!offset && before.length>maxInput && !match.index){continue;}
 		const path=frames(tail.slice(match.index),templates,0);
 		if(path.length){
+			// Only resolve the field used as evidence, and never turn the
+			// letters in an unfinished template name into variable choices.
+			const current=path.at(-1)!;
+			// A preceding sibling or the other side of an equation may
+			// contain holes that are no longer on the active call stack.
+			if(line.includes("?") && line.endsWith(current.fragment)){
+				const prior=line.slice(0,line.length-current.fragment.length);
+				if(!/\\(?:text\w*|verb|operatorname)\b/.test(prior)){
+					current.earlierBlanks=prior.match(/(?<= |\?)\?(?=[? }\)+=\-]|$)/g)?.length??0;
+				}
+			}
+			const id=parameterRoles.get(current.code+"."+current.index)?.source;
+			if(id!==undefined && !current.grouped){
+				const raw=current.args[id]??"";
+				const body=raw.startsWith("{") && raw.endsWith("}")?raw.slice(1,-1).trim():"";
+				if(body && head(body.split(" ")[0],templates)){
+					const child=body.length<=192?call(body,0,templates,withGroups(templates,notation,false),1):undefined;
+					current.resolvedArgs=current.args.slice();
+					current.resolvedArgs[id]=child && !child.missing && !child.tabstops.length?child.insert:"";
+				}
+			}
 			const parent=path[0].code==="binom" && nativeSum(tail.slice(0,match.index));
 			return parent?[parent,...path]:path;
 		}
@@ -457,8 +503,35 @@ function mixed(owners:Slot[]):ParameterLayout{
 // A bare replacement script is otherwise invalid as an argument. Only
 // inherit a single atom with the same side already written. Braced input
 // always keeps its literal meaning.
+function referenceIndex(code:string,index:number){
+	if(code==="frac" && index===1){return 0;}
+	const shape=gridShape(code);
+	if(!shape || index<1 || index>=shape.rows*shape.cols){return;}
+	// Stay within the row, except at the first column. Cases always
+	// inherit from the same column, never from the adjacent condition.
+	if(!shape.cases && index%shape.cols){return index-1;}
+	if(index>=shape.cols){return index-shape.cols;}
+}
+
+export function inheritedScript(frame:ParameterFrame,v:Vocabulary):string|undefined{
+	const {code,index,args,fragment}=frame;
+	if(frame.grouped || !/^[jk]/.test(fragment)){return;}
+	const ref=referenceIndex(code,index);
+	if(ref===undefined){return;}
+	let target=args[ref];
+	if(!target){return;}
+	if(/^[jk][a-zA-Z0-9*]/.test(target)){
+		const expanded=inheritedScript({...frame,index:ref,fragment:target},v);
+		if(expanded){target=expanded;}
+	}
+	if(target.startsWith("{") && target.endsWith("}")){target=target.slice(1,-1);}
+	const parsed=parseNotation(target,v);
+	if(parsed?.start===0 && !parsed.missing && !/^[_^]/.test(parsed.insert)){target=parsed.insert;}
+	return siblingScript(target,fragment,v);
+}
+
 function siblingScript(target:string,modifier:string,v:Vocabulary){
-	if(!/^[jk][a-zA-Z0-9*]+$/.test(modifier)){return;}
+	if(!/^[jk][a-zA-Z0-9*]+(?:,[a-zA-Z0-9]+)*$/.test(modifier)){return;}
 	const obj=readObject(target,0,target.length);
 	if(!obj || obj.to!==target.length || obj.fields.length || !obj.scripts.length){return;}
 	const parsed=parseNotation(modifier,v);
@@ -543,8 +616,10 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			value=terms.insert;
 			dots.push(...terms.dots.map(d=>({...d,offset:offset+d.offset})));
 			missing+=terms.missing;
-		}else if(t.label==="frac" && index===1 && values[0] && !values[0].tabstops.length && !atomic(key) && /^[jk]./.test(key)){
-			const inherited=siblingScript(values[0].insert,key,v);
+		}else if(!atomic(key) && /^[jk][a-zA-Z0-9*]/.test(key)){
+			const ref=referenceIndex(t.label,index);
+			const source=ref===undefined?undefined:values[ref];
+			const inherited=source && !source.tabstops.length && siblingScript(source.insert,key,v);
 			if(!inherited){return;}
 			value=inherited;
 		}else if(!atomic(key) && !(t.kind==="grid" && /^[A-Za-z][<>]=?-?\d+(?:\.\d+)?$/.test(key))){return;}

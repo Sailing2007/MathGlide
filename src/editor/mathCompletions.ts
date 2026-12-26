@@ -1,5 +1,5 @@
-import type {Memory} from "./structureReuse";
-import {displayOnly,precedingObject,preview as templatePreview,replay} from "../core/reuse";
+import {replayEdit,type Memory} from "./structureReuse";
+import {displayOnly,precedingObject,preview as templatePreview} from "../core/reuse";
 import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
 import {contextualSuggestions} from "../core/contextSuggestions";
 import type {LiveParameters} from "./liveParameters";
@@ -120,14 +120,19 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	// keeps its normal candidates and replacement range.
 	if(manual && memory && !selected && context.innerMathBounds?.closed){
 		const bounds=context.innerMathBounds;
-		const obj=!live && !semantic && !chain && memory.last && (!prefix || /^[a-zA-Z]$/.test(prefix))
+		const obj=!live && !semantic && !chain && memory.recent?.length && (!prefix || /^[a-zA-Z]$/.test(prefix))
 			?precedingObject(source,{from:bounds.inner_start,to:bounds.inner_end},end):undefined;
-		if(memory.last && obj && doc.positionAt(obj.from).line===pos.line && (!prefix || start===obj.from)){
+		if(memory.recent && obj && doc.positionAt(obj.from).line===pos.line && (!prefix || start===obj.from)){
 			const target=source.slice(obj.from,end);
-			const insert=replay(memory.last,target);
-			if(insert){
-				add(insert,en?"Replay last edit":"重放上次编辑",insert,target+insert);
+			const seen=new Set<string>();
+			for(const op of memory.recent){
+				const insert=replayEdit(op,source,obj);
+				if(!insert || seen.has(insert)){continue;}
+				seen.add(insert);
+				const label=op===memory.recent[0]?(en?"Replay last edit":"重放上次编辑"):(en?"Recent edit":"近期编辑");
+				add(insert,label,insert,target+insert);
 				results[results.length-1].range=new vscode.Range(doc.positionAt(obj.from),pos);
+				if(seen.size===2){break;}
 			}
 		}
 		if(memory.saved && !prefix && (!displayOnly(memory.saved) || context.mathBounds?.mode!=="inlineMath")){

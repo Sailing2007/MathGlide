@@ -4,7 +4,8 @@ import {english} from "../snippets/english";
 import {optionalHints,optionalFirst} from "../snippets/forms";
 import * as vscode from "vscode";
 import type {LiveParameters} from "./liveParameters";
-import type {FieldRole,ParameterFrame} from "../core/parameters";
+import {parameterGuide} from "../core/parameterGuide";
+import {gridShape,type FieldRole,type ParameterFrame} from "../core/parameters";
 import {parameterLabels} from "../snippets/parameterLabels";
 
 export type HintMode="auto"|"statusBar"|"off";
@@ -12,9 +13,9 @@ const gap="\u00a0\u00a0";
 
 type Focus=ReturnType<LiveParameters["focus"]>;
 function cell(frame:FieldRole){
-	const shape=/^(mat|pmat|det|cases)([1-9])(?:x([1-9]))?$/.exec(frame.code);
+	const shape=gridShape(frame.code);
 	if(!shape){return;}
-	const cases=shape[1]==="cases",cols=cases?2:Number(shape[3]??shape[2]);
+	const {cases,cols}=shape;
 	const row=1+Math.floor(frame.index/cols),col=1+frame.index%cols;
 	if(cases){return row+" · "+(vscode.env.language.startsWith("zh")?(col===1?"表达式":"条件"):(col===1?"value":"condition"));}
 	return row+","+col;
@@ -34,13 +35,24 @@ function caption(path:ParameterFrame[],contextual:boolean,focus:Focus,typing:boo
 	const context=visible.length?visible.join(" › ")+" › ":"";
 	const step=focus && focus.total>1?gap+focus.step+"/"+focus.total:"";
 	const next=focus?.next && !typing?" → "+role(focus.next):"";
-	if(position){return [context+current.code+gap,"["+position+"]",step+next];}
-	const names=parameterLabels.get(current.code);
-	if(!names?.[current.index]){return;}
+	const guide=parameterGuide(path,!!focus && !typing)!;
+	const name=position??parameterLabels.get(current.code)?.[current.index];
+	if(!name){return;}
 	const advice=contextual && !current.fragment?frameAdvice(path,notation):undefined;
 	const values=advice?.bound?[advice.bound]:advice?.choices.slice(0,3)??[];
 	const suggestion=values.length?" · "+values.join(" / "):"";
-	if(focus){return [context+(current.head??current.code)+gap,"["+names[current.index]+suggestion+"]",step+next];}
+	if(focus || position || path.length>1 || current.index || current.fragment){
+		const before=guide.filled.length?guide.filled.join(" · ")+gap:"";
+		const value=current.fragment?(guide.inherited?" ⇒ ":" ")+guide.active:suggestion;
+		const ahead=guide.next.map(f=>f.code===current.code?
+			(cell(f)??parameterLabels.get(f.code)?.[f.index]):role(f)).join(" · ");
+		const rest=guide.remaining>guide.next.length?" +"+(guide.remaining-guide.next.length):"";
+		const holes=guide.holes?gap+"□×"+guide.holes:"";
+		const suffix=ahead?" → "+ahead+rest:"";
+		return [context+(current.head??current.code)+gap+before,"["+name+value+"]",holes+suffix+step+next];
+	}
+	const names=parameterLabels.get(current.code);
+	if(!names?.[current.index]){return;}
 	const before=names.slice(0,current.index);
 	const after=names.slice(current.index+1);
 	const optional=optionalHints.get(current.code);
@@ -70,18 +82,18 @@ export class ParameterHints {
 		this.status.dispose();
 		this.field.dispose();
 	}
-	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean,contextual:boolean,focus:Focus,typing:boolean){
-		const parts=mode==="off"?undefined:caption(path,contextual,focus,typing);
+	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean,contextual:boolean,focus:Focus,typing:boolean,outline?:string){
+		const parts=mode==="off"?undefined:outline?["Tab → ",outline,""]:caption(path,contextual,focus,typing);
 		const pieces=vscode.env.language.startsWith("zh")?parts:parts?.map(english);
 		const caret=editor?.selection.active;
 		const line=editor && caret && pieces?editor.document.lineAt(caret.line):undefined;
 		const status=mode==="statusBar" || hasDots || !!(line && caret &&
-			(line.text.length-caret.character>16 || line.text.replace(/[^\x00-\x7f]/g,"xx").length>48));
+			(line.text.length-caret.character>16 || (pieces?.join("").length??0)+line.text.length>86 || line.text.replace(/[^\x00-\x7f]/g,"xx").length>48));
 		// A raw argument is only trustworthy when its literal suffix matches.
 		// Preset or normalized arguments may have no range in the source.
 		let highlight:vscode.Range|undefined;
 		if(mode==="auto" && editor && caret && pieces && line){
-			const fragment=typing?path.at(-1)?.fragment:undefined;
+			const fragment=typing && !outline?path.at(-1)?.fragment:undefined;
 			if(fragment && line.text.slice(0,caret.character).endsWith(fragment)){
 				highlight=new vscode.Range(caret.translate(0,-fragment.length),caret);
 			}else if(!typing && focus && focus.from<focus.to){

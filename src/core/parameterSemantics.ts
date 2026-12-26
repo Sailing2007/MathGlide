@@ -76,7 +76,7 @@ export function frameAdvice(path:ParameterFrame[],v:Parameters<typeof parseNotat
 	const parent=path.at(-2);
 	const bound=parent && parent.index===2 && ["sum","prod"].includes(parent.code)?boundName(parent.code,parent.args[0]??""):undefined;
 	if(!parameterRoles.has(current.code+"."+current.index)){return;}
-	const args=current.args.map(raw=>{
+	const args=(current.resolvedArgs??current.args).map(raw=>{
 		const script=parseNotation(raw,v);
 		return script?.start===0 && !script.missing?script.insert:raw;
 	});

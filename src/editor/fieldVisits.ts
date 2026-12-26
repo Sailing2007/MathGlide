@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import {fieldTarget,refreshGroup,type FieldGroup} from "../core/mathFields";
+import {fieldEdit,visitValues,type FieldEdit,fieldTarget,refreshGroup,type FieldGroup} from "../core/mathFields";
 import type {Span} from "../core/mathObjects";
 import {acceptsMath} from "../core/nearby";
 import type {CursorContext} from "../core/context";
@@ -18,7 +18,7 @@ export class FieldVisits {
 		const keys=zh?"Tab 下一项 · Shift+Tab 上一项 · Esc 结束":"Tab next · Shift+Tab previous · Esc finish";
 		this.hint=vscode.window.setStatusBarMessage("MathGlide  "+(index+1)+"/"+count+"  "+keys);
 	}
-	private visit?:{editor:vscode.TextEditor;group:FieldGroup;index:number;version:number;hints:boolean};
+	private visit?:{editor:vscode.TextEditor;group:FieldGroup;index:number;version:number;hints:boolean;before?:string[];commit?:(edit:FieldEdit)=>void};
 	stop(collapse=false){
 		if(!this.visit){return;}
 		const {editor}=this.visit;
@@ -31,7 +31,7 @@ export class FieldVisits {
 			editor.selection=new vscode.Selection(editor.selection.active,editor.selection.active);
 		}
 	}
-	begin(editor:vscode.TextEditor,at:(offset:number)=>CursorContext,batch:boolean,hints:boolean){
+	begin(editor:vscode.TextEditor,at:(offset:number)=>CursorContext,batch:boolean,hints:boolean,commit?:(edit:FieldEdit)=>void){
 		this.stop();
 		const {document:doc,selection}=editor;
 		const from=doc.offsetAt(selection.start),to=doc.offsetAt(selection.end);
@@ -52,7 +52,7 @@ export class FieldVisits {
 			editor.selections=[active,...matches.filter(m=>m!==active)].map(f=>select(editor,f));
 			return;
 		}
-		this.visit={editor,group,index,version:doc.version,hints};
+		this.visit={editor,group,index,version:doc.version,hints,commit,before:commit?visitValues(doc.getText(),group):undefined};
 		if(hints){this.show(index,group.fields.length);}
 		void vscode.commands.executeCommand("setContext","ultraSnips.visiting",true);
 		editor.selection=select(editor,group.fields[index]);
@@ -112,7 +112,13 @@ export class FieldVisits {
 		}
 		visit.index=Math.max(0,visit.index+direction);
 		const field=group.fields[visit.index];
-		if(!field){this.stop();}
+		if(!field){
+			if(visit.before && visit.commit){
+				const edit=fieldEdit(group,visit.before,visitValues(editor.document.getText(),group));
+				if(edit){visit.commit(edit);}
+			}
+			this.stop();
+		}
 		else if(visit.hints){this.show(visit.index,group.fields.length);}
 		editor.selection=select(editor,field??{from:group.to,to:group.to});
 		editor.revealRange(editor.selection,vscode.TextEditorRevealType.InCenterIfOutsideViewport);

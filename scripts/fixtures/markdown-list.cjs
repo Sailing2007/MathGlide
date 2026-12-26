@@ -32,6 +32,8 @@ exports.run=async()=>{
  console.log('LIST ENTER',JSON.stringify(list.getText()),view.selection.active);
  assert.equal(list.lineAt(view.selection.active).text,'11. ');
  assert.ok(list.getText().endsWith('\n    继续\n11. \n12. 下一项'),list.getText());
+ await run('workbench.action.focusActiveEditorGroup');
+ assert.equal(v.window.activeTextEditor,view);
  await run('undo');
  assert.ok(list.getText().endsWith('\n    继续\n11. 下一项'),list.getText());
  for(const [lead,indent,expected] of [

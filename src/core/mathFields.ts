@@ -153,3 +153,40 @@ export function refreshGroup(source:string,group:FieldGroup){
 	})){return;}
 	return fields;
 }
+
+// A visit records only explicitly committed, small scalar replacements.
+// Unchanged fields and the surrounding expression never enter replay memory.
+type Delta={index:number;before:string;after:string};
+export type FieldEdit={roles:string[];changes:Delta[]};
+const scalar=/^(?:[A-Za-z*]|-?\d{1,6}|[A-Za-z0-9],[A-Za-z0-9])$/;
+export function visitValues(source:string,group:FieldGroup){
+	return group.fields.map(f=>source.slice(f.from,f.to));
+}
+
+export function fieldEdit(group:FieldGroup,before:string[],after:string[]):FieldEdit|undefined{
+	const roles=group.fields.map(f=>f.role);
+	if(before.length!==roles.length || after.length!==roles.length ||
+		!roles.every(r=>/^(?:[_^]\{\}|\\(?:[dt]?frac|binom):[01]|\\sqrt:body|cpd:[0-2])$/.test(r))){return;}
+	const changes:Delta[]=[];
+	for(const [index,value] of before.entries()){
+		if(value===after[index]){continue;}
+		if(!scalar.test(value) || !scalar.test(after[index])){return;}
+		changes.push({index,before:value,after:after[index]});
+	}
+	if(changes.length){return {roles,changes};}
+}
+
+export function applyFieldEdit(edit:FieldEdit,target:string){
+	if(target.length>512 || unsafe.test(target)){return;}
+	const obj=readObject(target,0,target.length);
+	if(!obj || obj.to!==target.length){return;}
+	const fields=parameters(target,obj);
+	if(fields.length!==edit.roles.length || fields.some((f,i)=>f.role!==edit.roles[i])){return;}
+	let result=target;
+	for(const change of edit.changes.slice().reverse()){
+		const {from,to}=fields[change.index];
+		if(target.slice(from,to)!==change.before){return;}
+		result=result.slice(0,from)+change.after+result.slice(to);
+	}
+	return result;
+}

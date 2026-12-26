@@ -22,6 +22,24 @@ module.exports=async function reuse(){
   assert.ok(ed.document.version>version,'suggestion accepted');
  };
  {
+  const source='$x_{i}^{S}+y_{j}^{S}+z_{j}^{Q}$';
+  const {doc,select,selected}=await open(source);
+  select([source.indexOf('S')]);
+  await run('ultraSnips.revisit');
+  assert.equal(selected(),'S');
+  await type('L');await run('ultraSnips.tab');
+  const edited=source.replace('S','L');
+  assert.equal(doc.getText(),edited);
+  select([source.indexOf('+z')]);await run('ultraSnips.replay');
+  assert.equal(doc.getText(),edited.replace('S','L'));
+  await run('undo');assert.equal(doc.getText(),edited);
+  select([source.length-1]);await run('ultraSnips.replay');
+  assert.equal(doc.getText(),edited);
+  select([source.indexOf('+z')]);await run('ultraSnips.clearTemplate');await run('ultraSnips.replay');
+  assert.equal(doc.getText(),edited);
+  await close();
+ }
+ {
   const {doc,ed,select}=await open('$xk2$ $y_{j}$ $u+v$');
   select([4]);await run('ultraSnips.tab');
   const original=doc.getText();

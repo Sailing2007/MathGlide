@@ -1,16 +1,25 @@
 import * as vscode from "vscode";
-import {captureScopes,displayOnly,linkSelected,postfixTemplate,precedingObject,preview,replaySelection} from "../core/reuse";
+import {applyFieldEdit,type FieldEdit} from "../core/mathFields";
+import {captureScopes,displayOnly,linkSelected,postfixTemplate,precedingObject,preview,replayableRange,replaySelection} from "../core/reuse";
 import {acceptsMath} from "../core/nearby";
 import type {CursorContext} from "../core/context";
 import type {ResultInsert} from "../core/nodes";
 import {toVscodeSnippet} from "../core/vscodeSnippet";
 
 const zh=vscode.env.language.startsWith("zh");
-export type Memory={saved?:ResultInsert;last?:ResultInsert};
+type Operation=ResultInsert|FieldEdit;
+export type Memory={saved?:ResultInsert;recent?:Operation[]};
+export function replayEdit(op:Operation,source:string,span:{from:number;to:number}){
+	if("changes" in op){
+		if(replayableRange(source,span)){return applyFieldEdit(op,source.slice(span.from,span.to));}
+		return;
+	}
+	return replaySelection(op,source,span);
+}
 type Choice=vscode.QuickPickItem & {save?:ResultInsert;edits?:string[]};
 export type ReuseAction="choose"|"capture"|"replay"|"insert"|"clear";
 
-// Explicit templates and the most recent postfix live separately. Neither
+// Explicit templates and a bounded edit history live separately. Neither
 // travels across documents, the clipboard, extension storage or telemetry.
 export class StructureReuse {
 	private records=new WeakMap<vscode.TextDocument,Memory>();
@@ -20,7 +29,13 @@ export class StructureReuse {
 
 	remember(doc:vscode.TextDocument,raw:string,insert:string){
 		const last=postfixTemplate(raw,insert);
-		if(last){this.records.set(doc,{...this.get(doc),last});}
+		if(last){this.record(doc,last);}
+	}
+
+	record(doc:vscode.TextDocument,op:Operation){
+		const memory=this.get(doc);
+		const recent=[op,...(memory?.recent??[]).filter(old=>JSON.stringify(old)!==JSON.stringify(op))].slice(0,3);
+		this.records.set(doc,{...memory,recent});
 	}
 
 	async run(editor:vscode.TextEditor,action:ReuseAction,at:(offset:number)=>CursorContext,
@@ -51,13 +66,14 @@ export class StructureReuse {
 		}
 		if(spans.some(s=>s.from===s.to)){return;}
 		if(action!=="capture"){
-			const templates=action==="replay"?[memory?.last??memory?.saved]:[memory?.last,memory?.saved];
+			const recent=memory?.recent??[];
+			const templates=action==="replay"?[recent[0]??memory?.saved]:[...recent,memory?.saved];
 			for(const template of templates){
-				if(!template || template.tabstops.length!==2){continue;}
-				const edits=spans.map(s=>replaySelection(template,source,s));
+				if(!template || ("insert" in template && template.tabstops.length!==2)){continue;}
+				const edits=spans.map(s=>replayEdit(template,source,s));
 				if(!edits.every((value):value is string=>!!value)){continue;}
 				choices.push({label:edits[0],description:zh?"重放到选区":"Replay on selection",
-					detail:preview(template),edits});
+					detail:"changes" in template?template.changes.map(c=>c.before+" → "+c.after).join(" · "):preview(template),edits});
 			}
 		}
 		if(action!=="replay"){

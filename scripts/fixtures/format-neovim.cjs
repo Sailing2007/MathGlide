@@ -3,6 +3,11 @@ exports.run=async()=>{
  const cmd=v.commands.executeCommand, sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const doc=await v.workspace.openTextDocument({language:'markdown',content:'$x=$ and $u=v$'});
  const ed=await v.window.showTextDocument(doc);
+ // Clipboard-free type and undo commands target the focused workbench control.
+ const focus=async()=>{
+  await cmd('workbench.action.focusActiveEditorGroup');
+  assert.equal(v.window.activeTextEditor,ed);
+ };
  await v.extensions.getExtension(process.env.LATEX_SUITE_TEST_ID).activate();
  await v.extensions.getExtension('asvetliakov.vscode-neovim').activate();
  await sleep(2400);
@@ -13,6 +18,7 @@ exports.run=async()=>{
  await sleep(150);
  await cmd('vscode-neovim.lua','vim.cmd.startinsert()');
  await sleep(200);
+ await focus();
  await cmd('default:type',{text:'a+b'});
  await sleep(180);
  console.log('FORMAT insert',doc.getText(),ed.selection.active.character);
@@ -22,12 +28,14 @@ exports.run=async()=>{
  console.log('FORMAT normal',doc.getText(),ed.selection.active.character);
  assert.equal(doc.getText(),'$x = a + b$ and $u=v$');
  assert.equal(doc.getText()[ed.selection.active.character],'b');
+ await focus();
  await cmd('undo');await sleep(150);
  assert.equal(doc.getText(),'$x=a+b$ and $u=v$');
  ed.selection=new v.Selection(0,6,0,6);
  await sleep(150);
  await cmd('vscode-neovim.lua','vim.cmd.startinsert()');
  await sleep(200);
+ await focus();
  await cmd('default:type',{text:'  '});
  await sleep(180);
  assert.equal(doc.getText(),'$x=a+b  $ and $u=v$');

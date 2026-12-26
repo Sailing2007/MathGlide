@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import {applyFieldEdit,fieldEdit,fieldTarget} from "../../core/mathFields";
 import {captureScopes,linkSelected,postfixTemplate,precedingObject,preview,replay,replayableRange,replaySelection} from "../../core/reuse";
 import {toVscodeSnippet} from "../../core/vscodeSnippet";
 
@@ -14,6 +15,21 @@ function capture(s:string,...values:string[]){
 }
 
 suite("Reuse selected math structure",()=>{
+ test("replay only the visited roles with matching old values, atomically",()=>{
+  const s="x_{i}^{S}",start={from:0,to:0};
+  const group=fieldTarget(s,{from:0,to:s.length},start)!.group;
+  const edit=fieldEdit(group,["i","S"],["j","L"])!;
+  assert.equal(applyFieldEdit(edit,"y_{i}^{S}"),"y_{j}^{L}");
+  for(const raw of ["y_{j}^{S}","y^{S}_{i}","y_{i}^{Q}","y_i^S","y_{i}^{S}+z","\\sum_{i}^{S}"]){
+   assert.equal(applyFieldEdit(edit,raw),undefined,raw);
+  }
+  assert.equal(fieldEdit(group,["i","S"],["i","S"]),undefined);
+  assert.equal(fieldEdit(group,["i","S"],["i","a+b"]),undefined);
+  const f="\\frac{x}{n}",frac=fieldTarget(f,{from:0,to:f.length},start)!.group;
+  const denominator=fieldEdit(frac,["x","n"],["x","m"])!;
+  assert.equal(applyFieldEdit(denominator,"\\frac{a+b}{n}"),"\\frac{a+b}{m}");
+  assert.equal(applyFieldEdit(denominator,"\\binom{a}{n}"),undefined);
+ });
  test("offer inner and outer scopes without flattening a nested integral",()=>{
   const s="\\int_{0}^{1} \\frac{\\sqrt{x_{k}^{2}+1}}{1+t^{2}}\\,\\mathrm{d}t";
   const options=capture(s,"k").map(preview);

@@ -82,11 +82,13 @@ Press **Ctrl+.** on macOS or **Ctrl+Alt+.** on Windows and Linux. With a selecti
 2. In an empty equation in the same document, press the same shortcut, choose the temporary template and press **Enter**. Type `vk2` and press **Tab** to expand the index to `v^{2}` and select the final `t`. The denominator keeps its own `t`. To change both together, select both when saving and choose **Link selected symbols**.
 3. Select a whole fraction to expose its numerator and denominator. Selections can span matrix cells. Insert multiline templates in display math. Templates support up to 16 selections and 2048 UTF-16 code units. Linked and multiline fields use native snippet navigation.
 
+**Repeat a field change.** Run **Revisit Math Parameters** on the first `S` in `x_{i}^{S}+y_{j}^{S}`. Type `L` and press Tab to finish the visit. At the end of the second term, run **Replay last structural edit** to get `y_{j}^{L}`. Open suggestions manually to preview up to two applicable edits. Only simple changes such as single letters, short integers or paired indices are retained on Tab exit. Each changed field must have the same role, position and original value. The operation skips `y_{j}^{Q}`. Esc ends tracking without reverting your typing.
+
 **Replay a modifier.** Expand `xk2` with **Tab**, then open suggestions after `y_{j}` to pick `y_{j}^{2}`. Select the entire sum `u+v` to replay as `\left(u+v\right)^{2}`. Select its terms separately and run **Replay last structural edit** to get `u^{2}+v^{2}`. Undo once to restore both. Replay recognizes specific postfix operations and keeps your saved template separate.
 
 **Move straight to a blank.** With the caret marked by | in `\sqrt[3|]{}` or `x_{i|}^{}`, one **Tab** enters the empty radicand or exponent. Filled arguments keep their stops.
 
-Each open document holds one explicit template and one modifier in memory. Run **Clear template and replay in this document**, close the document or disable the setting to discard them.
+Each open document holds one explicit template and up to three recent reusable edits in memory. Run **Clear template and replay in this document**, close the document or disable the setting to discard them.
 
 ## Subscripts, superscripts and accents
 
@@ -204,6 +206,10 @@ log e frac xjikS kL=frac {\Delta_{fus}Hjm,i k*} R(frac 1 T-frac 1 Tjm,i)
 You can also press Tab after `=`, after `R` and after the closing parenthesis. When typing character by character, `;D jfus` saves a few keys. For a single symbol with a superscript, `kL` in the denominator copies the numerator and replaces its superscript. The same rule applies to subscripts. Use `{kL}` for literal text. Native groups such as `\frac{xji kS}{xji kL}` work too. Only an explicit Tab combines terms on the current line or in a selection. Inside an unfinished group, expand the last shortcut first.
 
 **Keep your place.** Try `mat2 {int01 {frac ? n-frac 1 m} t} ? {sum1n aji} 1`. The hint follows the top left cell into the integrand and the numerator. It shows step 1/2 and the next cell. Type `t` and press Tab to go straight to the top right cell. Auto mode highlights the active argument and moves hints to the status bar on long lines. Set `ultraSnips.parameterHints` to `statusBar` for text alone or `off` to hide hints. Suggested values have a separate switch.
+
+**Read the structure while typing.** After `mat2 {int01 {frac ? ` (including the trailing space), `[denominator]` marks the active field. `□×1` counts an earlier blank. `→ int·variable · mat2·1,2 +2` names the next two fields and counts the rest. Hints show at most two recent argument values. When a longer equation or sum closes and can expand in full, `Tab →` previews compact source. Continue typing to update it.
+
+**Reuse scripts in a grid.** Type `mat2 xj1kS kL j2 kL` and press Tab, or expand `mat2 ? ? ? ?` and fill those four fields in order. The first row contains `x_{1}^{S}` and `x_{1}^{L}`, the second `x_{2}^{S}` and `x_{2}^{L}`. Reuse looks left within a row and up at the start of a row. Cases always look up in the same column. The `⇒` hint previews a replacement only when the single source symbol already has that script. Explicit values take precedence. Live fields use contextual parameter assistance, enabled by default.
 
 **Leave fields inside powers, matrices and cases.** Group child calls with braces. **Tab** visits the unfilled fields in order.
 

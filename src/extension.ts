@@ -2,11 +2,12 @@ import { StructureReuse,type ReuseAction } from "./editor/structureReuse";
 import { SuggestionRanking } from "./core/suggestionRanking";
 import { FieldVisits } from "./editor/fieldVisits";
 import { selectionSpans } from "./core/mathObjects";
+import { concisePlan } from "./core/parameterGuide";
 import { ParameterHints,type HintMode } from "./editor/parameterHints";
 import { LiveParameters } from "./editor/liveParameters";
 import { frameAdvice } from "./core/parameterSemantics";
 import { notation } from "./snippets/notation";
-import { maxInput,parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
+import { inheritedScript,maxInput,parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
 import { NotationHints, formulaInput, notationEnabled } from "./editor/notation";
 import { mathCompletions } from "./editor/mathCompletions";
 import { acceptsMath } from "./core/nearby";
@@ -908,9 +909,10 @@ export class LatexSuiteController implements vscode.Disposable {
 		if (!match) {
 			return false;
 		}
-		// Keep a whole lower-bound shortcut intact until Tab, just as in
-		// compact input. In all other fields x1 remains a numeric subscript.
-		if(this.live?.current(editor)?.lower){return false;}
+		// A live j2/k2 can replace an existing script. Do not let the
+		// numeric subscript rule split it before the explicit Tab.
+		const field=this.live?.current(editor),frame=field?.path.at(-1);
+		if(field?.lower || (frame && inheritedScript(frame,notation))){return false;}
 		// Consume a tracked HTML-style auto-close only when the expansion
 		// replaces its opener. An unrelated comparison to the right survives.
 		const consumesClose = !options.autoClosedPair && source[match.replaceStart] === "<" &&
@@ -1134,9 +1136,11 @@ export class LatexSuiteController implements vscode.Disposable {
 		let ok:boolean,advance=false;
 		let templateKey:string|undefined;
 		let operation:{start:number;insert:string}|undefined;
-		if(field?.lower && acceptsMath(context)){
+		const frame=field?.path.at(-1);
+		const replacement=field?.lower??(frame && !triggerKey && inheritedScript(frame,notation));
+		if(field && replacement && acceptsMath(context)){
 			advance=true;
-			ok=await this.applyPlan(editor,{start:field.from,end:field.end,replacement:{insert:field.lower,tabstops:[]}},
+			ok=await this.applyPlan(editor,{start:field.from,end:field.end,replacement:{insert:replacement,tabstops:[]}},
 				config,expectedVersion,expectedSelection,"notation",{nested});
 		}else if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
 			if(!("code" in result) && !result.tabstops.length && !result.missing){operation=result;}
@@ -1692,6 +1696,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		const editor=vscode.window.activeTextEditor;
 		if(!editor || !isSupportedDocument(editor.document)){return;}
 		const doc=editor.document,config=getConfig(doc),version=doc.version,generation=this.configurationGeneration;
+		if(action==="clear"){this.visits.stop();}
 		if(action!=="clear" && (!config.enabled || !config.structureReuse)){return;}
 		const selections=editor.selections,source=doc.getText(),key=doc.uri.toString();
 		const current=()=>!this.disposed && !doc.isClosed && editor===vscode.window.activeTextEditor &&
@@ -1717,7 +1722,8 @@ export class LatexSuiteController implements vscode.Disposable {
 		const doc=editor.document,config=getConfig(doc);
 		if(!config.enabled){return;}
 		const source=doc.getText();
-		this.visits.begin(editor,offset=>this.scan(source,offset,doc,config),batch,config.parameterHints!=="off");
+		this.visits.begin(editor,offset=>this.scan(source,offset,doc,config),batch,config.parameterHints!=="off",
+			config.structureReuse?edit=>this.reuse.record(doc,edit):undefined);
 	}
 
 	private returnToMath(): boolean {
@@ -2290,6 +2296,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		let inMatrix = false, listContinuation=false, inMath=false,canCommit=false;
 		let hint:ReturnType<typeof formulaInput>;
 		let frames:ParameterFrame[]=[];
+		let outline:string|undefined;
 		let hintMode:HintMode="off",contextual=false;
 		if (this.usableEditor(editor) && editor.selection.isEmpty) {
 			const config = getConfig(editor.document);
@@ -2310,7 +2317,17 @@ export class LatexSuiteController implements vscode.Disposable {
 					contextual=config.contextualParameters;
 					if(hintMode!=="off"){frames=parameterPath(prefix,this.repository.templates);}
 					if(source[cursor-1]===" "){canCommit=!!formulaInput(this.repository.templates,source,context,config,true);}
-					else if(source.slice(Math.max(0,cursor-maxInput),cursor).includes("{")){hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart);}
+					else{
+						const closing=hintMode!=="off" && fieldStart===undefined && frames.length>0 &&
+							prefix.length>=24 && /[)}]$/.test(prefix) && /[=+-]/.test(prefix);
+						if(closing || prefix.includes("{")){
+							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing);
+							if(closing && hint && !hint.missing && !hint.tabstops.length && hint.finish===cursor &&
+								hint.start>=cursor-prefix.length && !prefix.includes("\n")){
+								outline=concisePlan(source.slice(cursor-prefix.length,hint.start)+hint.insert);
+							}
+						}
+					}
 				}
 				listContinuation=!!afterListFormula(editor,context,offset=>this.scan(source,offset,editor.document,config));
 				inMatrix = config.matrixShortcuts.enabled && getMatrixScope(context, config.matrixShortcuts) !== null;
@@ -2333,7 +2350,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 		await vscode.commands.executeCommand("setContext","ultraSnips.liveParameter",!!live);
 		this.hints.show(editor,hint);
-		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual,focus,typing);
+		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual,focus,typing,outline);
 		await vscode.commands.executeCommand("setContext","ultraSnips.selectedNotation",
 			!!(this.usableEditor(editor) && !editor.selection.isEmpty && this.selectedNotation(editor)));
 		await vscode.commands.executeCommand("setContext","ultraSnips.canCommit",canCommit);

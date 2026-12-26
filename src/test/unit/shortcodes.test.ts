@@ -2,6 +2,7 @@ import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
 import {parameterLabels} from "../../snippets/parameterLabels";
+import {concisePlan,parameterGuide} from "../../core/parameterGuide";
 import {expressionInput} from "../../core/expressionInput";
 import {fieldTrail,scriptInput,parameterTemplates,parseParameters,parameterPath,withGroups} from "../../core/parameters";
 import {notation} from "../../snippets/notation";
@@ -60,6 +61,38 @@ suite("Short math codes",()=>{
   const joined=expressionInput("frac ? n+frac ? m",templates,notation)!;
   assert.deepEqual(joined.tabstops.map(t=>t.index[0]),[0,1,2]);
   assert.deepEqual(joined.layout?.owners?.map(o=>o.index),[0,0]);
+ });
+ test("a compact guide distinguishes prior blanks from future slots and follows the active term",()=>{
+  const guide=(s:string)=>parameterGuide(parameterPath(s,templates))!;
+  const nested=guide("mat2 {int01 {frac ? ");
+  assert.deepEqual(nested.next,[{code:"int",index:3},{code:"mat2",index:1}]);
+  assert.equal(nested.holes,1);
+  assert.equal(guide("mat2 {int01 {frac ? n-frac 1 ").holes,1);
+  assert.equal(guide("frac ? x=frac ? ").holes,2);
+  assert.equal(guide("frac ??").holes,1);
+  assert.equal(nested.remaining,4);
+  assert.equal(guide("mat2 {int01 {frac ? n} t} ? {sum1n aji} ").holes,2);
+  const s="log e frac xjikS kL=frac {\\Delta_{fus}Hjm,i k*} R(frac 1 T-frac 1 Tjm,i";
+  assert.equal(guide(s).active,"T_{m,i}");
+  assert.deepEqual(guide(s).filled,["1"]);
+  const ready=expressionInput(s+")",templates,withGroups(templates,notation))!;
+  assert.equal(concisePlan(ready.insert),"ln frac{x_i^S}{x_i^L}=frac{Δ_{fus}H_{m,i}^*}{R}(frac{1}{T}-frac{1}{T_{m,i}})");
+  assert.equal(concisePlan("x".repeat(513)),undefined);
+  assert.equal(concisePlan("\\text{a long literal text argument}"),undefined);
+ });
+ test("script inheritance uses only a known sibling with the same script",()=>{
+  const s="mat2 xj1kS kL j2 kL";
+  const guide=parameterGuide(parameterPath(s,templates))!;
+  assert.deepEqual(guide.filled,["…","x_1^L","x_2^S"]);
+  assert.equal(guide.active,"x_2^L");
+  assert.equal(guide.inherited,true);
+  assert.equal(params(s)?.insert,"\\begin{bmatrix} x_{1}^{S} & x_{1}^{L} \\\\ x_{2}^{S} & x_{2}^{L} \\end{bmatrix}");
+  assert.equal(params("cases2 xjikS k>0 kL {k\\le0}")?.insert,"\\begin{cases} x_{i}^{S} & k>0 \\\\ x_{i}^{L} & k\\le0 \\end{cases}");
+  assert.equal(params("frac xjikS jm,i")?.insert,"\\frac{x_{i}^{S}}{x_{m,i}^{S}}");
+  assert.equal(params("mat2 xji {jj} {jk} {jl}")?.insert,"\\begin{bmatrix} x_{i} & jj \\\\ jk & jl \\end{bmatrix}");
+  for(const raw of ["mat2 xji kL","mat2 ? jj","cases2 xji jj","frac {a+b} kL"]){
+   assert.equal(params(raw),undefined,raw);
+  }
  });
  test("grid calls preserve row order, dimensions and the stops of nested cells",()=>{
   assert.equal(params("mat2x3 1 2 3 4 5 6")?.insert,"\\begin{bmatrix} 1 & 2 & 3 \\\\ 4 & 5 & 6 \\end{bmatrix}");
@@ -177,6 +210,10 @@ suite("Short math codes",()=>{
    const {start}=nearbyTerms(source,p,ctx.at);
    return contextualSuggestions(source,ctx.at(p),source.slice(start,p),templates,ctx.at,manual)?.items;
   }
+  assert.deepEqual(choices("int01 {frac 1 T} "),["T"]);
+  assert.deepEqual(choices("int01 {frac 1 T-frac 1 U} "),["T","U"]);
+  assert.equal(choices("int01 {frac ? n} "),undefined);
+  assert.equal(choices("int01 {frac 1} "),undefined);
   assert.deepEqual(choices("int01 f(t,u) "),["t","u"]);
   assert.deepEqual(choices("pd F(x_{i}) "),["x_{i}"]);
   assert.deepEqual(choices("cpd G(T,p) T "),["p"]);

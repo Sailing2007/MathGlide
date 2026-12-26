@@ -98,6 +98,17 @@ module.exports=async function thermo(){
   await type('n');await next();assert.equal(state(),'$e^{\\frac{x_{i}}{n}}§$');
   await close();
  }
+ for(const live of [false,true]){
+  const state=await open(live?'$mat2 ? ? ? ?§$':'$mat2 xj1kS kL j2 kL§$');
+  await tab();
+  if(live){
+   for(const text of ['xj1kS','kL','j2','kL']){await type(text);await next();}
+   assert.ok(state().includes('x_{2}^{L}§'),state());
+   await next();
+  }
+  assert.equal(state(),'$\\begin{bmatrix} x_{1}^{S} & x_{1}^{L} \\\\ x_{2}^{S} & x_{2}^{L} \\end{bmatrix}§$');
+  await close();
+ }
  {
   const state=await open('$mat2 {int01 {frac ? n-frac 1 m} t} ? {sum1n aji} 1§$');
   await tab();assert.ok(state().includes('\\frac{§}{n}-\\frac{1}{m}'),state());
