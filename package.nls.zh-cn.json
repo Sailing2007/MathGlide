@@ -13,6 +13,8 @@
   "ultraSnips.openSettings": "打开设置",
   "ultraSnips.tab": "按上下文使用 Tab",
   "ultraSnips.nestedTab": "展开或跳转",
+  "ultraSnips.revisit": "重访公式参数",
+  "ultraSnips.selectMatching": "选择同层相同参数",
   "ultraSnips.nearby": "公式智能补全",
   "ultraSnips.find": "查询公式缩写",
   "ultraSnips.format": "整理当前公式",

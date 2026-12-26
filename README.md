@@ -53,6 +53,16 @@ Place the caret after i in `\frac{x_{i}+1}{\sqrt{y}}`. Repeat VS Code’s **Expa
 
 Press **Control+Shift+Command+Right** on macOS or **Shift+Alt+Right** on Windows/Linux. Use Left instead of Right to shrink. Other language extensions may contribute intermediate ranges.
 
+### Revisit arguments and edit repeated expressions
+
+Right-click inside an existing equation or search for MathGlide in the Command Palette.
+
+- **Revisit Math Parameters** selects the current argument. In `\frac{x+1}{n}`, replace the numerator, press **Tab** to select n and **Shift+Tab** to go back. Tab after the last field exits. **Esc** ends the visit. Moving between fields leaves the source unchanged. Try roots, scripts and constrained derivatives too. The status bar shows progress unless parameter hints are off.
+- **Select Matching Math Parameters** on the first i in `x_{i}+y_{i}+z^{i}` selects both subscripts. Check the selections, then type j to get `x_{j}+y_{j}+z^{i}`. Undo once to restore both. Matching uses the same literal value, role and brace style within one sibling group. Row breaks, cell delimiters and operators such as sums separate groups. Press Esc to dismiss multiple cursors.
+- **Edit changed fields** appears in manual suggestions. In `aligned`, write `a &= x_{1}+b \\` and `b &= x_{2}+b \\` on separate lines. After `c &= `, press **Control+.** (Windows/Linux **Ctrl+Alt+.**), choose `x_{□}+b` and type 3 to get `x_{3}+b`. The square appears only in the preview. You can also expand `cpd G T p` and `cpd H T p`, then type `cpd` and open suggestions to change just the function.
+
+MathGlide compares two compatible examples in this document and offers at most one temporary pattern. Each changed field stays independent. For nearby terms, **Edit** takes precedence when both choices have identical stops. Incomplete groups or unfamiliar macros may be skipped.
+
 ## Subscripts, superscripts and accents
 
 Use `j` for a subscript and `k` for a superscript. One space starts a new segment. Braces group nested segments. Press **Tab** to expand the expression.

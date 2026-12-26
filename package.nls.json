@@ -13,6 +13,8 @@
   "ultraSnips.openSettings": "Open Settings",
   "ultraSnips.tab": "Contextual Tab",
   "ultraSnips.nestedTab": "Expand or jump",
+  "ultraSnips.revisit": "Revisit Math Parameters",
+  "ultraSnips.selectMatching": "Select Matching Math Parameters",
   "ultraSnips.nearby": "Math suggestions",
   "ultraSnips.find": "Find snippet",
   "ultraSnips.format": "Format current equation",

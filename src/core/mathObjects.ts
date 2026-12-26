@@ -1,7 +1,7 @@
 // Source coordinates are UTF-16 offsets. Only complete, local objects can
 // become editable fields. Unrecognized commands keep their original spelling.
-type Span = {from:number; to:number};
-type ObjectRange = Span & { fields:Span[]; scripts:Span[] };
+export type Span = {from:number; to:number};
+export type ObjectRange = Span & { fields:Span[]; scripts:Span[] };
 const arity = new Map([
 	["frac",2],["dfrac",2],["tfrac",2],["binom",2],["sqrt",1],
 	["vec",1],["hat",1],["widehat",1],["widetilde",1],["overline",1],
@@ -27,7 +27,7 @@ function group(source:string,open:number,end:number):Span|undefined {
 	}
 }
 
-function atomEnd(source:string,start:number,end:number){
+export function atomEnd(source:string,start:number,end:number){
 	if(start>=end){return start;}
 	if(source[start]==="\\"){
 		let i=start+1;

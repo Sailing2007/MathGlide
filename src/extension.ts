@@ -1,3 +1,4 @@
+import { FieldVisits } from "./editor/fieldVisits";
 import { selectionSpans } from "./core/mathObjects";
 import { ParameterHints,type HintMode } from "./editor/parameterHints";
 import { parameterPath,type ParameterFrame } from "./core/parameters";
@@ -107,6 +108,7 @@ export class LatexSuiteController implements vscode.Disposable {
 	private readonly disposables: vscode.Disposable[] = [];
 	private readonly mathStops = new WeakMap<vscode.TextDocument,MathStops>();
 	private readonly pairedBrackets = new WeakMap<vscode.TextDocument, PairedBrackets>();
+	private readonly visits=new FieldVisits();
 	private readonly formatter:ReturnType<typeof registerFormatter>;
 	private exiting?: vscode.TextEditor;
 	private exitPoint?: {editor:vscode.TextEditor; inside:number; outside:number};
@@ -168,8 +170,12 @@ export class LatexSuiteController implements vscode.Disposable {
 					this.lastScan = undefined;
 				}
 			}),
-			vscode.workspace.onDidChangeTextDocument((event) => this.handleDocumentChange(event)),
+			vscode.workspace.onDidChangeTextDocument((event) => {
+				this.visits.change(event);
+				this.handleDocumentChange(event);
+			}),
 			vscode.window.onDidChangeActiveTextEditor((editor) => {
+				this.visits.stop();
 				this.exitPoint = undefined;
 				this.series = new WeakMap();
 				if (editor) {
@@ -181,11 +187,13 @@ export class LatexSuiteController implements vscode.Disposable {
 				if (event.kind !== vscode.TextEditorSelectionChangeKind.Command && event.kind !== undefined && this.exitPoint?.editor === event.textEditor && !this.canReturn(event.textEditor)) {
 					this.exitPoint = undefined;
 				}
+				this.visits.selectionChanged(event);
 				this.rememberEditorSelection(event.textEditor);
 				void this.refreshContextKeys();
 			}),
 			vscode.workspace.onDidChangeConfiguration((event) => {
 				if (event.affectsConfiguration("ultraSnips")) {
+					this.visits.stop();
 					this.configurationGeneration += 1;
 					this.documentSnapshots.clear();
 					this.editorSelections.clear();
@@ -227,6 +235,9 @@ export class LatexSuiteController implements vscode.Disposable {
 					editor.selection = new vscode.Selection(pos, pos);
 				}
 			}),
+			vscode.commands.registerCommand("ultraSnips.revisit",()=>this.visitFields(false)),
+			vscode.commands.registerCommand("ultraSnips.selectMatching",()=>this.visitFields(true)),
+			vscode.commands.registerCommand("ultraSnips.internal.stopVisit",()=>this.visits.stop(true)),
 			vscode.commands.registerCommand("ultraSnips.returnToMath", () => this.returnToMath()),
 			vscode.commands.registerCommand("ultraSnips.nestedTab", () => this.nestedTab()),
 			vscode.languages.registerSelectionRangeProvider(["markdown","latex","quarto","rmd"],{
@@ -315,6 +326,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			return;
 		}
 		this.disposed = true;
+		this.visits.stop();
 		this.configurationGeneration += 1;
 		this.shutdown.cancel();
 		this.shutdown.dispose();
@@ -1519,10 +1531,20 @@ export class LatexSuiteController implements vscode.Disposable {
 		return bounds ? stops.nearest(cursor,bounds,-1) : null;
 	}
 
+	private visitFields(batch:boolean){
+		const editor=vscode.window.activeTextEditor;
+		if(!this.usableEditor(editor)){return;}
+		const doc=editor.document,config=getConfig(doc);
+		if(!config.enabled){return;}
+		const source=doc.getText();
+		this.visits.begin(editor,offset=>this.scan(source,offset,doc,config),batch,config.parameterHints!=="off");
+	}
+
 	private returnToMath(): boolean {
 		const editor = vscode.window.activeTextEditor;
 		const point = this.exitPoint;
 		if (!editor) {return false;}
+		if(this.visits.move(editor,-1)){return true;}
 		const target=point && this.canReturn(editor) ? point.inside : this.previousStop(editor);
 		if (target===null) {return false;}
 		this.exitPoint = undefined;
@@ -1545,6 +1567,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			await vscode.commands.executeCommand(fallback);
 			return;
 		}
+		if(!editor.selection.isEmpty && this.visits.move(editor,1)){return;}
 		const commandVersion = editor.document.version;
 		const commandSelection = captureSelection(editor);
 		const commandConfiguration = this.configurationGeneration;
@@ -1559,6 +1582,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				return;
 			}
 		}
+		if(this.visits.move(editor,1)){return;}
 		if (!editor.selection.isEmpty) {
 			await vscode.commands.executeCommand(fallback);
 			return;
@@ -2109,6 +2133,10 @@ export class LatexSuiteController implements vscode.Disposable {
 				listContinuation=!!afterListFormula(editor,context,offset=>this.scan(source,offset,editor.document,config));
 				inMatrix = config.matrixShortcuts.enabled && getMatrixScope(context, config.matrixShortcuts) !== null;
 			}
+		}
+		if(this.usableEditor(editor) && !editor.selection.isEmpty){
+			const doc=editor.document,config=getConfig(doc);
+			inMath=config.enabled && acceptsMath(this.scan(doc.getText(),doc.offsetAt(editor.selection.start),doc,config));
 		}
 		this.hints.show(editor,hint);
 		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing);

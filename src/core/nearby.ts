@@ -101,18 +101,23 @@ export function termCommands(value:string){
 }
 
 // Only offered by manual completion in an empty aligned right-hand cell.
-export function previousRight(source:string,context:CursorContext){
+export function previousRight(source:string,context:CursorContext,rows:1|2=1){
 	const env=context.environments[0],cursor=context.offset;
 	if(!acceptsMath(context) || context.macros.length || !env?.closed ||
 		!["align","align*","aligned"].includes(env.name)){return;}
-	const line=source.lastIndexOf("\n",cursor-1)+1;
+	let line=source.lastIndexOf("\n",cursor-1)+1;
 	if(line<=env.inner_start || cursor-line>1024){return;}
 	const next=source.indexOf("\n",cursor);
 	const tail=source.slice(cursor,Math.min(env.inner_end,next<0?source.length:next));
 	if(!/^\s*(?:\\\\)?\s*$/.test(tail) || alignedRight(source.slice(line,cursor))!==""){return;}
-	const start=Math.max(env.inner_start,source.lastIndexOf("\n",line-2)+1);
-	if(line-start>1024){return;}
-	const row=source.slice(start,line-1).trimEnd();
-	if(!row.endsWith("\\\\")){return;}
-	return alignedRight(row.slice(0,-2)) || undefined;
+	for(let n=0;n<rows;n++){
+		const start=Math.max(env.inner_start,source.lastIndexOf("\n",line-2)+1);
+		if(line<=start || line-start>1024){return;}
+		const row=source.slice(start,line-1).trimEnd();
+		if(!row.endsWith("\\\\")){return;}
+		const rhs=alignedRight(row.slice(0,-2));
+		if(!rhs){return;}
+		if(n===rows-1){return rhs;}
+		line=start;
+	}
 }

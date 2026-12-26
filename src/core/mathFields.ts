@@ -1,0 +1,125 @@
+import {atomEnd,partialFields,readObject,type ObjectRange,type Span} from "./mathObjects";
+import type {ResultInsert} from "./nodes";
+
+type Field=Span & {role:string};
+export type FieldGroup=Span & {fields:Field[]};
+const binder=/^\\(?:sum|prod|int|iint|iiint|lim|forall|exists)$/;
+const unsafe=/[%$#\r\n]|\\\\|\\(?:text\w*|begin|end|label|url|href|operatorname|ce|pu|input|include|def|write|tag|html)\b/;
+
+function parameters(s:string,obj:ObjectRange):Field[]{
+	const partial=partialFields(s,obj);
+	if(partial){return partial.map((field,i)=>({...field,role:"cpd:"+i}));}
+	const head=s.slice(obj.from,atomEnd(s,obj.from,obj.to));
+	const fields:Field[]=[];
+	// A bare brace group may belong to an unknown command.
+	if(head!=="{"){
+		for(const [i,f] of obj.fields.entries()){
+			const slot=head==="\\sqrt" && s[f.from-1]==="{"?"body":String(i);
+			fields.push({...f,role:head+":"+slot});
+		}
+	}
+	for(const f of obj.scripts){
+		const braced=s[f.from-1]==="{";
+		const marker=s[f.from-(braced?2:1)];
+		fields.push({...f,role:(binder.test(head)?head:"")+marker+(braced?"{}":"")});
+	}
+	return fields;
+}
+
+// Keep fields of different parent arguments in separate sibling lists.
+// Logical rows, cells and binding operators also delimit a batch selection.
+function siblings(s:string,range:Span){
+	const groups:(FieldGroup & {scope:number})[]=[];
+	let scope=0;
+	for(let i=range.from;i<range.to;){
+		const ch=s[i];
+		if(ch==="%" || ch==="$" || "})]".includes(ch)){break;}
+		const end=atomEnd(s,i,range.to);
+		const head=s.slice(i,end);
+		if(ch==="&" || head==="\\\\" || binder.test(head)){scope++;}
+		const obj=readObject(s,i,range.to);
+		if(!obj && "{[(".includes(ch)){break;}
+		if(obj && (obj.fields.length || obj.scripts.length)){
+			const fields=parameters(s,obj);
+			if(fields.length && !unsafe.test(s.slice(i,obj.to))){
+				groups.push({from:i,to:obj.to,fields,scope});
+			}
+		}
+		i=obj?.to??end;
+	}
+	return groups;
+}
+
+export function fieldTarget(s:string,bounds:Span,selection:Span){
+	if(bounds.to-bounds.from>16384 || selection.from<bounds.from || selection.to>bounds.to){return;}
+	let result;
+	for(let depth=0;depth<24;depth++){
+		const groups=siblings(s,bounds);
+		const group=groups.find(g=>g.from<=selection.from && selection.to<=g.to);
+		if(!group){break;}
+		const index=group.fields.findIndex(f=>f.from<=selection.from && selection.to<=f.to);
+		if(result && index<0){break;}
+		const active=group.fields[index];
+		const matches:Span[]=[];
+		if(active && active.from<active.to){
+			const text=s.slice(active.from,active.to);
+			for(const candidate of groups){
+				if(candidate.scope!==group.scope){continue;}
+				for(const f of candidate.fields){
+					if(f.role===active.role && s.slice(f.from,f.to)===text){matches.push(f);}
+				}
+			}
+		}
+		result={group,index:Math.max(0,index),matches};
+		if(!active || (selection.from===active.from && selection.to===active.to)){break;}
+		bounds=active;
+	}
+	return result;
+}
+
+// Compare literal source outside the fields. Descend only through
+// matching layouts, keeping edits in the newest example independent.
+function differences(a:string,b:string,depth:number):Span[]|undefined {
+	if(depth>8 || unsafe.test(a) || unsafe.test(b)){return;}
+	const left=siblings(a,{from:0,to:a.length}).flatMap(g=>g.fields);
+	const right=siblings(b,{from:0,to:b.length}).flatMap(g=>g.fields);
+	if(!left.length || left.length!==right.length){return;}
+	let x=0,y=0;
+	const delta:Span[]=[];
+	for(const [i,f] of left.entries()){
+		const other=right[i];
+		if(f.role!==other.role || a.slice(x,f.from)!==b.slice(y,other.from)){return;}
+		const current=a.slice(f.from,f.to),previous=b.slice(other.from,other.to);
+		if(!current || !previous){return;}
+		if(current!==previous){
+			const nested=differences(current,previous,depth+1);
+			if(nested?.length){
+				for(const part of nested){delta.push({from:f.from+part.from,to:f.from+part.to});}
+			}else{delta.push({from:f.from,to:f.to});}
+		}
+		x=f.to;
+		y=other.to;
+	}
+	return a.slice(x)===b.slice(y)?delta:undefined;
+}
+
+export function changePattern(insert:string,example:string):ResultInsert|undefined {
+	if(insert===example || insert.length>512 || example.length>512){return;}
+	const changes=differences(insert,example,0);
+	if(!changes?.length || changes.length>8){return;}
+	changes.push({from:insert.length,to:insert.length});
+	return {insert,tabstops:changes.map(({from,to},i)=>({from,to,index:[i]}))};
+}
+
+// Validate the original object after typing. Even if the new field contains
+// another expression, Tab still belongs to the original set of siblings.
+export function refreshGroup(source:string,group:FieldGroup){
+	const obj=readObject(source,group.from,group.to);
+	if(!obj || obj.to!==group.to || unsafe.test(source.slice(group.from,group.to))){return;}
+	const fields=parameters(source,obj);
+	if(fields.length!==group.fields.length || fields.some((f,i)=>{
+		const old=group.fields[i];
+		return old.role!==f.role || old.from!==f.from || old.to!==f.to;
+	})){return;}
+	return fields;
+}

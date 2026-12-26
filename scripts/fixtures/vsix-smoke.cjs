@@ -23,6 +23,7 @@ exports.run = async () => {
   console.log("NATIVE COMPLETION PASS");
  }
  await require("./objects.cjs")();
+ await require("./fields.cjs")();
  await require("./series.cjs")();
  await require("./auto-pairs.cjs")();
  await require("./revisit.cjs")();

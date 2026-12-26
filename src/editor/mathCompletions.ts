@@ -1,3 +1,4 @@
+import {changePattern} from "../core/mathFields";
 import * as vscode from "vscode";
 import { acceptsMath, previousRight, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
 import { catalog, shortMeaning } from "../core/catalog";
@@ -47,6 +48,24 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	};
 	const previous=manual && !prefix?previousRight(source,context):undefined;
 	if(previous){add(previous,en?"Previous right-hand side":"上一行等号右侧",previous,previous);}
+	// Offer at most one pattern, and only on explicit discovery. Compare the
+	// last two right sides, or the first nearby term with its nearest peer.
+	const patternBase=previous??items[0];
+	if(manual && patternBase && (previous || prefix)){
+		const examples=previous?[previousRight(source,context,2)]:items.slice(1);
+		const edit=editableTerm(patternBase);
+		for(const example of examples){
+			if(!example){continue;}
+			const pattern=changePattern(patternBase,example);
+			if(!pattern){continue;}
+			if(!previous && pattern.tabstops.length===edit.tabstops.length &&
+				pattern.tabstops.every((p,i)=>p.from===edit.tabstops[i].from && p.to===edit.tabstops[i].to)){break;}
+			const stops=pattern.tabstops.slice(0,-1);
+			const preview=stops.reduceRight((text,f)=>text.slice(0,f.from)+"□"+text.slice(f.to),patternBase);
+			add(preview,en?"Edit changed fields":"只改变化项",new vscode.SnippetString(toVscodeSnippet(pattern)),prefix+patternBase);
+			break;
+		}
+	}
 	let offeredEdit=false;
 	for(const value of items.slice(0,6)){
 		if(value===prefix){continue;}
