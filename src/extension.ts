@@ -1130,7 +1130,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 		match??=this.matchSafely(bundle.snippets,input);
 		const field=nested && selection.isEmpty?this.live?.current(editor):undefined;
-		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,nested?this.live?.startFor(editor):undefined):undefined;
+		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,nested?this.live?.startFor(editor):undefined,true):undefined;
 		let ok:boolean,advance=false;
 		let templateKey:string|undefined;
 		let operation:{start:number;insert:string}|undefined;
@@ -2321,14 +2321,19 @@ export class LatexSuiteController implements vscode.Disposable {
 			inMath=config.enabled && acceptsMath(this.scan(doc.getText(),doc.offsetAt(editor.selection.start),doc,config));
 		}
 		const live=inMath?this.live?.current(editor):undefined;
-		if(live && editor && !frames.length){
-			frames=live.path;
+		if(inMath && editor && this.live){
 			hintMode=getConfig(editor.document).parameterHints;
-			contextual=true;
+		}
+		const focus=hintMode!=="off" && editor?this.live?.focus(editor):undefined;
+		const active=focus?.trail.at(-1);
+		const typing=frames.length>0;
+		if(active && !typing){
+			frames=live?.path??[{...active,fragment:"",args:[],grouped:true}];
+			contextual=!!live;
 		}
 		await vscode.commands.executeCommand("setContext","ultraSnips.liveParameter",!!live);
 		this.hints.show(editor,hint);
-		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual);
+		this.parameterHints.show(editor,frames,hintMode,!!hint?.missing,contextual,focus,typing);
 		await vscode.commands.executeCommand("setContext","ultraSnips.selectedNotation",
 			!!(this.usableEditor(editor) && !editor.selection.isEmpty && this.selectedNotation(editor)));
 		await vscode.commands.executeCommand("setContext","ultraSnips.canCommit",canCommit);

@@ -36,7 +36,7 @@
   "ultraSnips.snippets.wordDelimitersHelp": "用于判断单词边界的字符。",
   "ultraSnips.doubleSpaceHelp": "在公式最外层连按两次空格提交没有待填位置的参数模板或上下标组合，留下一个空格。关闭后仍可按 Tab。",
   "ultraSnips.contextualParametersHelp": "整串短写和逐项 Tab 共用参数候选与可覆盖的默认值。完整短写填满当前项时，按一次 Tab 展开并进入下一项。显式填写和 `?` 留位优先。",
-  "ultraSnips.parameterHintsHelp": "公式模板名后输入空格，显示参数顺序并高亮当前项。",
+  "ultraSnips.parameterHintsHelp": "跟踪嵌套参数、填写进度和下一处 Tab 停点。自动模式还会高亮正在输入的参数。",
   "ultraSnips.parameterHints.0": "在行尾显示，长行或有淡色虚拟右花括号时改用状态栏",
   "ultraSnips.parameterHints.1": "仅在状态栏显示",
   "ultraSnips.parameterHints.2": "关闭参数提示",

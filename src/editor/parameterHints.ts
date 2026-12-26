@@ -3,13 +3,15 @@ import {notation} from "../snippets/notation";
 import {english} from "../snippets/english";
 import {optionalHints,optionalFirst} from "../snippets/forms";
 import * as vscode from "vscode";
-import type {ParameterFrame} from "../core/parameters";
+import type {LiveParameters} from "./liveParameters";
+import type {FieldRole,ParameterFrame} from "../core/parameters";
 import {parameterLabels} from "../snippets/parameterLabels";
 
 export type HintMode="auto"|"statusBar"|"off";
 const gap="\u00a0\u00a0";
 
-function cell(frame:ParameterFrame){
+type Focus=ReturnType<LiveParameters["focus"]>;
+function cell(frame:FieldRole){
 	const shape=/^(mat|pmat|det|cases)([1-9])(?:x([1-9]))?$/.exec(frame.code);
 	if(!shape){return;}
 	const cases=shape[1]==="cases",cols=cases?2:Number(shape[3]??shape[2]);
@@ -18,18 +20,27 @@ function cell(frame:ParameterFrame){
 	return row+","+col;
 }
 
-function caption(path:ParameterFrame[],contextual:boolean){
+function role(field:FieldRole){
+	const label=cell(field)??parameterLabels.get(field.code)?.[field.index];
+	return (field.head??field.code)+(label?"·"+label:"");
+}
+
+function caption(path:ParameterFrame[],contextual:boolean,focus:Focus,typing:boolean){
 	const current=path.at(-1);
 	if(!current){return;}
 	const position=cell(current);
-	if(position){return [current.code+gap,"["+position+"]",""];}
+	const parents=focus?(typing?[...focus.trail,...path.slice(0,-1)]:focus.trail.slice(0,-1)):path.slice(0,-1);
+	const visible=parents.length>3?[role(parents[0]),"…",...parents.slice(-2).map(role)]:parents.map(role);
+	const context=visible.length?visible.join(" › ")+" › ":"";
+	const step=focus && focus.total>1?gap+focus.step+"/"+focus.total:"";
+	const next=focus?.next && !typing?" → "+role(focus.next):"";
+	if(position){return [context+current.code+gap,"["+position+"]",step+next];}
 	const names=parameterLabels.get(current.code);
 	if(!names?.[current.index]){return;}
 	const advice=contextual && !current.fragment?frameAdvice(path,notation):undefined;
 	const values=advice?.bound?[advice.bound]:advice?.choices.slice(0,3)??[];
 	const suggestion=values.length?" · "+values.join(" / "):"";
-	const parent=path.at(-2);
-	const context=parent?(parent.head??parent.code)+"·"+(cell(parent)??parameterLabels.get(parent.code)?.[parent.index]??"")+" › ":"";
+	if(focus){return [context+(current.head??current.code)+gap,"["+names[current.index]+suggestion+"]",step+next];}
 	const before=names.slice(0,current.index);
 	const after=names.slice(current.index+1);
 	const optional=optionalHints.get(current.code);
@@ -43,6 +54,10 @@ function caption(path:ParameterFrame[],contextual:boolean){
 // Keep suggestions and Tab independent. Decorations are attached to the
 // physical end of the line, never between the caret and the next character.
 export class ParameterHints {
+	private readonly field=vscode.window.createTextEditorDecorationType({
+		backgroundColor:new vscode.ThemeColor("editor.wordHighlightBackground"),
+		rangeBehavior:vscode.DecorationRangeBehavior.ClosedClosed
+	});
 	private readonly parts=[false,true,false].map(active=>vscode.window.createTextEditorDecorationType({
 		after:{color:new vscode.ThemeColor(active?"editorLightBulb.foreground":"descriptionForeground"),
 			fontWeight:active?"bold":"normal"}
@@ -53,18 +68,35 @@ export class ParameterHints {
 	dispose(){
 		for(const part of this.parts){part.dispose();}
 		this.status.dispose();
+		this.field.dispose();
 	}
-	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean,contextual:boolean){
-		const parts=caption(path,contextual);
+	show(editor:vscode.TextEditor|undefined,path:ParameterFrame[],mode:HintMode,hasDots:boolean,contextual:boolean,focus:Focus,typing:boolean){
+		const parts=mode==="off"?undefined:caption(path,contextual,focus,typing);
 		const pieces=vscode.env.language.startsWith("zh")?parts:parts?.map(english);
 		const caret=editor?.selection.active;
 		const line=editor && caret && pieces?editor.document.lineAt(caret.line):undefined;
 		const status=mode==="statusBar" || hasDots || !!(line && caret &&
 			(line.text.length-caret.character>16 || line.text.replace(/[^\x00-\x7f]/g,"xx").length>48));
-		const key=pieces && line?[editor?.document.version,caret?.line,status,...pieces].join("|"):"";
+		// A raw argument is only trustworthy when its literal suffix matches.
+		// Preset or normalized arguments may have no range in the source.
+		let highlight:vscode.Range|undefined;
+		if(mode==="auto" && editor && caret && pieces && line){
+			const fragment=typing?path.at(-1)?.fragment:undefined;
+			if(fragment && line.text.slice(0,caret.character).endsWith(fragment)){
+				highlight=new vscode.Range(caret.translate(0,-fragment.length),caret);
+			}else if(!typing && focus && focus.from<focus.to){
+				highlight=new vscode.Range(editor.document.positionAt(focus.from),editor.document.positionAt(focus.to));
+			}
+		}
+		const key=pieces && line?[editor?.document.version,caret?.line,status,highlight?.start.character,
+			highlight?.end.character,...pieces].join("|"):"";
 		if(this.previous===editor && key===this.key){return;}
 		if(this.previous && (!pieces || status || this.previous!==editor)){
 			for(const part of this.parts){this.previous.setDecorations(part,[]);}
+		}
+		if(this.previous && this.previous!==editor){this.previous.setDecorations(this.field,[]);}
+		if(editor && (this.previous || pieces)){
+			editor.setDecorations(this.field,highlight?[highlight]:[]);
 		}
 		this.previous=pieces?editor:undefined;
 		this.key=key;

@@ -1,4 +1,5 @@
 import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
+import {readObject} from "./mathObjects";
 import {ArrayNode} from "./nodes";
 import type {Snippet} from "./snippets";
 import type {ResultInsert,TabstopSpec} from "./nodes";
@@ -28,13 +29,15 @@ function gridTemplate(word:string,kinds:Map<string,string>,reserved:ReadonlySet<
 }
 type Dot={offset:number;depth:number;open?:boolean};
 type ChildRange={arg:number;back:number;count:number;left:number;right:number};
-type Slot={layout:ParameterLayout;index:number;children?:ChildRange[]};
+export type FieldRole=Pick<ParameterFrame,"code"|"index"|"head">;
+type Slot={trail?:FieldRole[];layout:ParameterLayout;index:number;children?:ChildRange[]};
 export type ParameterLayout={
+	trail?:FieldRole[];
 	parent?:ParameterFrame;code:string;args:(string|undefined)[];indices:number[];owners?:Slot[];
 };
 export const maxCallDepth=10;
 export const maxInput=512;
-type Parsed=ResultInsert & {layout?:ParameterLayout;code:string;start:number;dots:Dot[];missing:number;safe:boolean};
+type Parsed=ResultInsert & {additive?:boolean;layout?:ParameterLayout;code:string;start:number;dots:Dot[];missing:number;safe:boolean};
 
 // Compile static, opt-in templates once. No calls to dynamic replacements.
 export function parameterTemplates<T>(snippets:readonly Snippet<T>[]):Templates{
@@ -230,7 +233,10 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 	if(!current){return [];}
 	const {parts,tail,t,code,nested}=current;
 	const index=tail?Math.min(parts.length-1,t.count):parts.length-1;
-	if(index>=t.count+Number(tail)){return [];}
+	if(index>=t.count+Number(tail)){
+		const last=namedTerms(text,templates)?.at(-1);
+		return last?frames(last.text,templates,depth+1):[];
+	}
 	const raw=parts.slice(index).map(p=>p.raw).join(" ");
 	const grouped=raw.startsWith("{");
 	const path:ParameterFrame[]=[{code:t.label,index,grouped,args:parts.slice(0,index).map(p=>p.raw),fragment:raw,head:t.label===code?undefined:code}];
@@ -272,6 +278,19 @@ function groupedTerms(text:string,v:Vocabulary){
 		if(c==="*" && v.scripts.has(text[n-1]) && parseNotation(raw+c,v)?.insert.endsWith("{*}")){continue;}
 		if(c==="," && /[A-Za-z0-9*\\]/.test(text[n+1]??"") && canContinueIndex(raw,v)){continue;}
 		const parsed=parseNotation(term,v);
+		// A space also separates two fully scripted factors, for example
+		// \Delta jfus Hjm,i k*. Keep TeX commands and names indivisible.
+		if(parsed?.start && term[parsed.start-1]===" " && !parsed.missing && !/^[_^]/.test(parsed.insert)){
+			const first=parseNotation(term.slice(0,parsed.start).trimEnd(),v);
+			if(first?.start===0 && !first.missing && !/^[_^]/.test(first.insert)){
+				const base=from+raw.indexOf(term);
+				insert+=raw.replace(term,()=>first.insert+parsed.insert)+(c??"");
+				dots.push(...first.dots.map(d=>({...d,offset:base+d.offset})),
+					...parsed.dots.map(d=>({...d,offset:base+parsed.start+d.offset})));
+				from=n+1;
+				continue;
+			}
+		}
 		// In an explicit group, separate factors only at a typed space.
 		// Do not guess whether a run of letters denotes a product.
 		if(parsed?.start!==0 && /^(?:[A-Za-z0-9]+ +)+[A-Za-z0-9]+$/.test(term)){
@@ -341,6 +360,34 @@ function operands(raw:string,partial=false){
 	return parts;
 }
 
+export function callAt(text:string,at:number,templates:Templates){
+	const name=/^ *([A-Za-z][A-Za-z0-9]*) /.exec(text.slice(at));
+	if(name && head(name[1],templates)){return at+name[0].indexOf(name[1]);}
+}
+
+// Within a delimited argument, a second named call disambiguates a
+// sum/difference from arithmetic in the preceding call's last argument.
+function namedTerms(text:string,templates:Templates){
+	const parts:NonNullable<ReturnType<typeof operands>>=[];
+	let at=0,level=0;
+	for(const token of text.matchAll(/\\(?:[a-zA-Z]+|.)|[{}()[\]+-]/g)){
+		const ch=token[0];
+		if("({[".includes(ch)){level++;}
+		else if(")}]".includes(ch)){level--;}
+		else if(!level && (ch==="+" || ch==="-")){
+			const next=token.index+1;
+			const name=callAt(text,next,templates);
+			if(name===undefined){continue;}
+			parts.push({at,text:text.slice(at,token.index).trimEnd(),separator:ch});
+			at=name;
+		}
+	}
+	if(!level && parts.length){
+		parts.push({at,text:text.slice(at),separator:""});
+		return parts;
+	}
+}
+
 function sequence(parts:NonNullable<ReturnType<typeof operands>>,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame){
 	const values:(string|Parsed)[]=[],dots:Dot[]=[];
 	for(const part of parts){
@@ -354,7 +401,7 @@ function sequence(parts:NonNullable<ReturnType<typeof operands>>,start:number,te
 
 // Each occurrence has its own fields, even for two identical calls.
 // Native links within an occurrence survive, with just one final exit.
-function combine(values:(string|Parsed)[]){
+export function combine(values:(string|(ResultInsert & {layout?:ParameterLayout}))[]){
 	let insert="";
 	const tabstops:TabstopSpec[]=[],owners:Slot[]=[];
 	for(const child of values){
@@ -395,10 +442,32 @@ export function scriptInput(text:string,templates:Templates,v:Vocabulary,inside=
 }
 
 function owner(layout:ParameterLayout|undefined,i:number):Slot{
-	return layout?.owners?.[i]??{layout:layout??{code:"",args:[],indices:[]},index:layout?.indices[i]??i};
+	return layout?.owners?.[i]??{trail:layout?.trail,layout:layout??{code:"",args:[],indices:[]},index:layout?.indices[i]??i};
 }
+// Display ancestry never changes semantic inference or Tab ownership.
+export function fieldTrail(layout:ParameterLayout,pos:number):FieldRole[]{
+	const slot=owner(layout,pos);
+	return [...slot.trail??[],{code:slot.layout.code,index:slot.index}].filter(f=>f.code);
+}
+
 function mixed(owners:Slot[]):ParameterLayout{
 	return {code:"",args:[],indices:owners.map((_,i)=>i),owners};
+}
+
+// A bare replacement script is otherwise invalid as an argument. Only
+// inherit a single atom with the same side already written. Braced input
+// always keeps its literal meaning.
+function siblingScript(target:string,modifier:string,v:Vocabulary){
+	if(!/^[jk][a-zA-Z0-9*]+$/.test(modifier)){return;}
+	const obj=readObject(target,0,target.length);
+	if(!obj || obj.to!==target.length || obj.fields.length || !obj.scripts.length){return;}
+	const parsed=parseNotation(modifier,v);
+	if(!parsed || parsed.start || !/^[_^]\{[^{}]+\}$/.test(parsed.insert)){return;}
+	for(const field of obj.scripts){
+		const from=field.from-(target[field.from-1]==="{"?2:1);
+		if(target[from]!==parsed.insert[0]){continue;}
+		return target.slice(0,from)+parsed.insert+target.slice(field.to+(target[field.from-1]==="{"?1:0));
+	}
 }
 
 function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame):Parsed|undefined{
@@ -413,7 +482,12 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			!rest.every(f=>f.raw.startsWith("{") && f.raw.endsWith("}"))){return;}
 		parts.push({raw,at:rest[0].at});
 	}
-	if(parts.length>t.count+Number(tail)){return;}
+	if(parts.length>t.count+Number(tail)){
+		const terms=depth>0 && namedTerms(text,templates);
+		const row=terms && sequence(terms,start,templates,v,depth+1,parent);
+		if(row){return {...row,start,code,additive:true,safe:!row.tabstops.length};}
+		return;
+	}
 	// A one-sided limit can include a grouped expression or an editable target.
 	const target=t.kind==="limit"?parts[1]:undefined;
 	const direction=target?.raw.match(/^.+([+-])$/)?.[1];
@@ -451,7 +525,12 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		const script=inner?undefined:scriptInput(key,templates,v,false,depth);
 		let value=key;
 		if(inner){
-			values.push(inner);dots.push(...inner.dots);missing+=inner.missing;
+			// Keep a sum inside the scope of an unbraced operator.
+			const slot=t.tabstops.find(s=>s.index[0]===index);
+			const wrap="additive" in inner && inner.additive && t.kind!=="grid" &&
+				(!slot || t.insert[slot.from-1]!=="{" || t.insert[slot.to]!=="}");
+			values.push(wrap?combine(["\\left(",inner,"\\right)"]):inner);
+			dots.push(...inner.dots);missing+=inner.missing;
 			continue;
 		}else if(script?.start===0 && !/^[_^]/.test(script.insert)){
 			value=script.insert;
@@ -464,6 +543,10 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			value=terms.insert;
 			dots.push(...terms.dots.map(d=>({...d,offset:offset+d.offset})));
 			missing+=terms.missing;
+		}else if(t.label==="frac" && index===1 && values[0] && !values[0].tabstops.length && !atomic(key) && /^[jk]./.test(key)){
+			const inherited=siblingScript(values[0].insert,key,v);
+			if(!inherited){return;}
+			value=inherited;
 		}else if(!atomic(key) && !(t.kind==="grid" && /^[A-Za-z][<>]=?-?\d+(?:\.\d+)?$/.test(key))){return;}
 		// A power already present on the differentiation variable must
 		// be grouped before the template adds its own order.
@@ -509,12 +592,17 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 					children.push({arg:id,back:owners.length,count,left:child.tabstops[0].from,
 						right:child.insert.length-child.tabstops[count-1].to});
 				}
-				for(let i=0;i<count;i++){owners.push(owner(child.layout,i));}
+				for(let i=0;i<count;i++){
+					const slot=owner(child.layout,i);
+					owners.push({...slot,trail:[{code:t.label,index:id},...slot.trail??[]]});
+				}
 			}else if(id<t.count){
 				owners.push({layout:local,index:id,children:children.map(c=>({...c,back:owners.length-c.back}))});
 			}
 		}
-		fields=owners.every(o=>o.layout===owners[0].layout)?owners[0]?.layout:mixed(owners);
+		const first=owners[0];
+		fields=first && owners.every(o=>o.layout===first.layout)
+			?{...first.layout,trail:first.trail}:mixed(owners);
 	}
 	return {...result,layout:fields,code,start,dots,missing,safe:!result.tabstops.length && !missing};
 }

@@ -191,6 +191,20 @@ limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}
 
 One expansion scans up to 512 UTF-16 code units and 10 levels of template calls. Build longer expressions in stages. Recursive calls support static templates with declared arguments and the following size-based layouts.
 
+**Write a whole equation or stop partway through.** In inline math, enter this line and press **Tab** once.
+
+```text
+log e frac xjikS kL=frac {\Delta_{fus}Hjm,i k*} R(frac 1 T-frac 1 Tjm,i)
+```
+
+```latex
+\ln \frac{x_{i}^{S}}{x_{i}^{L}}=\frac{\Delta_{fus}H_{m,i}^{*}}{R}\left( \frac{1}{T}-\frac{1}{T_{m,i}} \right)
+```
+
+You can also press Tab after `=`, after `R` and after the closing parenthesis. When typing character by character, `;D jfus` saves a few keys. For a single symbol with a superscript, `kL` in the denominator copies the numerator and replaces its superscript. The same rule applies to subscripts. Use `{kL}` for literal text. Native groups such as `\frac{xji kS}{xji kL}` work too. Only an explicit Tab combines terms on the current line or in a selection. Inside an unfinished group, expand the last shortcut first.
+
+**Keep your place.** Try `mat2 {int01 {frac ? n-frac 1 m} t} ? {sum1n aji} 1`. The hint follows the top left cell into the integrand and the numerator. It shows step 1/2 and the next cell. Type `t` and press Tab to go straight to the top right cell. Auto mode highlights the active argument and moves hints to the status bar on long lines. Set `ultraSnips.parameterHints` to `statusBar` for text alone or `off` to hide hints. Suggested values have a separate switch.
+
 **Leave fields inside powers, matrices and cases.** Group child calls with braces. **Tab** visits the unfilled fields in order.
 
 | Input then Tab | Result |

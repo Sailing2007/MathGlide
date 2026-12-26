@@ -211,6 +211,20 @@ limnoo sumk1n {frac 1 n}{int01 {frac ek{-k xk2} {sqrt {1+xk2}}} x}
 
 单次参数短写最多回读 512 个 UTF-16 码元，最多 10 层模板调用。更长的公式可分段展开。递归调用适用于声明了参数的静态模板，以及下列按尺寸生成的结构。
 
+**一次写完或分段写。** 在行内公式里输入下行，最后按一次 **Tab**。
+
+```text
+log e frac xjikS kL=frac {\Delta_{fus}Hjm,i k*} R(frac 1 T-frac 1 Tjm,i)
+```
+
+```latex
+\ln \frac{x_{i}^{S}}{x_{i}^{L}}=\frac{\Delta_{fus}H_{m,i}^{*}}{R}\left( \frac{1}{T}-\frac{1}{T_{m,i}} \right)
+```
+
+也可以在 `=` 后按 Tab，再输入到 `R` 按 Tab，最后写完括号再按 Tab。逐键输入时可把 `\Delta_{fus}` 换成 `;D jfus`。分母只写 `kL` 会沿用分子中的单个带上标符号，仅改上标。下标同理。想保留字面量就写 `{kL}`。已有 `\frac{xji kS}{xji kL}` 也能混用。跨项展开只在主动按 Tab 时处理当前行或选区，括号未闭合时可先展开末尾短写。
+
+**跟着当前参数写。** 试试 `mat2 {int01 {frac ? n-frac 1 m} t} ? {sum1n aji} 1`。展开后提示显示 `mat2·1,1 › int·被积函数 › frac [分子] 1/2 → mat2·1,2`。填 `t` 按 Tab 直接到右上格。默认用浅色标出正在写的参数，长行把文字提示移到状态栏。`ultraSnips.parameterHints` 设为 `statusBar` 只显示文字，设为 `off` 隐藏提示。可独立关闭参数补全。
+
 **在指数、矩阵和分段函数里留空。** 同样用花括号包住子模板，按 **Tab** 只访问待填项。
 
 | 输入后按 Tab | 结果 |

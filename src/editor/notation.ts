@@ -1,3 +1,4 @@
+import {expressionInput} from "../core/expressionInput";
 import {maxInput,scriptInput,parseParameters,withGroups,type Templates} from "../core/parameters";
 import * as vscode from "vscode";
 import type { LatexSuiteConfig } from "../config";
@@ -12,7 +13,7 @@ export function notationEnabled(config:LatexSuiteConfig){
 		(!vscode.workspace.isTrusted || !(options.source.trim() || options.files.some(f=>f.trim())));
 }
 
-export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number){
+export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number,explicit=false){
 	if(!notationEnabled(config) || !acceptsMath(context)){return;}
 	const from=context.mathBounds!.inner_start;
 	const end=context.offset-(space?1:0);
@@ -22,7 +23,8 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	if(selected && (selectionStart<from || end-selectionStart>maxInput ||
 		/[a-zA-Z0-9\\]/.test(source[selectionStart-1]??"") || /[a-zA-Z0-9]/.test(source[end]??""))){return;}
 	// A postfix typed into a live field must never wrap the parent operator.
-	const begin=selectionStart??Math.max(from,end-maxInput-1,fieldStart??from);
+	const local=explicit && !selected?source.slice(Math.max(from,end-maxInput-1),end).split("\n").at(-1):undefined;
+	const begin=selectionStart??Math.max(from,end-(local?.length??maxInput+1),fieldStart??from);
 	const input=source.slice(begin,end);
 	const text=!space && /\\[a-zA-Z]+ $/.test(input)?input.slice(0,-1):input;
 	const vocabulary=withGroups(templates,notation,config.contextualParameters);
@@ -35,6 +37,15 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 		return script;
 	}
 	let result=read(text),finish=end;
+	// Composite expansion is explicit. Keep completion, previews, automatic
+	// commits and in-progress suffixes on the existing local parser.
+	if((explicit || selected) && !space){
+		const joined=expressionInput(text,templates,vocabulary,selected);
+		if(joined && (!result || joined.start<result.start ||
+			(joined.start===result.start && joined.insert!==result.insert))){
+			result=joined;
+		}
+	}
 	if(!space && !selected && source[end]==="}" && text.includes("{")){
 		const closes=source.slice(end,end+12).match(/^}+/)?.[0]??"";
 		for(let n=1;n<=closes.length;n++){

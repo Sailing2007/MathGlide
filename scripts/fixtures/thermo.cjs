@@ -11,6 +11,24 @@ module.exports=async function thermo(){
   go(marked.indexOf('§'));
   return ()=>{const i=d.offsetAt(e.selection.active);return d.getText().slice(0,i)+'§'+d.getText().slice(i);};
  }
+ const left='log e frac xjikS kL',factor='frac {\\Delta_{fus}Hjm,i k*} R',diff='(frac 1 T-frac 1 Tjm,i)';
+ const short=left+'='+factor+diff;
+ const mixed='\\ln \\frac{xji kS}{xji kL}=\\frac{\\Delta_{fus}Hjm,i k*}{R}\\left(\\frac{1}{T}-\\frac{1}{Tjm,i}\\right)';
+ const expected='$\\ln \\frac{x_{i}^{S}}{x_{i}^{L}}=\\frac{\\Delta_{fus}H_{m,i}^{*}}{R}\\left( \\frac{1}{T}-\\frac{1}{T_{m,i}} \\right)§$';
+ for(const chunks of [[short],[short.replace(factor,"frac {;D jfus Hjm,i k*} R")],[mixed],[left+'=',factor,diff],[left,'='+factor+'(frac 1 T','-frac 1 Tjm,i)']]){
+  const state=await open(chunks[0]===mixed?'$'+mixed+'§$':'$§$');
+  for(const chunk of chunks){
+   if(chunk.includes(';D')){
+    for(const c of chunk){await run('workbench.action.focusActiveEditorGroup');await type(c);}
+    assert.equal(state(),'$'+short.replace('_{fus}',' jfus ')+'§$');
+   }else if(chunk!==mixed){await type(chunk);}
+   await tab();
+   if(chunk===left+'='){assert.equal(state(),expected.split('=')[0]+'=§$');}
+   if(chunk===factor){assert.equal(state(),expected.split('\\left')[0]+'§$');}
+  }
+  assert.equal(state(),chunks[0]===mixed?expected.replace('( ','(').replace(' \\right','\\right'):expected);
+  await close();
+ }
  for(const live of [true,false]){
   const state=await open(live?'$RT log e §$':'$RT log e \\frac{xji kS§}{}$');
   if(live){for(const c of '//xji kS')await type(c);}
@@ -67,10 +85,24 @@ module.exports=async function thermo(){
   }finally{await config.update('spaceAfterInlineMath',old,v.ConfigurationTarget.Global);}
  }
  {
+  const state=await open('$ek{frac ? n-frac ? m}§$');
+  await tab();assert.equal(state(),'$e^{\\frac{§}{n}-\\frac{}{m}}$');
+  await type('xji');await next();assert.equal(state(),'$e^{\\frac{x_{i}}{n}-\\frac{§}{m}}$');
+  await type('y');await next();assert.equal(state(),'$e^{\\frac{x_{i}}{n}-\\frac{y}{m}}§$');
+  await close();
+ }
+ {
   const state=await open('$ek{frac ? ?}§$');
   await tab();assert.equal(state(),'$e^{\\frac{§}{}}$');
   await type('xji');await next();assert.equal(state(),'$e^{\\frac{x_{i}}{§}}$');
   await type('n');await next();assert.equal(state(),'$e^{\\frac{x_{i}}{n}}§$');
+  await close();
+ }
+ {
+  const state=await open('$mat2 {int01 {frac ? n-frac 1 m} t} ? {sum1n aji} 1§$');
+  await tab();assert.ok(state().includes('\\frac{§}{n}-\\frac{1}{m}'),state());
+  await type('t');await next();assert.ok(state().includes('\\mathrm{d}t & § '),state());
+  await type('b');await next();assert.ok(state().endsWith('\\end{bmatrix}§$'),state());
   await close();
  }
  {

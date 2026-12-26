@@ -2,7 +2,8 @@ import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
 import {parameterLabels} from "../../snippets/parameterLabels";
-import {scriptInput,parameterTemplates,parseParameters,parameterPath,withGroups} from "../../core/parameters";
+import {expressionInput} from "../../core/expressionInput";
+import {fieldTrail,scriptInput,parameterTemplates,parseParameters,parameterPath,withGroups} from "../../core/parameters";
 import {notation} from "../../snippets/notation";
 import * as assert from "node:assert/strict";
 import {parseSnippets,matchFirstSnippet} from "../../core/snippets";
@@ -25,6 +26,40 @@ suite("Short math codes",()=>{
   assert.equal(p?.insert,"\\ln \\frac{x_{i}^{S}}{x_{i}^{L}}");
   assert.equal(params("frac 1 Tjm,i")?.insert,"\\frac{1}{T_{m,i}}");
   assert.equal(params("frac {\\Delta_{fus}Hjm,i k*} R")?.insert,"\\frac{\\Delta_{fus}H_{m,i}^{*}}{R}");
+ });
+ test("one explicit pass composes mixed terms without splitting argument arithmetic",()=>{
+  const expand=(s:string)=>{
+   const p=expressionInput(s,templates,withGroups(templates,notation));
+   return p && s.slice(0,p.start)+p.insert;
+  };
+  const left="\\ln \\frac{x_{i}^{S}}{x_{i}^{L}}";
+  const right="\\frac{\\Delta_{fus}H_{m,i}^{*}}{R}(\\frac{1}{T}-\\frac{1}{T_{m,i}})";
+  assert.equal(expand("RT log e frac xjikS kL=frac {\\Delta jfus Hjm,i k*} R(frac 1 T-frac 1 Tjm,i)"),"RT "+left+"="+right);
+  assert.equal(expand("\\ln \\frac{xji kS}{xji kL}=frac {\\Delta_{fus}Hjm,i k*} R(frac 1 T-frac 1 Tjm,i)"),left+"="+right);
+  assert.equal(expand("x=frac 1 T-1+frac 1 T"),"x=\\frac{1}{T-1}+\\frac{1}{T}");
+  assert.equal(expand("e^{frac 1 T - frac 1 Tjm,i}"),"e^{\\frac{1}{T} - \\frac{1}{T_{m,i}}}");
+  for(const s of ["x=\\text{xji}","x=\\operatorname{xji}","x=\\foo{xji}","x=frac {xji","xji&=frac a b","xji+%","x".repeat(512)+"=frac a b"]){
+   assert.equal(expand(s),undefined,s);
+  }
+  assert.equal(params("frac xjikS jk")?.insert,"\\frac{x_{i}^{S}}{x_{k}^{S}}");
+  assert.equal(params("frac xjikS {kL}")?.insert,"\\frac{x_{i}^{S}}{kL}");
+  assert.equal(params("frac xji kL"),undefined);
+ });
+ test("field ancestry and ownership survive composite arguments and grid exits",()=>{
+  const row=params("mat2 {int01 {frac ? n-frac 1 m} t} ? {sum1n aji} 1")!;
+  assert.ok(row.insert.includes("\\left(\\frac{}{n}-\\frac{1}{m}\\right)\\mathrm{d}t"));
+  assert.deepEqual(fieldTrail(row.layout!,0),[{code:"mat2",index:0},{code:"int",index:2},{code:"frac",index:0}]);
+  assert.deepEqual(fieldTrail(row.layout!,1),[{code:"mat2",index:1}]);
+  const cases=params("cases2 {sum1n {frac ? n+frac ? m}} x>0 0 {x\\le0}")!;
+  assert.deepEqual(fieldTrail(cases.layout!,1).map(f=>f.code),["cases2","sum","frac"]);
+  assert.equal(cases.tabstops.length,3);
+  const typed=parameterPath("mat2 {int01 {frac 1 n-frac 1 ",templates);
+  assert.deepEqual(typed.map(f=>[f.code,f.index]),[["mat2",0],["int",2],["frac",1]]);
+  const one=params("mat2 {int01 {frac ? n} t} b c d")!;
+  assert.deepEqual(fieldTrail(one.layout!,0).map(f=>f.code),["mat2","int","frac"]);
+  const joined=expressionInput("frac ? n+frac ? m",templates,notation)!;
+  assert.deepEqual(joined.tabstops.map(t=>t.index[0]),[0,1,2]);
+  assert.deepEqual(joined.layout?.owners?.map(o=>o.index),[0,0]);
  });
  test("grid calls preserve row order, dimensions and the stops of nested cells",()=>{
   assert.equal(params("mat2x3 1 2 3 4 5 6")?.insert,"\\begin{bmatrix} 1 & 2 & 3 \\\\ 4 & 5 & 6 \\end{bmatrix}");

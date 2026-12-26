@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import type {ResultInsert} from "../core/nodes";
 import type {ParameterFrame,ParameterLayout} from "../core/parameters";
-import {maxCallDepth,maxInput} from "../core/parameters";
+import {fieldTrail,maxCallDepth,maxInput,type FieldRole} from "../core/parameters";
 import {nativeSum,indexStart} from "../core/parameterSemantics";
 
 // VS Code owns navigation and selections. Track only the simple, unlinked
@@ -63,6 +63,21 @@ export class LiveParameters {
 		if(editor!==this.editor || editor.selections.length!==1){return;}
 		const offset=editor.document.offsetAt(editor.selection.active);
 		return this.fields.find(f=>f.from<=offset && offset<=f.to)?.from;
+	}
+
+	// Hints follow the whole field, including edits in its middle and
+	// users who turned off suggested values. Never widen completion scope.
+	focus(editor:vscode.TextEditor):{trail:FieldRole[];from:number;to:number;step:number;total:number;next?:FieldRole}|undefined{
+		if(editor!==this.editor || editor.selections.length!==1){return;}
+		const start=editor.document.offsetAt(editor.selection.start),end=editor.document.offsetAt(editor.selection.end);
+		const pos=this.fields.findIndex(f=>f.from<=start && end<=f.to);
+		if(pos<0){return;}
+		const trail=fieldTrail(this.layout,pos);
+		if(!trail.length){return;}
+		const parent=this.outer?.focus(editor);
+		const {from,to}=this.fields[pos];
+		return {trail:[...parent?.trail??[],...trail],from,to,step:pos+1,total:this.fields.length,
+			next:pos+1<this.fields.length?fieldTrail(this.layout,pos+1).at(-1):parent?.next};
 	}
 
 	current(editor?:vscode.TextEditor){
