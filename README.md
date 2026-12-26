@@ -53,6 +53,15 @@ Place the caret after i in `\frac{x_{i}+1}{\sqrt{y}}`. Repeat VS Code’s **Expa
 
 Press **Control+Shift+Command+Right** on macOS or **Shift+Alt+Right** on Windows/Linux. Use Left instead of Right to shrink. Other language extensions may contribute intermediate ranges.
 
+**Extend the last row.** In the same environments, put the caret at the end of the last right-hand side. Press **Control+.** (Windows/Linux **Ctrl+Alt+.**) and pick **Continue**. The suggestion inserts the row break, a new `&= ` and a copy of the current right side. Enter and Tab keep their usual behavior.
+
+```latex
+a &= x_{1}+y_{1} \\
+  &= x_{2}+y_{2}
+```
+
+Choose **Continue · Edit with linked subscripts** and type 3 once to get `&= x_{3}+y_{3}`. Only simple braced subscripts that changed together from the same old value to the same new one in the same scope qualify. Choose **Continue · Reuse right-hand side** for a plain copy. If a row already exists, open suggestions on its empty right side. Multi-letter prefixes retain their usual suggestions. Add a trailing space to request continuation there.
+
 ### Revisit arguments and edit repeated expressions
 
 Right-click inside an existing equation or search for MathGlide in the Command Palette.
@@ -61,7 +70,7 @@ Right-click inside an existing equation or search for MathGlide in the Command P
 - **Select Matching Math Parameters** on the first i in `x_{i}+y_{i}+z^{i}` selects both subscripts. Check the selections, then type j to get `x_{j}+y_{j}+z^{i}`. Undo once to restore both. Matching uses the same literal value, role and brace style within one sibling group. Row breaks, cell delimiters and operators such as sums separate groups. Press Esc to dismiss multiple cursors.
 - **Edit changed fields** appears in manual suggestions. In `aligned`, write `a &= x_{1}+b \\` and `b &= x_{2}+b \\` on separate lines. After `c &= `, press **Control+.** (Windows/Linux **Ctrl+Alt+.**), choose `x_{□}+b` and type 3 to get `x_{3}+b`. The square appears only in the preview. You can also expand `cpd G T p` and `cpd H T p`, then type `cpd` and open suggestions to change just the function.
 
-MathGlide compares two compatible examples in this document and offers at most one temporary pattern. Each changed field stays independent. For nearby terms, **Edit** takes precedence when both choices have identical stops. Incomplete groups or unfamiliar macros may be skipped.
+MathGlide compares two compatible examples in this document and offers at most one temporary pattern. Fields stay independent unless you choose the linked subscripts suggestion. For nearby terms, **Edit** takes precedence when both choices have identical stops. Incomplete groups or unfamiliar macros may be skipped.
 
 ## Subscripts, superscripts and accents
 
@@ -147,6 +156,10 @@ Parameter suggestions check up to 4,096 preceding characters, favoring the curre
 ### Leave blanks and nest expressions
 
 Use `?` for a field to fill later. Consecutive question marks reserve multiple fields. `prob ??` asks for the event and condition. In `pd ? f x`, entering the order once updates both copies. With `int01 ? t` only the integrand remains.
+
+A recognized template can take the final argument without enclosing braces. Type `sqrt sum1n aji` and press **Tab** for `\sqrt{\sum_{i=1}^{n} a_{i}}`. Use `sqrt 3 sum1n aji` for a cube root. With `norm sqrt pd f(u)`, one **Tab** wraps the derivative in a root and a norm, leaving u selected for editing.
+
+Keep braces if another outer argument follows, as in `int01 {sqrt tk2} t`. When filling fields individually, try `int01` → **Tab** → `sqrt` → **Tab** → `t` → **Tab** to leave the root. The next **Tab** selects t in the differential.
 
 A space inside braces belongs to the inner expression. In `int 0 {sum 1 n aji} ? t`, the upper limit is a sum. When you leave the braces the hint returns to the integral. You can also keep written TeX, as in `int {\frac{1}{n}} {\sqrt{n+1}} f(t) t`.
 

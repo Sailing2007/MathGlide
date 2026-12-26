@@ -164,7 +164,11 @@ function splitCall(text:string,templates:Templates,partial=false){
 	const extended=variant?.kind==="order" ?
 		/^(?:[2-9]|[1-9]\d)$/.test(first) || (args.length===3 && (first==="n" || first==="?")) :
 		args.length>template.count;
-	const t=variant && extended?variant:template;
+	// A named inner call in the last slot has an unambiguous end. Prefer
+	// the base form over an optional extra argument only when the head
+	// could not itself be a literal (sqrt 3 x still means a cube root).
+	const wrapper=template.count===1 && first && !atomic(first) && head(first,templates);
+	const t=variant && extended && !wrapper?variant:template;
 	const tail=t.kind==="index" || t.kind==="limit";
 	const parts=[...preset.map(raw=>({raw,at:0})),...args];
 	if(t.kind==="index" && parts.length){
@@ -174,7 +178,13 @@ function splitCall(text:string,templates:Templates,partial=false){
 		}else if(/^-?\d+$/.test(lower)){parts[0].raw="i="+lower;}
 		else{parts[0].raw=indexStart(lower);}
 	}
-	return {t,code,gap,parts,tail};
+	const last=t.count-1,inner=parts[last];
+	const nested=!tail && inner && !atomic(inner.raw) && head(inner.raw,templates) &&
+		(parts.length>t.count || text.endsWith(" "));
+	if(nested){
+		parts.splice(last,parts.length-last,{raw:rest.slice(inner.at),at:inner.at});
+	}
+	return {t,code,gap,parts,tail,nested};
 }
 
 export type ParameterFrame={code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
@@ -185,7 +195,7 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 	if(depth>4){return [];}
 	const current=splitCall(text,templates,true);
 	if(!current){return [];}
-	const {parts,tail,t,code}=current;
+	const {parts,tail,t,code,nested}=current;
 	const index=tail?Math.min(parts.length-1,t.count):parts.length-1;
 	if(index>=t.count+Number(tail)){return [];}
 	const raw=parts.slice(index).map(p=>p.raw).join(" ");
@@ -193,7 +203,7 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 	const path:ParameterFrame[]=[{code:t.label,index,grouped,args:parts.slice(0,index).map(p=>p.raw),fragment:raw,head:t.label===code?undefined:code}];
 	if(grouped && !fields(raw)){
 		path.push(...frames(raw.slice(1),templates,depth+1));
-	}else if(tail && index===t.count && !grouped){
+	}else if(nested || (tail && index===t.count && !grouped)){
 		path.push(...frames(raw,templates,depth+1));
 	}
 	return path;
@@ -253,7 +263,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	if(depth>4){return;}
 	const current=splitCall(text,templates);
 	if(!current){return;}
-	const {t,code,gap,parts,tail}=current;
+	const {t,code,gap,parts,tail,nested}=current;
 	if(tail && parts.length>t.count+1){
 		const rest=parts.splice(t.count);
 		const raw=rest.map(f=>f.raw).join(" ");
@@ -280,11 +290,13 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		if(!key.trim() || /[\r\n$%&#]/.test(key) || /\\(?:begin|end|input|include|def|require|label|tag)\b/.test(key)){return;}
 		const offset=start+gap+1+at+Number(grouped)+content.indexOf(key);
 		const short=compact(key,templates);
-		const unfinished=index===t.count && text.endsWith(" ") && head(key,templates);
+		const implicit=nested && index===t.count-1;
+		const unfinished=(implicit || index===t.count) && text.endsWith(" ") && head(key,templates);
 		const nestedKey=unfinished?key+" ":key;
 		const bound=t.kind==="index" && index===t.count
 			?{code,index,args:parts.slice(0,index).map(p=>p.raw),grouped:false,fragment:""}:undefined;
-		const inner=short || grouped || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
+		const inner=short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound):undefined;
+		if(implicit && !inner){return;}
 		const script=parseNotation(key,v);
 		let value=key;
 		if(inner){

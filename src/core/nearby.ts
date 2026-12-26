@@ -113,24 +113,42 @@ export function termCommands(value:string){
 	return [...new Set([...commands,...(value.match(/[_^]/g)??[])])];
 }
 
-// Only offered by manual completion in an empty aligned right-hand cell.
-export function previousRight(source:string,context:CursorContext,rows:1|2=1){
+// Manual completion can reuse the same examples in an empty cell or
+// extend a finished final row. Never insert a row ahead of existing work.
+export function derivation(source:string,context:CursorContext){
 	const env=context.environments[0],cursor=context.offset;
 	if(!acceptsMath(context) || context.macros.length || !env?.closed ||
 		!["align","align*","aligned"].includes(env.name)){return;}
 	let line=source.lastIndexOf("\n",cursor-1)+1;
-	if(line<=env.inner_start || cursor-line>1024){return;}
-	const next=source.indexOf("\n",cursor);
-	const tail=source.slice(cursor,Math.min(env.inner_end,next<0?source.length:next));
-	if(!/^\s*(?:\\\\)?\s*$/.test(tail) || alignedRight(source.slice(line,cursor))!==""){return;}
-	for(let n=0;n<rows;n++){
+	if(line<=env.inner_start || cursor-line>1024 || cursor>env.inner_end){return;}
+	const current=source.slice(line,cursor);
+	const right=alignedRight(current);
+	if(right===undefined){return;}
+	const append=right!=="";
+	const examples:string[]=[];
+	if(append){
+		if(env.inner_end-cursor>1024 || !/^\s*$/.test(source.slice(cursor,env.inner_end)) ||
+			/^\s*>/.test(current) || /[+*/=^_,&\\-]$|\{\s*\}/.test(right)){return;}
+		examples.push(right);
+	}else{
+		const next=source.indexOf("\n",cursor);
+		const tail=source.slice(cursor,Math.min(env.inner_end,next<0?source.length:next));
+		if(!/^\s*(?:\\\\)?\s*$/.test(tail)){return;}
+	}
+	while(examples.length<2){
 		const start=Math.max(env.inner_start,source.lastIndexOf("\n",line-2)+1);
-		if(line<=start || line-start>1024){return;}
+		if(line<=start || line-start>1024){break;}
 		const row=source.slice(start,line-1).trimEnd();
-		if(!row.endsWith("\\\\")){return;}
+		if(!row.endsWith("\\\\")){break;}
 		const rhs=alignedRight(row.slice(0,-2));
-		if(!rhs){return;}
-		if(n===rows-1){return rhs;}
+		if(!rhs){break;}
+		examples.push(rhs);
 		line=start;
 	}
+	if(examples.length){return {append,rhs:examples[0],prior:examples[1]};}
+}
+
+export function previousRight(source:string,context:CursorContext,rows:1|2=1){
+	const chain=derivation(source,context);
+	if(chain && !chain.append){return rows===1?chain.rhs:chain.prior;}
 }

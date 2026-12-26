@@ -5,12 +5,15 @@ import {parameterRoles} from "../snippets/parameterRoles";
 import {nativeSum,indexStart} from "../core/parameterSemantics";
 
 // VS Code owns navigation and selections. Track only the simple, unlinked
-// arguments of the last template, and abandon ambiguous edits immediately.
+// arguments of active templates. Retain a bounded parent chain only
+// while the entire nested edit stays inside a single argument.
 export class LiveParameters {
-	private constructor(readonly editor:vscode.TextEditor,private layout:ParameterLayout,
-		private fields:{from:number;to:number;index:number;touched:boolean}[],private parent?:ParameterFrame){}
+	private readonly depth:number;
+	private constructor(readonly editor:vscode.TextEditor,private layout:ParameterLayout,private assist:boolean,
+		private fields:{from:number;to:number;index:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
 
-	static begin(editor:vscode.TextEditor,start:number,result:ResultInsert,layout?:ParameterLayout){
+	static begin(editor:vscode.TextEditor,start:number,result:ResultInsert,assist:boolean,layout?:ParameterLayout,outer?:LiveParameters){
+		if(outer && outer.depth>=5){outer=undefined;}
 		if(!layout || layout.indices.length+1!==result.tabstops.length ||
 			new Set(layout.indices).size!==layout.indices.length ||
 			!layout.indices.some(i=>parameterRoles.has(layout.code+"."+i))){return;}
@@ -19,12 +22,12 @@ export class LiveParameters {
 		}));
 		const parent=layout.parent??(layout.code==="binom"
 			?nativeSum(editor.document.getText().slice(Math.max(0,start-257),start)):undefined);
-		return new LiveParameters(editor,layout,fields,parent);
+		return new LiveParameters(editor,layout,assist,fields,parent,outer);
 	}
 
 	change(event:vscode.TextDocumentChangeEvent){
 		if(event.document!==this.editor.document || !event.contentChanges.length){return true;}
-		if(event.reason || event.contentChanges.length!==1){return false;}
+		if(event.reason || event.contentChanges.length!==1 || (this.outer && !this.outer.change(event))){return false;}
 		const {rangeOffset:start,rangeLength:length,text}=event.contentChanges[0];
 		const pos=this.fields.findIndex(f=>f.from<=start && start+length<=f.to);
 		if(pos<0 || /[\r\n$%&]/.test(text)){return false;}
@@ -37,14 +40,21 @@ export class LiveParameters {
 		return this.fields[pos].to-this.fields[pos].from<=256;
 	}
 
-	contains(editor:vscode.TextEditor){
-		if(editor!==this.editor || editor.selections.length!==1){return false;}
+	containing(editor:vscode.TextEditor):LiveParameters|undefined{
+		if(editor!==this.editor || editor.selections.length!==1){return;}
 		const start=editor.document.offsetAt(editor.selection.start),end=editor.document.offsetAt(editor.selection.end);
-		return this.fields.some(f=>f.from<=start && end<=f.to);
+		return this.fields.some(f=>f.from<=start && end<=f.to)?this:this.outer?.containing(editor);
+	}
+
+	// Parsing boundaries are structural, even with suggestions disabled.
+	startFor(editor:vscode.TextEditor){
+		if(editor!==this.editor || editor.selections.length!==1){return;}
+		const offset=editor.document.offsetAt(editor.selection.active);
+		return this.fields.find(f=>f.from<=offset && offset<=f.to)?.from;
 	}
 
 	current(editor?:vscode.TextEditor){
-		if(!editor || editor!==this.editor || editor.selections.length!==1){return;}
+		if(!this.assist || !editor || editor!==this.editor || editor.selections.length!==1){return;}
 		const {document:doc,selection}=editor;
 		const end=doc.offsetAt(selection.end),start=doc.offsetAt(selection.start);
 		const field=this.fields.find(f=>f.to===end && (selection.isEmpty || f.from===start));

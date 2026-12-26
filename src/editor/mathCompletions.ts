@@ -4,7 +4,7 @@ import type {LiveParameters} from "./liveParameters";
 import {parameterPath,type Templates} from "../core/parameters";
 import {changePattern} from "../core/mathFields";
 import * as vscode from "vscode";
-import { acceptsMath, previousRight, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
+import { acceptsMath, derivation, nearbyTerms, editableTerm, termCommands } from "../core/nearby";
 import { catalog, shortMeaning } from "../core/catalog";
 import { canMatchAnySnippet, matchSnippet } from "../core/snippets";
 import { toVscodeSnippet } from "../core/vscodeSnippet";
@@ -71,25 +71,40 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		};
 		for(const value of semantic.items){add(value,labels[semantic.role][en?0:1],value,prefix+value,semantic.role);}
 	}
-	const previous=manual && !prefix?previousRight(source,context):undefined;
-	if(previous){add(previous,en?"Previous right-hand side":"上一行等号右侧",previous,previous);}
-	// Offer at most one pattern, and only on explicit discovery. Compare the
-	// last two right sides, or the first nearby term with its nearest peer.
-	const patternBase=previous??items[0];
-	if(manual && patternBase && (previous || prefix)){
-		const examples=previous?[previousRight(source,context,2)]:items.slice(1);
+	const chain=manual && !selected && !semantic && (query.length<=1 || source[end-1]===" ")?derivation(source,context):undefined;
+	const previous=chain && !chain.append?chain.rhs:undefined;
+	const patternBase=chain?.rhs??items[0];
+	const examples=chain?[chain.prior]:items.slice(1);
+	if(manual && patternBase && (chain || prefix)){
 		const edit=editableTerm(patternBase);
 		for(const example of examples){
 			if(!example){continue;}
-			const pattern=changePattern(patternBase,example);
+			const pattern=changePattern(patternBase,example,!!chain);
 			if(!pattern){continue;}
-			if(!previous && pattern.tabstops.length===edit.tabstops.length &&
+			if(!chain && pattern.tabstops.length===edit.tabstops.length &&
 				pattern.tabstops.every((p,i)=>p.from===edit.tabstops[i].from && p.to===edit.tabstops[i].to)){break;}
 			const stops=pattern.tabstops.slice(0,-1);
 			const preview=stops.reduceRight((text,f)=>text.slice(0,f.from)+"□"+text.slice(f.to),patternBase);
-			add(preview,en?"Edit changed fields":"只改变化项",new vscode.SnippetString(toVscodeSnippet(pattern)),prefix+patternBase);
+			const linked=new Set(stops.map(s=>s.index[0])).size<stops.length;
+			const detail=linked?(en?"Edit with linked subscripts":"联动修改下标"):(en?"Edit changed fields":"只改变化项");
+			const body=new vscode.SnippetString(toVscodeSnippet(pattern));
+			if(chain?.append){continueRow(preview,body,detail);}
+			else{add(preview,detail,body,prefix+patternBase);}
 			break;
 		}
+	}
+	if(previous){add(previous,en?"Previous right-hand side":"上一行等号右侧",previous,previous);}
+	if(chain?.append){continueRow(chain.rhs,new vscode.SnippetString().appendText(chain.rhs),en?"Reuse right-hand side":"沿用右侧");}
+	function continueRow(preview:string,body:vscode.SnippetString,action:string){
+		const gap=source[end-1]===" "?"":" ";
+		const snippet=new vscode.SnippetString().appendText(prefix+gap+"\\\\\n&= ");
+		snippet.value+=body.value;
+		const label="&= "+preview;
+		const detail=(en?"Continue · ":"续行 · ")+action;
+		// Share the native filter range with the other candidates. Echo its
+		// exact text so the last variable survives replacement.
+		add(label,detail,snippet,prefix+label);
+		if(results.length===1){results[0].preselect=true;}
 	}
 	let offeredEdit=false;
 	for(const value of items.slice(0,6-(semantic?.items.length??0))){

@@ -79,13 +79,17 @@ export function fieldTarget(s:string,bounds:Span,selection:Span){
 
 // Compare literal source outside the fields. Descend only through
 // matching layouts, keeping edits in the newest example independent.
-function differences(a:string,b:string,depth:number):Span[]|undefined {
+type Difference=Span & {link?:object};
+function differences(a:string,b:string,depth:number):Difference[]|undefined {
 	if(depth>8 || unsafe.test(a) || unsafe.test(b)){return;}
-	const left=siblings(a,{from:0,to:a.length}).flatMap(g=>g.fields);
+	const left=siblings(a,{from:0,to:a.length}).flatMap(g=>g.fields.map(f=>({...f,scope:g.scope})));
 	const right=siblings(b,{from:0,to:b.length}).flatMap(g=>g.fields);
 	if(!left.length || left.length!==right.length){return;}
 	let x=0,y=0;
-	const delta:Span[]=[];
+	const delta:Difference[]=[];
+	// Each recursion owns its links. Equal text across a numerator and
+	// denominator, or across binding operators, is insufficient evidence.
+	const links=new Map<string,object>();
 	for(const [i,f] of left.entries()){
 		const other=right[i];
 		if(f.role!==other.role || a.slice(x,f.from)!==b.slice(y,other.from)){return;}
@@ -94,8 +98,16 @@ function differences(a:string,b:string,depth:number):Span[]|undefined {
 		if(current!==previous){
 			const nested=differences(current,previous,depth+1);
 			if(nested?.length){
-				for(const part of nested){delta.push({from:f.from+part.from,to:f.from+part.to});}
-			}else{delta.push({from:f.from,to:f.to});}
+				for(const part of nested){delta.push({...part,from:f.from+part.from,to:f.from+part.to});}
+			}else{
+				const part:Difference={from:f.from,to:f.to};
+				if(f.role==="_{}" && /^[a-zA-Z0-9]+$/.test(previous) && /^[a-zA-Z0-9]+$/.test(current)){
+					const key=f.scope+":"+previous+":"+current;
+					if(!links.has(key)){links.set(key,{});}
+					part.link=links.get(key);
+				}
+				delta.push(part);
+			}
 		}
 		x=f.to;
 		y=other.to;
@@ -103,12 +115,17 @@ function differences(a:string,b:string,depth:number):Span[]|undefined {
 	return a.slice(x)===b.slice(y)?delta:undefined;
 }
 
-export function changePattern(insert:string,example:string):ResultInsert|undefined {
+export function changePattern(insert:string,example:string,linkIndices=false):ResultInsert|undefined {
 	if(insert===example || insert.length>512 || example.length>512){return;}
 	const changes=differences(insert,example,0);
 	if(!changes?.length || changes.length>8){return;}
 	changes.push({from:insert.length,to:insert.length});
-	return {insert,tabstops:changes.map(({from,to},i)=>({from,to,index:[i]}))};
+	const ids=new Map<object,number>();
+	return {insert,tabstops:changes.map(change=>{
+		const key=linkIndices && change.link?change.link:change;
+		if(!ids.has(key)){ids.set(key,ids.size);}
+		return {from:change.from,to:change.to,index:[ids.get(key)!]};
+	})};
 }
 
 // Validate the original object after typing. Even if the new field contains

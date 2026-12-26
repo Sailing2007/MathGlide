@@ -170,6 +170,25 @@ suite("Short math codes",()=>{
   assert.equal(params("lim x {a+b}+")?.insert,"\\lim_{x\\to \\left(a+b\\right)^{+}} ");
   assert.equal(params("lim ? ?-")?.tabstops.length,3);
  });
+ test("a recognized final call consumes the remaining arguments and keeps its fields",()=>{
+  for(const [short,grouped] of [
+   ["sqrt sum1n aji","sqrt {sum1n aji}"],
+   ["sqrt 3 sum1n aji","sqrt 3 {sum1n aji}"],
+   ["norm sqrt pd f(u)","norm {sqrt {pd f(u)}}"],
+   ["log 2 sqrt tk2","log 2 {sqrt tk2}"],
+   ["int01 {norm sqrt tk2} t","int01 {norm {sqrt tk2}} t"]
+  ]){
+   const a=params(short)!,b=params(grouped)!;
+   assert.equal(a.start,0,short);
+   assert.equal(a.insert,b.insert,short);
+   assert.deepEqual(a.tabstops,b.tabstops,short);
+  }
+  assert.deepEqual(parameterPath("norm sqrt pd f(u) ",templates).map(f=>[f.code,f.index]),[["norm",0],["sqrt",0],["pd",1]]);
+  assert.equal(params("sqrt pd f(u) t junk"),undefined);
+  assert.equal(params("sqrt unknown x"),undefined);
+  assert.equal(params("sqrt 3 x")?.insert,"\\sqrt[3]{x}");
+  assert.equal(params("int01 pd f(u) u")?.start,6);
+ });
  test("compose parameterized templates without consuming unrelated text",()=>{
   for(const [keys,expected] of [
    ["sum1n binom n i","\\sum_{i=1}^{n} \\binom{n}{i}"],

@@ -12,7 +12,7 @@ export function notationEnabled(config:LatexSuiteConfig){
 		(!vscode.workspace.isTrusted || !(options.source.trim() || options.files.some(f=>f.trim())));
 }
 
-export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number){
+export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number){
 	if(!notationEnabled(config) || !acceptsMath(context)){return;}
 	const from=context.mathBounds!.inner_start;
 	const end=context.offset-(space?1:0);
@@ -21,7 +21,8 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	const selected=selectionStart!==undefined;
 	if(selected && (selectionStart<from || end-selectionStart>256 ||
 		/[a-zA-Z0-9\\]/.test(source[selectionStart-1]??"") || /[a-zA-Z0-9]/.test(source[end]??""))){return;}
-	const begin=selectionStart??Math.max(from,end-257);
+	// A postfix typed into a live field must never wrap the parent operator.
+	const begin=selectionStart??Math.max(from,end-257,fieldStart??from);
 	const input=source.slice(begin,end);
 	const text=!space && /\\[a-zA-Z]+ $/.test(input)?input.slice(0,-1):input;
 	const vocabulary=withGroups(templates,notation,config.contextualParameters);

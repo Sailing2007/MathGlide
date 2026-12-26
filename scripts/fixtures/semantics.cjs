@@ -150,6 +150,13 @@ module.exports=async function semantics(){
   await tab();
   assert.equal(stepped.document.getText(stepped.selection),'x');
   await close();
+  const nested=await open('$int01§$');
+  await run('ultraSnips.tab');
+  await type('sqrt');await tab();
+  assert.equal(nested.document.getText(),'$\\int_{0}^{1} \\sqrt{}\\mathrm{d}x$');
+  await type('t');await tab();await tab();
+  assert.equal(nested.document.getText(nested.selection),'x');
+  await close();
  }finally{await config.update('contextualParameters',prev,v.ConfigurationTarget.Global);}
  console.log('SEMANTIC DEFAULTS AND CONTEXT COMPLETION PASS');
 };

@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import {fieldTarget,changePattern,refreshGroup} from "../../core/mathFields";
-import {previousRight} from "../../core/nearby";
+import {derivation,previousRight} from "../../core/nearby";
 import {parseContext} from "../../core/context";
 
 function locate(marked:string){
@@ -44,6 +44,28 @@ suite("Fields in existing LaTeX",()=>{
 		for(const other of ["x_{i}-y_{j}","x_{k}+y_{k}","x^{i}+y_{j}","x_{i}+\\text{a}"]){
 			assert.equal(changes("x_{k}+y_{k}",other),undefined);
 		}
+	});
+	test("only link subscripts with identical transitions in one sibling scope",()=>{
+		const ids=(a:string,b:string)=>changePattern(a,b,true)?.tabstops.map(f=>f.index[0]);
+		assert.deepEqual(ids("x_{2}+y_{2}","x_{1}+y_{1}"),[0,0,1]);
+		assert.deepEqual(ids("x_{2}+y_{2}","x_{1}+y_{3}"),[0,1,2]);
+		assert.deepEqual(ids("x_{2}+y^{2}","x_{1}+y^{1}"),[0,1,2]);
+		assert.deepEqual(ids("\\frac{x_{2}}{y_{2}}","\\frac{x_{1}}{y_{1}}"),[0,1,2]);
+		assert.deepEqual(ids("x_{2}+\\sum y_{2}","x_{1}+\\sum y_{1}"),[0,1,2]);
+	});
+	test("append only at a balanced, complete final equality",()=>{
+		function plan(row:string,env="aligned"){
+			const s=["$$","\\begin{"+env+"}","a &= x_{1} \\\\",row,"\\end{"+env+"}","$$"].join("\r\n");
+			const source=s.replace("|","");
+			return derivation(source,parseContext(source).at(s.indexOf("|")));
+		}
+		for(const env of ["align","align*","aligned"]){
+			assert.deepEqual(plan("&= x_{2}|",env),{append:true,rhs:"x_{2}",prior:"x_{1}"});
+		}
+		for(const row of ["&= y|+z","&= x=y|","&= x+|","&= x % y|","&= x_{|","&= x_{}|","&= x| \\\\\n&= y","&= x \\tag{1}|"]){
+			assert.equal(plan(row),undefined,row);
+		}
+		assert.equal(plan("&= x|","cases"),undefined);
 	});
 	test("compare consecutive complete right sides only",()=>{
 		const source="$$\\begin{aligned}\na &= x_{1}+b \\\\\nb &= x_{2}+b \\\\\nc &= \n\\end{aligned}$$";

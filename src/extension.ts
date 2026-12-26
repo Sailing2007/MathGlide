@@ -197,7 +197,7 @@ export class LatexSuiteController implements vscode.Disposable {
 					this.exitPoint = undefined;
 				}
 				this.visits.selectionChanged(event);
-				if(this.live?.editor===event.textEditor && !this.live.contains(event.textEditor)){this.live=undefined;}
+				if(this.live?.editor===event.textEditor){this.live=this.live.containing(event.textEditor);}
 				this.rememberEditorSelection(event.textEditor);
 				void this.refreshContextKeys();
 			}),
@@ -302,7 +302,9 @@ export class LatexSuiteController implements vscode.Disposable {
 						const source=doc.getText(), version=doc.version;
 						const at=(offset:number)=>this.scan(source,offset,doc,config);
 						const context=at(doc.offsetAt(pos));
-						if(!acceptsMath(context) || (!manual && formulaInput(this.repository.templates,source,context,config))){return;}
+						const active=vscode.window.activeTextEditor;
+						const floor=active?.document===doc && active.selection.active.isEqual(pos)?this.live?.startFor(active):undefined;
+						if(!acceptsMath(context) || (!manual && formulaInput(this.repository.templates,source,context,config,false,undefined,floor))){return;}
 						const bundle=await this.getBundle(doc,config);
 						if(token.isCancellationRequested || version!==doc.version || !this.repository.isCurrent(bundle)){return;}
 						const parameters=config.contextualParameters && notationEnabled(config)?this.repository.templates:undefined;
@@ -963,7 +965,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			}
 			const previous=this.live?.current(editor);
 			// An integral's final exit coincides with the end of its variable.
-			if(previous && !previous.hasNext){this.live=undefined;}
+			if(previous && !previous.hasNext){this.live=this.live?.outer;}
 			// Flatten coincident empty exits, preserving selections and linked fields.
 			for (let step=0; step<8; step++) {
 				await vscode.commands.executeCommand("jumpToNextSnippetPlaceholder");
@@ -1086,8 +1088,8 @@ export class LatexSuiteController implements vscode.Disposable {
 			}
 		}
 		match??=this.matchSafely(bundle.snippets,input);
-		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start):undefined;
 		const field=nested && selection.isEmpty?this.live?.current(editor):undefined;
+		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,nested?this.live?.startFor(editor):undefined):undefined;
 		let ok:boolean,advance=false;
 		let templateKey:string|undefined;
 		if(field?.lower && acceptsMath(context)){
@@ -1425,8 +1427,9 @@ export class LatexSuiteController implements vscode.Disposable {
 				this.mathStops.set(editor.document,stops);
 			}
 			if(normalizedReplacement.tabstops.length){
-				this.live=config.contextualParameters && notationEnabled(config)
-					?LiveParameters.begin(editor,currentPlan.start,normalizedReplacement,options.layout):undefined;
+				const outer=options.nested?this.live?.containing(editor):undefined;
+				this.live=notationEnabled(config)
+					?LiveParameters.begin(editor,currentPlan.start,normalizedReplacement,config.contextualParameters,options.layout,outer)??outer:undefined;
 			}
 			if (options.indexedSeries && normalizedReplacement.tabstops.filter(s=>s.to>s.from).length>1) {
 				this.series.set(editor,new IndexedSeries(currentPlan.start,normalizedReplacement));
@@ -2197,7 +2200,8 @@ export class LatexSuiteController implements vscode.Disposable {
 				const context = this.scan(source, cursor, editor.document, config);
 				inMath=acceptsMath(context);
 				if(inMath && notationEnabled(config)){
-					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-257),cursor);
+					const fieldStart=this.live?.startFor(editor);
+					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-257,fieldStart??0),cursor);
 					if(!this.repository.templates.size && prefix.includes(" ")){
 						const version=editor.document.version,selection=captureSelection(editor);
 						await this.getBundle(editor.document,config);
@@ -2207,7 +2211,7 @@ export class LatexSuiteController implements vscode.Disposable {
 					contextual=config.contextualParameters;
 					if(hintMode!=="off"){frames=parameterPath(prefix,this.repository.templates);}
 					if(source[cursor-1]===" "){canCommit=!!formulaInput(this.repository.templates,source,context,config,true);}
-					else if(source.slice(Math.max(0,cursor-256),cursor).includes("{")){hint=formulaInput(this.repository.templates,source,context,config);}
+					else if(source.slice(Math.max(0,cursor-256),cursor).includes("{")){hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart);}
 				}
 				listContinuation=!!afterListFormula(editor,context,offset=>this.scan(source,offset,editor.document,config));
 				inMatrix = config.matrixShortcuts.enabled && getMatrixScope(context, config.matrixShortcuts) !== null;
