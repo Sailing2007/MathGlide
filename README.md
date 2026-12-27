@@ -250,6 +250,20 @@ Use `?1` through `?9` to link fields within one expansion. Visit groups in order
 
 `@prev` reads the adjacent term or, at the start of a right side in aligned, align or align*, the preceding row with the same relation. If two branches match, narrow the search with a path like `@num.den`. Swaps require two single letters present in the source and stop at binding operators such as sums and integrals. Copies are independent. Use `{@den}` for a literal argument.
 
+**Edit related positions in the copy.** Type `frac {int01 xk2 x} @int:dt` and press **Tab**. The numerator keeps x. Both the power and the differential in the denominator change to t² and dt. To copy the entire previous argument, omit its name. In `frac {int01 sumk1n frac aj@ tk2 dt} @:dx` the four characters `@:dx` reuse the integral, sum and nested fraction. For an existing integral, use `@prev:dt`. After `@prev:`, press **Control+.** (Windows/Linux **Ctrl+Alt+.**) to see available edits.
+
+| Goal | Type and press Tab |
+| --- | --- |
+| Reopen the preceding argument or previous right side with its values selected in turn | `@?` or `@prev?` |
+| Select just the nested denominator in the copy | `@prev:den?` |
+| Select the variable and the corresponding occurrences together | `@prev:var?` |
+| Change the summation index and its uses to k | `@sum:var{k}` |
+| Change the held variable p and the p in G(T,p) to V | `@cpd:fixed{V}` |
+
+A question mark keeps the current value. Type to replace it or press Tab to skip it. Explicit renames handle single Latin letters, skip shadowed occurrences and stop on name conflicts. With linked selections you control the replacement, so check the ranges and the new name.
+
+**Continue two examples.** Type `a_{1},a_{2},@next` and press **Tab** for the third term. If two consecutive right sides are `a_{1}/t^{2}` and `a_{2}/t^{4}`, use `@next` after the same relation on the next row for `a_{3}/t^{6}`. Use `@next?` to edit the prediction or `@next.den` to take only the denominator of a predicted fraction. Keep structure reuse enabled. At least one number must increase by one. Other changes must be positive steps of at most four. Check the status bar or manual suggestions before accepting.
+
 **Reuse a value in this expression.** Type `@` and press **Tab** to copy the preceding argument. The first slot of a child can read the preceding outer argument. For earlier slots use `@1`, `@2`, etc. in the current call's original order, counting preset bounds. A copy is independent. Use `?1` for linked edits. A standalone dot still reads the preceding matching expression.
 
 | Type | Result |

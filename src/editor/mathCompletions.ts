@@ -2,7 +2,7 @@ import {enclosingArgument} from "../core/objectReference";
 import {precedingRow} from "../core/callFields";
 import {notation} from "../snippets/notation";
 import {maxInput,objectSource,parseParameters,withGroups} from "../core/parameters";
-import {seriesContinuation,siblingPattern} from "../core/patternInput";
+import {predictNext,nextReference,seriesContinuation,siblingPattern} from "../core/patternInput";
 import {replayTarget,replayEdit,type Memory} from "./structureReuse";
 import {displayOnly,preview as templatePreview} from "../core/reuse";
 import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
@@ -43,7 +43,7 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		const floor=live?.from??context.macros[0]?.inner_start??context.mathBounds!.inner_start;
 		const start=Math.max(floor,before.lastIndexOf("\n")+1);
 		const input=before.slice(start);
-		const token=/(?:^|[ =+,;\-])(@(?:[a-z]+\.)*[a-z]*)$/.exec(input)?.[1];
+		const token=/(?:^|[ =+,;\-])(@(?:[a-z]+\.)*[a-z]*(?::[a-z]*)?)$/.exec(input)?.[1];
 		if(token && input.length<=maxInput){
 			const frame=live?.path.at(-1);
 			const v=withGroups(parameters,notation);
@@ -54,9 +54,16 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 				v.previous=objectSource(source.slice(Math.max(at-maxInput,context.mathBounds!.inner_start,
 					source.lastIndexOf("\n",at-1)+1),at),parameters,v.row);
 			}
+			if(structureReuse){
+				const pos=frame?.origin??end-token.length;
+				v.next=nextReference(source.slice(Math.max(context.mathBounds!.inner_start,pos-maxInput,source.lastIndexOf("\n",pos-1)+1),pos),parameters,v.row);
+			}
 			const options:vscode.CompletionItem[]=[];
-			const root=token.slice(0,Math.max(1,token.lastIndexOf(".")+1));
-			for(const name of ["num","den","body","var","frac","sqrt","prev","sub","sup","low","high","int","sum","prod","pd","dd","cpd","fixed","degree","binom","root"]){
+			const edit=token.includes(":");
+			const root=token.slice(0,Math.max(1,token.lastIndexOf(edit?":":".")+1));
+			const names=edit?["var?","den?","num?","body?","fixed?","low?","high?","sub?","sup?","degree?"]:
+				["next","num","den","body","var","frac","sqrt","prev","sub","sup","low","high","int","sum","prod","pd","dd","cpd","fixed","degree","binom","root"];
+			for(const name of names){
 				const label=root+name;
 				if(!label.startsWith(token)){continue;}
 				const result=parseParameters(input.slice(0,-token.length)+label,parameters,v);
@@ -120,6 +127,10 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 			add(series.insert,(en?"General term · ":"通项 · ")+series.term,new vscode.SnippetString(toVscodeSnippet(series)),series.insert);
 			add(series.next,en?"Next term":"下一项",series.next,series.next);
 		}
+		if(!series && parameters){
+			const next=nextReference(line,parameters);
+			if(next){add(next,en?"Next term":"下一项",next,next);}
+		}
 		const pattern=siblingPattern(line);
 		if(pattern){
 			const label=templatePreview(pattern);
@@ -165,6 +176,14 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 			if(chain?.append){continueRow(preview,body,detail);}
 			else{add(preview,detail,body,prefix+patternBase);}
 			break;
+		}
+	}
+	if(chain?.prior && structureReuse && !pinned){
+		const next=predictNext(chain.prior,chain.rhs);
+		if(next){
+			const action=en?"Next pattern · @next":"按规律续写 · @next";
+			if(chain.append){continueRow(next,new vscode.SnippetString().appendText(next),action);}
+			else{add(next,action,next,prefix+next);}
 		}
 	}
 	if(previous){add(previous,en?"Previous right-hand side":chain?.relation?"上一行关系式右侧":"上一行等号右侧",previous,previous);}

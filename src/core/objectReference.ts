@@ -1,3 +1,5 @@
+import {boundVariable} from "./boundVariable";
+import type {ResultInsert} from "./nodes";
 import {callFields} from "./callFields";
 import {atomEnd,readObject,type Span} from "./mathObjects";
 import {complete} from "./reuse";
@@ -8,7 +10,7 @@ const roles:Record<string,string[]>={
 	sum:["low","high","body"],prod:["low","high","body"],int:["low","high","body","var"]
 };
 const names=new Set([...Object.keys(roles),...Object.values(roles).flat(),"sub","sup"]);
-export const objectToken=/^@(?:[a-z]+(?=\b)|:)/;
+export const objectToken=/^@(?:[a-z]+(?=\b)|:|\?$)/;
 const unsafe=/[?@]|\\(?:text\w*|operatorname|verb|url|label|tag|begin|end|input|include|write|def|catcode|require|csname)\b|[+\-=*/]$/;
 const binder=/\\(?:sum|prod|lim[a-z]*|o?i+nt|bigcup|bigcap|forall|exists)(?![A-Za-z])/;
 function valid(value:string){
@@ -17,7 +19,7 @@ function valid(value:string){
 
 // Stop descending a branch once it supplies the requested role. Two
 // sibling matches require an explicit branch, even for identical values.
-function locate(text:string,name:string):Span|undefined{
+function locate(text:string,name:string,scope=false):Span|undefined{
 	if(!names.has(name)){return;}
 	const hits:Span[]=[];
 	let budget=192;
@@ -34,8 +36,12 @@ function locate(text:string,name:string):Span|undefined{
 			if(operator && !call){budget=-1;return;}
 			const slots=call?.fields.map(s=>({from:at+s.from,to:at+s.to}))??obj.fields;
 			const role=call?roles[call.code]?.indexOf(name)??-1:-1;
-			if(call?.code===name){hits.push({from:at,to:end});}
-			else if(role>=0 && slots[role]?.to>slots[role]?.from){hits.push(slots[role]);}
+			const indexed=name==="var" && (call?.code==="sum" || call?.code==="prod") &&
+				/^[a-zA-Z]\s*=/.test(text.slice(slots[0].from,slots[0].to));
+			if(scope && (role>=0 || indexed)){hits.push({from:at,to:end});}
+			else if(indexed){hits.push({from:slots[0].from,to:slots[0].from+1});}
+			else if(call?.code===name){hits.push({from:at,to:end});}
+			else if(!scope && role>=0 && slots[role]?.to>slots[role]?.from){hits.push(slots[role]);}
 			else{
 				const script=!operator && obj.scripts.find(f=>{
 					const marker=text[f.from-(text[f.from-1]==="{"?2:1)];
@@ -67,9 +73,35 @@ function swap(text:string,a:string,b:string){
 	if(seen.size===2){return result;}
 }
 
+function stops(insert:string,fields:Span[],linked=false):ResultInsert|undefined{
+	if(!fields.length || fields.length>64){return;}
+	// A later multi-token edit must stay inside the script.
+	let offset=0;
+	const tabstops=fields.map((f,i)=>{
+		let from=f.from+offset,to=f.to+offset;
+		if(!linked && /[_^]/.test(insert[from-1]??"")){
+			insert=insert.slice(0,from)+"{"+insert.slice(from,to)+"}"+insert.slice(to);
+			from++;to++;offset+=2;
+		}
+		return {from,to,index:[linked?0:i]};
+	});
+	tabstops.push({from:insert.length,to:insert.length,index:[linked?1:fields.length]});
+	return {insert,tabstops};
+}
+
+function reopen(insert:string){
+	const call=callFields(insert);
+	if(call){return stops(insert,call.fields.filter(f=>f.to>f.from));}
+	const obj=readObject(insert,0,insert.length);
+	const fields=obj?.to===insert.length?[...obj.fields,...obj.scripts]:[];
+	return stops(insert,fields.length?fields:[{from:0,to:insert.length}]);
+}
+
 export function objectReference(raw:string,local:string|undefined,previous:string|undefined,
-	expand:(value:string)=>string|undefined,compound:(value:string)=>boolean){
+	expand:(value:string)=>string|undefined,compound:(value:string)=>boolean):ResultInsert|undefined{
 	if(!objectToken.test(raw) || raw.length>512){return;}
+	const editable=raw.endsWith("?");
+	if(editable){raw=raw.slice(0,-1);}
 	const cut=raw.indexOf(":");
 	const path=raw.slice(1,cut<0?undefined:cut).split(".");
 	const prior=path[0]==="prev";
@@ -81,10 +113,35 @@ export function objectReference(raw:string,local:string|undefined,previous:strin
 		if(!field){return;}
 		value=value.slice(field.from,field.to);
 	}
-	if(cut<0){return value;}
+	if(cut<0){return editable?reopen(value):{insert:value,tabstops:[]};}
 	const edit=raw.slice(cut+1);
+	const differential=/^d([a-zA-Z])$/.exec(edit);
+	const rename=/^(var|fixed)\{([a-zA-Z])\}$/.exec(edit);
+	const target=differential?.[1]??rename?.[2];
+	const roleName=rename?.[1]??(differential?"var":edit);
+	if((roleName==="var" || roleName==="fixed") && (editable && !target || !editable && target)){
+		const scope=locate(value,roleName,true);
+		if(!scope){return;}
+		const object=value.slice(scope.from,scope.to);
+		if(differential && !object.startsWith("\\int")){return;}
+		const fields=boundVariable(object,target,roleName)?.map(f=>({
+			from:f.from+scope.from,to:f.to+scope.from
+		}));
+		if(!fields){return;}
+		if(!target){return stops(value,fields,true);}
+		const insert=fields.reduceRight((s,f)=>s.slice(0,f.from)+target+s.slice(f.to),value);
+		return {insert,tabstops:[]};
+	}
+	if(editable){
+		const field=locate(value,edit);
+		if(field){return stops(value,[field]);}
+		return;
+	}
 	const pair=/^([a-zA-Z])~([a-zA-Z])$/.exec(edit);
-	if(pair){return swap(value,pair[1],pair[2]);}
+	if(pair){
+		const insert=swap(value,pair[1],pair[2]);
+		return insert?{insert,tabstops:[]}:undefined;
+	}
 	const script=/^([jk])([a-zA-Z0-9*]+(?:,[a-zA-Z0-9]+)*)$/.exec(edit);
 	const change=/^([a-z]+)\{(.+)\}$/.exec(edit);
 	if(!script && !change){return;}
@@ -94,11 +151,12 @@ export function objectReference(raw:string,local:string|undefined,previous:strin
 	if(!slot){return;}
 	let replacement=script?.[2]??expand(change![2]);
 	if(!replacement || !valid(replacement)){return;}
+	if(role==="var" && binder.test(value)){return;}
 	if(role==="var" && !/^(?:[a-zA-Z]|\\[a-zA-Z]+)(?:_\{[a-zA-Z0-9,]+\})?$/.test(replacement)){return;}
 	if(role==="body" && value[slot.from-1]!=="{" && compound(replacement)){replacement="("+replacement+")";}
 	if((role==="sub" || role==="sup") && value[slot.from-1]!=="{"){replacement="{"+replacement+"}";}
 	const result=value.slice(0,slot.from)+replacement+value.slice(slot.to);
-	if(valid(result)){return result;}
+	if(valid(result)){return {insert:result,tabstops:[]};}
 }
 
 // A live child may have been opened separately or as part of the same

@@ -3,7 +3,7 @@ import {focusPath,focusPlan,focusScope} from "./core/focus";
 import type {Span} from "./core/mathObjects";
 import {layers,editLayer,supplyBounds,parentheses} from "./core/layers";
 import {wrap,changeForm,type Piece} from "./core/outward";
-import { seriesContinuation,siblingPattern } from "./core/patternInput";
+import { predictNext,seriesContinuation,siblingPattern } from "./core/patternInput";
 import { StructureReuse,type ReuseAction } from "./editor/structureReuse";
 import { SuggestionRanking } from "./core/suggestionRanking";
 import { FieldVisits } from "./editor/fieldVisits";
@@ -2503,14 +2503,16 @@ export class LatexSuiteController implements vscode.Disposable {
 					contextual=config.contextualParameters;
 					if(hintMode!=="off"){frames=parameterPath(prefix,this.repository.templates,prefix.includes(" .")?precedingRow(source,context):undefined);}
 					if(hintMode!=="off" && config.structureReuse && fieldStart===undefined &&
-						/[+,;=-] *$/.test(prefix) && context.innerMathBounds?.closed &&
+						/(?:[+,;=<>-]|\\(?:leq?|geq?|approx|sim|equiv|propto)) *$/.test(prefix) && context.innerMathBounds?.closed &&
 						vscode.workspace.getConfiguration("ultraSnips",editor.document).get("nearbyHints",true)){
 						const line=prefix.split("\n").at(-1)!;
-						const row=/= *$/.test(line)?derivation(source,context):undefined;
+						const row=line.includes("&")?derivation(source,context):undefined;
 						const boundary=cursor===context.innerMathBounds.inner_end || /[}\])]/.test(source[cursor]??"");
 						const learned=row?.prior && !row.append?changePattern(row.rhs,row.prior,true):boundary?siblingPattern(line):undefined;
 						const series=boundary && seriesContinuation(line);
-						if(series && series.term.length<=80){continuation="i ↦ "+series.term;}
+						const next=row?.prior && !row.append?predictNext(row.prior,row.rhs):undefined;
+						if(next && next.length<=80){continuation="@next → "+next;}
+						else if(series && series.term.length<=80){continuation="i ↦ "+series.term;}
 						else if(learned){
 							const value=templatePreview(learned);
 							continuation=concisePlan(value)??(value.length<=84?value:undefined);

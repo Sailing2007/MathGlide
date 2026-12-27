@@ -12,7 +12,7 @@ import type {ResultInsert,TabstopSpec} from "./nodes";
 import {canContinueIndex,parseNotation} from "./notation";
 
 type Row=ReturnType<typeof precedingRow>;
-export type Vocabulary=Parameters<typeof parseNotation>[1] & {enclosing?:string;runningIndex?:string;series?:boolean;contextual?:boolean;row?:Row;previous?:string};
+export type Vocabulary=Parameters<typeof parseNotation>[1] & {enclosing?:string;runningIndex?:string;series?:boolean;contextual?:boolean;row?:Row;next?:string;previous?:string};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template> & {layoutFor?:(word:string)=>Template|undefined};
 
@@ -321,8 +321,9 @@ export function objectSource(prefix:string,templates:Templates,row?:Row){
 	if(atomic(term)){return term;}
 }
 
-function resolveObject(raw:string,local:string|undefined,previous:string|undefined,templates:Templates,v:Vocabulary):string|undefined{
-	return objectReference(raw,local,previous,value=>{
+function resolveObject(raw:string,local:string|undefined,previous:string|undefined,templates:Templates,v:Vocabulary):(ResultInsert & {layout?:ParameterLayout})|undefined{
+	if(/^@next\b/.test(raw)){raw="@prev"+raw.slice(5);previous=v.next;}
+	const result=objectReference(raw,local,previous,value=>{
 		if(/[@?%$#&\r\n]|\\\\/.test(value)){return;}
 		const parsed=parseParameters(value,templates,v);
 		const script=scriptInput(value,templates,v);
@@ -330,6 +331,15 @@ function resolveObject(raw:string,local:string|undefined,previous:string|undefin
 		if(result){return !result.missing && !result.tabstops.length?result.insert:undefined;}
 		if(atomic(value)){return value;}
 	},compoundArgument);
+	if(result && raw.endsWith("?") && !raw.includes(":")){
+		const call=callFields(result.insert);
+		if(call){
+			const args=call.fields.map(f=>result.insert.slice(f.from,f.to));
+			const indices=call.fields.flatMap((f,i)=>f.to>f.from?[i]:[]);
+			return {...result,layout:{code:call.code,args,indices}};
+		}
+	}
+	return result;
 }
 
 // Read the prefix up to the caret, even inside an unfinished group. Use the
@@ -739,10 +749,10 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			let value=resolveObject(raw,local,v.previous,templates,v);
 			if(!value || missing){return;}
 			const slot=t.tabstops.find(s=>s.index[0]===index);
-			if(t.kind!=="grid" && (!slot || t.insert[slot.from-1]!=="{") && compoundArgument(value)){
-				value="\\left("+value+"\\right)";
+			if(t.kind!=="grid" && (!slot || t.insert[slot.from-1]!=="{") && compoundArgument(value.insert)){
+				value=combine(["\\left(",value,"\\right)"]);
 			}
-			values.push({insert:value,tabstops:[]});
+			values.push(value);
 			continue;
 		}
 		if(referenceToken.test(raw)){
@@ -912,15 +922,15 @@ export function parseParameters(before:string,templates:Templates,v:Vocabulary):
 	const from=Math.max(0,before.length-maxInput);
 	const tail=before.slice(from);
 	const rowStart=v.row && tail.startsWith(v.row.prefix) && objectToken.test(tail.slice(v.row.prefix.length))?v.row.prefix.length:0;
-	const objects=rowStart || /(?:^|[ =+,;\-{])@[a-z:]/.test(tail);
+	const objects=rowStart || /(?:^|[ =+,;\-{])@[a-z:?]/.test(tail);
 	if(objects){
-		const match=/(?:^|[=+,;\-] *)@(?=[a-z:])/.exec(tail);
+		const match=/(?:^|[=+,;\-] *)@(?=[a-z:?])/.exec(tail);
 		const start=rowStart || (match?match.index+match[0].length-1:undefined);
 		if(start!==undefined){
 			const raw=tail.slice(start);
 			const previous=start?objectSource(tail.slice(0,start),templates,v.row):v.previous;
 			const value=resolveObject(raw,v.enclosing??previous,previous,templates,v);
-			if(value){return {code:"",insert:value,tabstops:[],dots:[],start:from+start,missing:0,safe:false};}
+			if(value){return {code:"",...value,dots:[],start:from+start,missing:0,safe:false};}
 			if(!start){return;}
 		}
 		// An unfinished replacement owns its contents. Wait for the closing

@@ -12,6 +12,66 @@ module.exports=async function language(){
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
  {
+  const original='\\int_{0}^{1} \\sum_{k=1}^{n} \\frac{a_{k}}{t^{2}}\\mathrm{d}t';
+  const pre='$$\n\\begin{aligned}\nA &= '+original+' \\\\\nB &= ',tail='\n\\end{aligned}\n$$';
+  const {d,e}=await open(pre+'§'+tail);
+  for(const c of '@prev:'){await type(c);}
+  const list=await run('vscode.executeCompletionItemProvider',d.uri,e.selection.active);
+  assert.ok(list.items.some(s=>s.label.label==='@prev:var?'),d.getText());
+  for(const c of 'var?'){await type(c);}
+  await tab();
+  assert.deepEqual(e.selections.map(sel=>d.getText(sel)),['t','t'],d.getText());
+  await type('x');
+  assert.equal(d.getText(),pre+original.replace('t^{2}','x^{2}').replace('}t','}x')+tail);
+  await next();
+  assert.equal(d.offsetAt(e.selection.active),d.getText().length-tail.length);
+  await close();
+ }
+ {
+  const {d}=await open('$frac {int01 xk2 x} §$');
+  for(const c of '@int:dt'){await type(c);}
+  await tab();
+  assert.equal(d.getText(),'$\\frac{\\int_{0}^{1} x^{2}\\mathrm{d}x}{\\int_{0}^{1} t^{2}\\mathrm{d}t}$');
+  await close();
+ }
+ {
+  const {d,e,read}=await open('$frac {frac x y} @frac?§$');
+  await tab();assert.equal(read(),'x',d.getText());
+  await type('a');await next();assert.equal(read(),'y');
+  await type('b');await next();
+  assert.equal(d.getText(),'$\\frac{\\frac{x}{y}}{\\frac{a}{b}}$');
+  assert.equal(d.offsetAt(e.selection.active),d.getText().length-1);
+  await close();
+ }
+ {
+  const {d,read}=await open('$frac ? ?§$');
+  await tab();await type('sqrt frac x y');await next();
+  await type('@:den?');await next();
+  assert.equal(read(),'y',d.getText());
+  await type('z');await next();
+  assert.equal(d.getText(),'$\\frac{\\sqrt{\\frac{x}{y}}}{\\sqrt{\\frac{x}{z}}}$');
+  await close();
+ }
+ {
+  const term=n=>'\\int_{0}^{1} \\frac{a_{'+n+'}}{t^{'+(2*n)+'}}\\mathrm{d}t';
+  const pre='$$\n\\begin{aligned}\nA &= '+term(1)+' \\\\\nB &= '+term(2)+' \\\\\nC &= ',tail='\n\\end{aligned}\n$$';
+  const {d,e}=await open(pre+'§'+tail);
+  const list=await run('vscode.executeCompletionItemProvider',d.uri,e.selection.active);
+  assert.ok(list.items.some(s=>s.label.label===term(3)),d.getText());
+  await type('@next');await tab();
+  assert.equal(d.getText(),pre+term(3)+tail);
+  await run('undo');assert.equal(d.getText(),pre+'@next'+tail);
+  await close();
+  const staged=await open(pre+'frac ? ?§'+tail);
+  await tab();await type('@next.den');await next();await type('@next.num');await next();
+  assert.equal(staged.d.getText(),pre+'\\frac{t^{6}}{a_{3}}'+tail);
+  await close();
+ }
+ {
+  const {d}=await open('$a_{1},a_{2},@next§$');
+  await tab();assert.equal(d.getText(),'$a_{1},a_{2},a_{3}$');await close();
+ }
+ {
   const {d}=await open('$frac {sqrt frac x yji} @den:j2§$');
   await tab();
   assert.equal(d.getText(),'$\\frac{\\sqrt{\\frac{x}{y_{i}}}}{y_{2}}$');

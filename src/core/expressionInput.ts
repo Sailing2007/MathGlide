@@ -26,7 +26,7 @@ export function expressionInput(text:string,templates:Templates,v:Parameters<typ
 		// A successful full call owns arithmetic in its arguments. In
 		// particular frac 1 T-1 must not become a difference of terms.
 		const lastChange=changes.at(-1);
-		const objects=/@[a-z:]/.test(raw);
+		const objects=/@[a-z:?]/.test(raw);
 		const adjacent=(raw.includes(" .") || objects) && from?precedingTerm(text.slice(0,from)):undefined;
 		const changed=adjacent && lastChange &&
 			adjacent===text.slice(lastChange.from,lastChange.to) && /^ *[+=-] *$/.test(text.slice(lastChange.to,from));
@@ -116,6 +116,6 @@ export function expressionInput(text:string,templates:Templates,v:Parameters<typ
 	}
 	parts.push(text.slice(at));
 	const result=combine(parts);
-	if(copySlot.test(result.insert) || /(?:^|[ =+,;\-])@[a-z:]/.test(result.insert) || result.insert.length>4096 || result.tabstops.length>97){return;}
+	if(copySlot.test(result.insert) || /(?:^|[ =+,;\-])@[a-z:?]/.test(result.insert) || result.insert.length>4096 || result.tabstops.length>97){return;}
 	return {...result,start,missing:0,safe:false,dots:[]};
 }

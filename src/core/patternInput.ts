@@ -1,3 +1,4 @@
+import {complete} from "./reuse";
 import {changePattern} from "./mathFields";
 import {outerLevel} from "./notation";
 import {alignedRow} from "./mathObjects";
@@ -97,10 +98,41 @@ export function patternTemplates(base:Templates,input:string,saved?:ResultInsert
 export function seriesContinuation(prefix:string){
 	const pair=examples(prefix);
 	if(!pair || !["+",","].includes(pair.separator) ||
-		/\\(?:sum|prod|i+nt|lim|begin|end|text\w*|operatorname|mathrm)\b|\\[_^]|(?<![a-zA-Z])i(?![a-zA-Z])/.test(pair.first)){return;}
-	const {first,last}=pair;
+		/\\(?:sum|prod|i+nt|lim|begin|end|text\w*|operatorname|mathrm)(?![a-zA-Z])|\\[_^]|(?<![a-zA-Z])i(?![a-zA-Z])/.test(pair.first)){return;}
+	return progression(pair.first,pair.last,pair.separator);
+}
+
+// A predicted value is concrete. Unlike a symbolic general term it never
+// introduces an index into an existing binding scope.
+export function predictNext(first:string,last:string){
+	if(first.length>512 || last.length>512 || /[?@]|\\(?:text[a-z]*|operatorname|begin|end|color|ce|pu)(?![a-zA-Z])/.test(first+last) ||
+		!complete(first) || !complete(last)){return;}
+	return progression(first,last)?.next;
+}
+
+export function nextReference(prefix:string,templates:Templates,row?:{prefix:string;source:string;prior?:string}){
+	// A reference in the next template can use the same pair as its head.
+	if(row?.prior && prefix.startsWith(row.prefix)){
+		const rest=prefix.slice(row.prefix.length);
+		if(!rest || /^[a-zA-Z][a-zA-Z0-9]* [^+;,=&\-]*$/.test(rest) && templates.has(rest.split(" ")[0])){
+			return predictNext(row.prior,row.source);
+		}
+	}
+	const head=/(?:^|[+,;=\-])\s*([a-zA-Z][a-zA-Z0-9]*) [^+;,=&\-]*$/.exec(prefix);
+	if(head && templates.has(head[1])){prefix=prefix.slice(0,head.index+head[0].indexOf(head[1]));}
+	const pair=examples(prefix,templates);
+	if(pair && ["+",","].includes(pair.separator)){return predictNext(pair.first,pair.last);}
+}
+
+function progression(first:string,last:string,separator?:string){
 	function coordinates(text:string){
 		const result:{at:number;digits:string;value:number}[]=[];
+		if(!separator){
+			for(const m of text.matchAll(/(?<=[{,(=+\-])(?:0|[1-9]\d{0,2})(?=[},)+\-])/g)){
+				result.push({at:m.index,digits:m[0],value:Number(m[0])});
+			}
+			return result;
+		}
 		for(const m of text.matchAll(/[_^]\{[a-zA-Z0-9]+(?:,[a-zA-Z0-9]+)*\}/g)){
 			let at=m.index+2;
 			for(const digits of m[0].slice(2,-1).split(",")){
@@ -131,7 +163,7 @@ export function seriesContinuation(prefix:string){
 		return {insert:insert+first.slice(pos),tabstops};
 	}
 	if(term(base).insert!==first || term(base+1).insert!==last){return;}
-	const dots=pair.separator==="+"?"\\cdots+":"\\ldots,";
+	const dots=separator==="+"?"\\cdots+":"\\ldots,";
 	const endpoint=term("n"),insert=dots+endpoint.insert;
 	const tabstops=endpoint.tabstops.map(s=>({...s,from:s.from+dots.length,to:s.to+dots.length}));
 	tabstops.push({index:[1],from:insert.length,to:insert.length});

@@ -3,7 +3,7 @@ import {selectionSpans} from "../core/mathObjects";
 import {outward} from "../core/outward";
 import {argumentReference,boundScript,differential} from "../core/argumentReference";
 import {boundName} from "../core/parameterSemantics";
-import {patternTemplates} from "../core/patternInput";
+import {nextReference,patternTemplates} from "../core/patternInput";
 import type {ResultInsert} from "../core/nodes";
 import {precedingRow} from "../core/callFields";
 import {expressionInput} from "../core/expressionInput";
@@ -49,8 +49,12 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	const vocabulary=withGroups(templates,notation,config.contextualParameters);
 	if(text.includes("@") && !space){
 		vocabulary.row=precedingRow(source,context);
-		if(/@[a-z:]/.test(text)){vocabulary.enclosing=enclosingArgument(source,context);}
+		if(/@[a-z:?]/.test(text)){vocabulary.enclosing=enclosingArgument(source,context);}
 		const at=field?.origin??begin;
+		if(config.structureReuse && text.includes("@next")){
+			const pos=field?.origin??(selected?begin:begin+text.indexOf("@next"));
+			vocabulary.next=nextReference(source.slice(Math.max(from,pos-maxInput,source.lastIndexOf("\n",pos-1)+1),pos),templates,vocabulary.row);
+		}
 		if(at>from && (field || selected)){
 			const prefix=source.slice(Math.max(from,at-maxInput,source.lastIndexOf("\n",at-1)+1),at);
 			vocabulary.previous=objectSource(prefix,templates,vocabulary.row);

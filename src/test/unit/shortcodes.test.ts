@@ -2,7 +2,7 @@ import {focusPath,focusPlan,focusScope} from "../../core/focus";
 import {layers,editLayer,supplyBounds,parentheses} from "../../core/layers";
 import {changeForm,outward} from "../../core/outward";
 import {draftTarget,expandDraft,reverseInput} from "../../core/reverseInput";
-import {seriesContinuation,patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
+import {nextReference,predictNext,seriesContinuation,patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
 import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
@@ -116,6 +116,55 @@ suite("Short math codes",()=>{
  });
 
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("copy a binding without capturing another variable or rewriting its limits",()=>{
+  const copy=(previous:string,edit:string)=>parseParameters("@prev:"+edit,templates,{...notation,previous});
+  const term="\\int_{x}^{1} \\sum_{k=1}^{x} \\frac{a_{k}}{x^{2}}\\mathrm{d}x";
+  const renamed="\\int_{x}^{1} \\sum_{k=1}^{t} \\frac{a_{k}}{t^{2}}\\mathrm{d}t";
+  assert.equal(copy(term,"dt")?.insert,renamed);
+  assert.equal(copy(term,"var{t}")?.insert,renamed);
+  const linked=copy(term,"var?")!;
+  assert.deepEqual(linked.tabstops.map(f=>[f.index[0],term.slice(f.from,f.to)]),[[0,"x"],[0,"x"],[0,"x"],[1,""]]);
+  const shadow="\\int_{0}^{1} \\sum_{x=1}^{x} a_{x}\\mathrm{d}x";
+  assert.equal(copy(shadow,"dt")?.insert,"\\int_{0}^{1} \\sum_{x=1}^{t} a_{x}\\mathrm{d}t");
+  assert.equal(copy(term,"dk"),undefined);
+  assert.equal(copy(term,"da"),undefined);
+  assert.equal(copy("\\int_{0}^{1} \\mathcal{x}\\mathrm{d}x","dt"),undefined);
+  assert.equal(copy("\\sum_{i=1}^{n} \\frac{a_{i}}{b_{i+1}}","var{k}")?.insert,"\\sum_{k=1}^{n} \\frac{a_{k}}{b_{k+1}}");
+  assert.equal(copy("\\sum_{i=1}^{n} a_{i}","dt"),undefined);
+  const derivative="\\left(\\frac{\\partial G(T,p)}{\\partial T}\\right)_{p}";
+  assert.equal(copy(derivative,"var{V}")?.insert,derivative.replaceAll("T","V"));
+  assert.equal(copy(derivative,"fixed{V}")?.insert,derivative.replace("T,p","T,V").replace("_{p}","_{V}"));
+  assert.equal(copy(derivative,"fixed{T}"),undefined);
+ });
+ test("reopened copies keep filled defaults, distinct slots and a single exit",()=>{
+  const copy=params("frac {frac x y} @?")!;
+  assert.deepEqual(copy.tabstops.map(f=>copy.insert.slice(f.from,f.to)),["x","y",""]);
+  const fields=parseParameters("@prev?",templates,{...notation,previous:"\\frac{x}{y}"})!;
+  assert.deepEqual(fields.layout,{code:"frac",args:["x","y"],indices:[0,1]});
+  const prefix="frac {int01 sumk1n frac aj@ tk2 dt} ";
+  assert.equal(params(prefix+"@:dx")!.insert,params(prefix+"{int01 sumk1n frac aj@ xk2 dx}")!.insert);
+  const linked=params(prefix+"@int:var?")!;
+  assert.deepEqual(linked.tabstops.map(f=>f.index[0]),[0,0,1]);
+  assert.equal(params("frac {frac x y} @:den?")?.tabstops.length,2);
+  assert.equal(params("frac ? @?"),undefined);
+  assert.equal(params("frac {sumk1n ajk} @var")?.insert,"\\frac{\\sum_{k=1}^{n} a_{k}}{k}");
+  const bare=parseParameters("@prev?",templates,{...notation,previous:"x_i^2"})!;
+  assert.equal(bare.insert,"x_{i}^{2}");
+  assert.deepEqual(bare.tabstops.map(f=>bare.insert.slice(f.from,f.to)),["i","2",""]);
+  assert.equal(params("frac {frac x y} {@?}")?.insert,"\\frac{\\frac{x}{y}}{@?}");
+ });
+ test("continue concrete nested coordinates only after replaying both examples",()=>{
+  const term=(n:number)=>"\\int_{0}^{1} \\frac{a_{"+n+"}}{t^{"+(2*n)+"}}\\mathrm{d}t";
+  const row={prefix:"B &= ",source:term(2),prior:term(1)};
+  assert.equal(nextReference("B &= frac ",templates,row),term(3));
+  assert.equal(nextReference("B &= z+",templates,row),undefined);
+  assert.equal(nextReference("a_{1},a_{2},",templates), "a_{3}");
+  assert.equal(predictNext(term(1),term(3)),undefined);
+  assert.equal(predictNext(term(1),term(2).replace("a_","b_")),undefined);
+  assert.equal(predictNext("\\text{1}","\\text{2}"),undefined);
+  assert.equal(predictNext("x_{1}+x_{2}","x_{2}+x_{1}"),undefined);
+  assert.equal(parseParameters("frac @next.den @next.num",templates,{...notation,next:term(3)})?.insert,"\\frac{t^{6}}{a_{3}}");
+ });
  test("named objects follow a unique branch and edits only change the copy",()=>{
   for(const [input,expected] of [
    ["frac {sqrt frac x yji} @den:j2","\\frac{\\sqrt{\\frac{x}{y_{i}}}}{y_{2}}"],

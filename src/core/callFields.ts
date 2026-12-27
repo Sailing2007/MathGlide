@@ -80,13 +80,21 @@ export function precedingRow(source:string,context:CursorContext){
 	if(!env?.closed || !["align","align*","aligned"].includes(env.name)){return;}
 	const start=source.lastIndexOf("\n",cursor-1)+1;
 	if(start<=env.inner_start || cursor-start>512){return;}
-	const row=source.slice(start,cursor);
-	const head=/&\s*(?:=|[<>]|\\(?:leq?|geq?|approx|sim|equiv|propto)(?![A-Za-z]))\s*/.exec(row);
+	const currentLine=source.slice(start,cursor);
+	const head=/&\s*(?:=|[<>]|\\(?:leq?|geq?|approx|sim|equiv|propto)(?![A-Za-z]))\s*/.exec(currentLine);
 	if(!head){return;}
-	const prefix=row.slice(0,head.index+head[0].length);
+	const prefix=currentLine.slice(0,head.index+head[0].length);
 	const current=alignedRow(prefix);
-	const line=source.slice(Math.max(env.inner_start,source.lastIndexOf("\n",start-2)+1),start-1).trimEnd();
+	const last=Math.max(env.inner_start,source.lastIndexOf("\n",start-2)+1);
+	const line=source.slice(last,start-1).trimEnd();
 	if(!current || !line.endsWith("\\\\")){return;}
 	const prior=alignedRow(line.slice(0,-2));
-	if(prior?.relation===current.relation){return {prefix,source:prior.rhs};}
+	if(prior?.relation!==current.relation){return;}
+	const row:{prefix:string;source:string;prior?:string}={prefix,source:prior.rhs};
+	if(last>env.inner_start && row.source && row.source.length<=512){
+		const older=source.slice(Math.max(env.inner_start,source.lastIndexOf("\n",last-2)+1),last-1).trimEnd();
+		const a=older.endsWith("\\\\")?alignedRow(older.slice(0,-2)):undefined;
+		if(a?.relation===current.relation){row.prior=a.rhs;}
+	}
+	return row;
 }
