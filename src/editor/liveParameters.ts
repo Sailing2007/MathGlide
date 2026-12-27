@@ -5,13 +5,13 @@ import type {ParameterFrame,ParameterLayout} from "../core/parameters";
 import {combine,fieldTrail,maxCallDepth,maxInput,type FieldRole} from "../core/parameters";
 import {nativeSum,indexStart} from "../core/parameterSemantics";
 
-// VS Code owns navigation and selections. Track only the simple, unlinked
+// VS Code owns navigation and selections. Track independent and explicitly linked
 // arguments of active templates. Retain a bounded parent chain only
 // while the entire nested edit stays inside a single argument.
 export class LiveParameters {
 	private readonly depth:number;
 	private constructor(readonly editor:vscode.TextEditor,readonly start:number,private layout:ParameterLayout,private assist:boolean,
-		private length:number,private fields:{from:number;to:number;index:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
+		private length:number,private fields:{from:number;to:number;index:number;link?:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
 
 	// Native suggestions insert outside applyPlan. Only attach the exact,
 	// single-line, unlinked result with its first selection still active.
@@ -28,10 +28,14 @@ export class LiveParameters {
 
 	static begin(editor:vscode.TextEditor,start:number,result:ResultInsert,assist:boolean,layout?:ParameterLayout,outer?:LiveParameters){
 		if(outer && outer.depth>=maxCallDepth){outer=undefined;}
-		if(!layout || layout.indices.length+1!==result.tabstops.length ||
-			new Set(result.tabstops.map(f=>f.index.join("."))).size!==result.tabstops.length){return;}
-		const fields=result.tabstops.slice(0,-1).map(({from,to},i)=>({
-			from:start+from,to:start+to,index:layout.indices[i],touched:false
+		const slots=result.tabstops.slice(0,-1);
+		if(slots.some(f=>f.link) && layout?.indices.length!==slots.length){
+			layout={code:"",args:[],indices:slots.map((_,i)=>i)};
+		}
+		if(!layout || layout.indices.length!==slots.length ||
+			new Set(result.tabstops.map(f=>f.link?"link"+f.from:f.index.join("."))).size!==result.tabstops.length){return;}
+		const fields=slots.map(({from,to,link},i)=>({
+			from:start+from,to:start+to,index:layout.indices[i],link,touched:false
 		}));
 		const parent=layout.parent??(layout.code==="binom"
 			?nativeSum(editor.document.getText().slice(Math.max(0,start-257),start)):undefined);
@@ -40,24 +44,34 @@ export class LiveParameters {
 
 	change(event:vscode.TextDocumentChangeEvent){
 		if(event.document!==this.editor.document || !event.contentChanges.length){return true;}
-		if(event.reason || event.contentChanges.length!==1 || (this.outer && !this.outer.change(event))){return false;}
-		const {rangeOffset:start,rangeLength:length,text}=event.contentChanges[0];
-		const pos=this.fields.findIndex(f=>f.from<=start && start+length<=f.to);
-		if(pos<0 || /[\r\n$%&]/.test(text)){return false;}
-		const delta=text.length-length;
-		this.length+=delta;
-		this.fields[pos].touched=true;
-		for(let i=pos;i<this.fields.length;i++){
-			if(i!==pos){this.fields[i].from+=delta;}
-			this.fields[i].to+=delta;
+		if(event.reason || event.contentChanges.length>96 || (this.outer && !this.outer.change(event))){return false;}
+		// All ranges in one VS Code event refer to the pre-edit document.
+		for(const change of [...event.contentChanges].sort((a,b)=>b.rangeOffset-a.rangeOffset)){
+			const {rangeOffset:start,rangeLength:length,text}=change;
+			const pos=this.fields.findIndex(f=>f.from<=start && start+length<=f.to);
+			if(pos<0 || /[\r\n$%&]/.test(text)){return false;}
+			const delta=text.length-length;
+			this.length+=delta;
+			this.fields[pos].touched=true;
+			for(let i=pos;i<this.fields.length;i++){
+				if(i!==pos){this.fields[i].from+=delta;}
+				this.fields[i].to+=delta;
+			}
+			if(this.fields[pos].to-this.fields[pos].from>maxInput){return false;}
 		}
-		return this.fields[pos].to-this.fields[pos].from<=maxInput;
+		return true;
 	}
 
 	containing(editor:vscode.TextEditor):LiveParameters|undefined{
-		if(editor!==this.editor || editor.selections.length!==1){return;}
-		const start=editor.document.offsetAt(editor.selection.start),end=editor.document.offsetAt(editor.selection.end);
-		return this.fields.some(f=>f.from<=start && end<=f.to)?this:this.outer?.containing(editor);
+		if(editor!==this.editor || editor.selections.length>96){return;}
+		const fields=editor.selections.map(s=>{
+			const start=editor.document.offsetAt(s.start),end=editor.document.offsetAt(s.end);
+			return this.fields.find(f=>f.from<=start && end<=f.to);
+		});
+		if(fields.length===1){return fields[0]?this:this.outer?.containing(editor);}
+		const link=fields[0]?.link;
+		if(link && fields.every(f=>f?.link===link) && new Set(fields).size===fields.length &&
+			this.fields.filter(f=>f.link===link).length===fields.length){return this;}
 	}
 
 	// Read edited text, not the original expansion. Splice pending child
@@ -65,10 +79,14 @@ export class LiveParameters {
 	snapshot(editor:vscode.TextEditor,source:string,inner?:(body:Piece)=>Piece|undefined){
 		if(this.containing(editor)!==this){return;}
 		let child:{start:number;end:number;piece:Piece}|undefined;
+		// Labels are scoped to one expansion. Keep distinct sessions
+		// independent even after a previous reshape flattened their fields.
+		let nextLink=0;
 		for(let live:LiveParameters|undefined=this;live;live=live.outer){
 			const {start,length,fields,layout}=live,end=start+length;
 			if(length>4096 || end>source.length){return;}
 			let pos=start,found=false;
+			const mirrors=new Map<number,{id:number;value:string}>();
 			const parts:Parameters<typeof combine>[0]=[];
 			const args=layout.args.slice();
 			for(const f of fields){args[f.index]=source.slice(f.from,f.to);}
@@ -76,13 +94,21 @@ export class LiveParameters {
 				if(f.from<pos || f.to<f.from || f.to>end){return;}
 				parts.push(source.slice(pos,f.from));
 				const insert=source.slice(f.from,f.to);
+				// A partial mirror update cannot be represented by a native snippet.
+				let link:number|undefined;
+				if(f.link){
+					const mirror=mirrors.get(f.link);
+					if(mirror && mirror.value!==insert){return;}
+					link=mirror?.id??++nextLink;
+					mirrors.set(f.link,{id:link,value:insert});
+				}
 				if(child && f.from<=child.start && child.end<=f.to){
 					parts.push(source.slice(f.from,child.start),child.piece,source.slice(child.end,f.to));
 					found=true;
-				}else if(!insert || !f.touched){
+				}else if(link || !insert || !f.touched){
 					const to=insert.length;
 					const owner=layout.owners?.[i];
-					parts.push({insert,tabstops:[{from:0,to,index:[0]},{from:to,to,index:[1]}],
+					parts.push({insert,tabstops:[{from:0,to,index:[0],link},{from:to,to,index:[1]}],
 						layout:{...layout,args,indices:[f.index],owners:owner?[{...owner,children:undefined}]:undefined}});
 				}else{parts.push(insert);}
 				pos=f.to;

@@ -144,7 +144,7 @@ function bind(t:Template,values:(ResultInsert|undefined)[],direction?:string,pre
 }
 
 // Single top-level spaces split fields. Group contents stay intact.
-function fields(text:string,partial=false,limit=32){
+export function fields(text:string,partial=false,limit=32){
 	const result:{raw:string;at:number}[]=[];
 	const stack:string[]=[];
 	let at=0;

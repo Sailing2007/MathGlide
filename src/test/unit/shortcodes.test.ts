@@ -1,3 +1,4 @@
+import {layers,editLayer,supplyBounds,parentheses} from "../../core/layers";
 import {changeForm,outward} from "../../core/outward";
 import {draftTarget,expandDraft,reverseInput} from "../../core/reverseInput";
 import {seriesContinuation,patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
@@ -29,9 +30,43 @@ suite("Short math codes",()=>{
   assert.equal(result.insert,"\\cdots+\\frac{a_{n}}{b_{n+1}}");
   assert.deepEqual(result.tabstops.map(f=>f.index[0]),[0,0,1]);
   assert.equal(seriesContinuation("T^{1},T^{2},")?.insert,"\\ldots,T^{n}");
+  const matrix=seriesContinuation("A_{1,2}x_{3}+A_{2,4}x_{5}+");
+  assert.equal(matrix?.term,"A_{i,2i}x_{2i+1}");
+  assert.equal(matrix.next,"A_{3,6}x_{7}");
+  assert.equal(matrix.insert,"\\cdots+A_{n,2n}x_{2n+1}");
+  assert.deepEqual(matrix.tabstops.slice(0,-1).map(s=>matrix.insert.slice(s.from,s.to)),["n","n","n"]);
+  assert.equal(seriesContinuation("A_{2,4}x_{5}+A_{3,6}x_{7}+")?.next,"A_{4,8}x_{9}");
   for(const raw of ["a_{1}+a_{3}+","a_{1}+b_{2}+","a_{1}b_{3}+a_{2}b_{2}+","a_{1},a_{2}+","a_{1}i+a_{2}i+"]){
    assert.equal(seriesContinuation(raw),undefined,raw);
   }
+ });
+ test("late bounds and edits through a cross-layer mirror",()=>{
+  const read=(s:string)=>outward(s,templates,withGroups(templates,notation));
+  assert.equal(read("frac aj@ bj@+1 |> sum k1 n")?.insert,"\\sum_{k=1}^{n} \\frac{a_{k}}{b_{k+1}}");
+  assert.equal(read("x |> int dt 0 {sqrt 2}")?.insert,"\\int_{0}^{\\sqrt{2}} x\\mathrm{d}t");
+  assert.equal(read("x |> sum {i\\in I} {}")?.insert,"\\sum_{i\\in I} x");
+  assert.equal(read("aj@ |> sum k=1 n")?.insert,"\\sum_{k=1}^{n} a_{k}");
+  assert.equal(read("x |> int dt 0 1 z"),undefined);
+  assert.equal(read("x |> int dt 0 1")?.insert,"\\int_{0}^{1} x\\mathrm{d}t");
+  assert.equal(read("x |> int 0 1 dt")?.insert,read("x |> int dt 0 1")?.insert);
+  const p=parseParameters("int01 {sqrt frac ?1 ?} ?1",templates,notation)!;
+  const [inner,outer]=layers(p,p.tabstops[0].from);
+  const result=editLayer(p,inner,changeForm)!;
+  assert.equal(result.insert,"\\int_{0}^{1} \\sqrt{\\binom{}{}}\\mathrm{d}");
+  assert.deepEqual(result.tabstops.map(s=>s.index[0]),[0,1,0,2]);
+  assert.equal(editLayer(result,layers(result,result.tabstops[0].from)[0],changeForm)?.insert,p.insert);
+  assert.equal(editLayer(p,outer,changeForm)?.insert,"\\int_{0}^{1} \\frac{}{}\\mathrm{d}");
+ });
+ test("supply only missing bounds and return from parentheses with mirrors intact",()=>{
+  const p=parseParameters("indint {frac ?1 ?} ?1",templates,notation)!;
+  const bounded=supplyBounds(p)!;
+  assert.equal(bounded.insert,"\\int_{}^{} \\frac{}{}\\mathrm{d}");
+  assert.deepEqual(bounded.tabstops.map(f=>f.index[0]),[0,1,2,3,2,4]);
+  assert.equal(supplyBounds(bounded),undefined);
+  const again=parentheses(parentheses(bounded)!)!;
+  assert.equal(again.insert,bounded.insert);
+  assert.deepEqual(again.tabstops,bounded.tabstops);
+  assert.equal(supplyBounds(parseParameters("sum k {} {frac ? x}",templates,notation)!)?.insert,"\\sum_{k}^{} \\frac{}{x}");
  });
  test("build from the inside out without flattening child slots",()=>{
   const read=(s:string)=>outward(s,templates,withGroups(templates,notation));

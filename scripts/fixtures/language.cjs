@@ -11,12 +11,49 @@ module.exports=async function language(){
   go(marked.indexOf('§'));
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
- async function reshape(offset=0){
+ async function reshape(offset=0,action){
   const pick=run('ultraSnips.reshape');
   await new Promise(r=>setTimeout(r,300));
   for(let i=0;i<offset;i++){await run('workbench.action.quickOpenSelectNext');}
   await run('workbench.action.acceptSelectedQuickOpenItem');
+  if(action!==undefined){
+   await new Promise(r=>setTimeout(r,220));
+   for(let i=0;i<action;i++){await run('workbench.action.quickOpenSelectNext');}
+   await run('workbench.action.acceptSelectedQuickOpenItem');
+  }
   await pick;
+ }
+ {
+  const {d,e}=await open('$int01 {sqrt frac ?1 ?} ?1§$');
+  await tab();
+  assert.equal(e.selections.length,2,d.getText());
+  await reshape(8,1);
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\binom{}{}}\\mathrm{d}$');
+  assert.equal(e.selections.length,2);
+  await type('xy');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\binom{xy}{}}\\mathrm{d}xy$');
+  await reshape(8,1);
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{xy}{}}\\mathrm{d}xy$');
+  assert.equal(e.selections.length,2);
+  await type('t');await run('jumpToNextSnippetPlaceholder');await type('n');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{t}{n}}\\mathrm{d}t$');
+  await close();
+ }
+ {
+  const {d}=await open('$indint {frac 1 ?} t§$');
+  await tab();await reshape(7);
+  assert.equal(d.getText(),'$\\int_{}^{} \\frac{1}{}\\mathrm{d}t$');
+  await type('0');await next();await type('1');await next();await type('x');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\frac{1}{x}\\mathrm{d}t$');
+  await close();
+ }
+ {
+  const {d}=await open('$int01 {sqrt frac 1 t} t§$');
+  await tab();await reshape(9,1);
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\binom{1}{t}}\\mathrm{d}t$');
+  await run('undo');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{1}{t}}\\mathrm{d}t$');
+  await close();
  }
  {
   const {d}=await open('$xji§$');
@@ -36,7 +73,7 @@ module.exports=async function language(){
  }
  {
   const {d}=await open('$frac ? ?§$');
-  await tab();await type('frac 1 ?');await next();await reshape(8);
+  await tab();await type('frac 1 ?');await next();await reshape(9);
   assert.equal(d.getText(),'$\\frac{\\binom{1}{}}{}$');
   await type('r');await next();await type('s');
   assert.equal(d.getText(),'$\\frac{\\binom{1}{r}}{s}$');

@@ -80,6 +80,7 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		const series=seriesContinuation(line);
 		if(series){
 			add(series.insert,(en?"General term · ":"通项 · ")+series.term,new vscode.SnippetString(toVscodeSnippet(series)),series.insert);
+			add(series.next,en?"Next term":"下一项",series.next,series.next);
 		}
 		const pattern=siblingPattern(line);
 		if(pattern){

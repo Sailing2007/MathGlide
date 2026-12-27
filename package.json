@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "1.3.49",
+  "version": "1.3.50",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -208,7 +208,7 @@
         },
         {
           "command": "ultraSnips.reshape",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput",
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput",
           "group": "mathglide@0"
         },
         {
@@ -249,7 +249,7 @@
         },
         {
           "command": "ultraSnips.reshape",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput"
+          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput"
         },
         {
           "command": "ultraSnips.revisit",

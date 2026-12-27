@@ -92,38 +92,48 @@ export function patternTemplates(base:Templates,input:string,saved?:ResultInsert
 	return map;
 }
 
-// Require identical literal segments and a common unit step. Only the
-// editable endpoint is linked. The examples are never rewritten.
+// A unit step anchors the index. Other numeric coordinates may be
+// fixed, shifted, or a small positive multiple of that index plus a shift.
 export function seriesContinuation(prefix:string){
 	const pair=examples(prefix);
 	if(!pair || !["+",","].includes(pair.separator) ||
 		/\\(?:sum|prod|i+nt|lim|begin|end|text\w*|operatorname|mathrm)\b|\\[_^]|(?<![a-zA-Z])i(?![a-zA-Z])/.test(pair.first)){return;}
-	const script=/([_^])\{(0|[1-9]\d{0,2})\}/g;
 	const {first,last}=pair;
-	const a=[...first.matchAll(script)],b=[...last.matchAll(script)];
+	function coordinates(text:string){
+		const result:{at:number;digits:string;value:number}[]=[];
+		for(const m of text.matchAll(/[_^]\{[a-zA-Z0-9]+(?:,[a-zA-Z0-9]+)*\}/g)){
+			let at=m.index+2;
+			for(const digits of m[0].slice(2,-1).split(",")){
+				if(/^(?:0|[1-9]\d{0,2})$/.test(digits)){result.push({at,digits,value:Number(digits)});}
+				at+=digits.length+1;
+			}
+		}
+		return result;
+	}
+	const a=coordinates(first),b=coordinates(last);
 	if(!a.length || a.length>16 || a.length!==b.length){return;}
-	let anchor=false;
-	const offsets=new Map<number,number>();
-	for(const [j,m] of a.entries()){
-		if(m[2]===b[j][2]){continue;}
-		const value=Number(m[2]);
-		if(Number(b[j][2])!==value+1){return;}
-		if(value===1){anchor=true;}
-		offsets.set(m.index,value-1);
+	const changes=a.map((m,j)=>({...m,step:b[j].value-m.value})).filter(m=>m.step);
+	const anchors=changes.filter(m=>m.step===1);
+	if(!anchors.length || changes.some(m=>m.step<1 || m.step>4)){return;}
+	const base=Math.min(...anchors.map(m=>m.value));
+	function term(index:string|number){
+		let insert="",pos=0;
+		const tabstops=[];
+		for(const {at,digits,value,step} of changes){
+			insert+=first.slice(pos,at);
+			pos=at+digits.length;
+			if(typeof index==="number"){insert+=value+(index-base)*step;continue;}
+			const shift=value-base*step;
+			if(step!==1){insert+=step;}
+			tabstops.push({from:insert.length,to:insert.length+1,index:[0]});
+			insert+=index+(shift>0?"+"+shift:shift<0?String(shift):"");
+		}
+		return {insert:insert+first.slice(pos),tabstops};
 	}
-	if(!anchor){return;}
-	function term(index:string){
-		return first.replace(script,(full,side,_digits,at)=>{
-			const offset=offsets.get(at);
-			if(offset===undefined){return full;}
-			const value=/^\d+$/.test(index)?String(Number(index)+offset):index+(offset>0?"+"+offset:offset<0?String(offset):"");
-			return side+"{"+value+"}";
-		});
-	}
-	if(term("1")!==pair.first || term("2")!==pair.last || pair.first.includes("\uE101")){return;}
-	const marker=(pair.separator==="+"?"\\cdots+":"\\ldots,")+term("\uE101");
-	const insert=marker.replaceAll("\uE101","n");
-	const tabstops=[...marker.matchAll(/\uE101/g)].map(m=>({index:[0],from:m.index,to:m.index+1}));
+	if(term(base).insert!==first || term(base+1).insert!==last){return;}
+	const dots=pair.separator==="+"?"\\cdots+":"\\ldots,";
+	const endpoint=term("n"),insert=dots+endpoint.insert;
+	const tabstops=endpoint.tabstops.map(s=>({...s,from:s.from+dots.length,to:s.to+dots.length}));
 	tabstops.push({index:[1],from:insert.length,to:insert.length});
-	return {term:term("i"),insert,tabstops};
+	return {term:term("i").insert,next:term(base+2).insert,insert,tabstops};
 }

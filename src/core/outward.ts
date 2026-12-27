@@ -1,7 +1,7 @@
 import {boundScript} from "./argumentReference";
 import {readObject} from "./mathObjects";
 import type {ResultInsert} from "./nodes";
-import {bindOperand,templateLayout,combine,compoundArgument,maxCallDepth,maxInput,parseParameters,scriptInput,type ParameterLayout,type Templates,type Vocabulary} from "./parameters";
+import {fields,bindOperand,templateLayout,combine,compoundArgument,maxCallDepth,maxInput,parseParameters,scriptInput,type ParameterLayout,type Templates,type Vocabulary} from "./parameters";
 import {outerLevel} from "./notation";
 import {complete} from "./reuse";
 import {expressionInput} from "./expressionInput";
@@ -10,14 +10,25 @@ export type Piece=ResultInsert & {layout?:ParameterLayout};
 
 // Bind the operand as a child, never serialize its stops back into source.
 export function wrap(body:Piece,stage:string,templates:Templates,v:Vocabulary){
-	const [word,...args]=stage.split(" ");
+	const parts=fields(stage);
+	if(!parts?.length){return;}
+	const [word,...args]=parts.map(p=>p.raw);
 	const layout=templateLayout(word,templates);
 	if(!layout || !/^(?:sqrt|frac|binom|pd|dd|int|indint|sum|prod|abs|norm)$/.test(layout.code) ||
 		/[|%$#&]/.test(stage) || !outerLevel(stage)){return;}
-	if(args.length && !/^(?:frac|binom|int|indint|pd|dd)$/.test(layout.code)){return;}
+	const index=word==="sum" || word==="prod";
+	if(args.length && !index && !/^(?:frac|binom|int|indint|pd|dd)$/.test(layout.code)){return;}
 	const scoped=/^(?:int|indint|sum|prod|pd|dd)$/.test(layout.code);
 	const operand=scoped && compoundArgument(body.insert)?combine(["\\left(",body,"\\right)"]):body;
 	const bounds=/^(?:int|sum|prod)$/.test(word)?["?","?"]:[];
+	// Bounds can be decided after the body, in either order with dt.
+	if(index || word==="int" && (args.length>1 || /^-?\d+$/.test(args[0]??""))){
+		const variable=word==="int"?args.findIndex(a=>/^d[a-zA-Z]$/.test(a)):-1;
+		const tail=variable<0?[]:args.splice(variable,1);
+		if(args.length>2 || args.some(a=>!a)){return;}
+		bounds.splice(0,args.length,...args);
+		args.splice(0,args.length,...tail);
+	}
 	const call=[word,...bounds,"?",...args].join(" ");
 	return bindOperand(call,templates,v,{index:layout.args.length+bounds.length,body:operand});
 }
@@ -37,10 +48,12 @@ export function outward(text:string,templates:Templates,v:Vocabulary,selected=fa
 	// Resolve @ in the inner argument against the nearest enclosing
 	// index, even though the operator was typed after its operand.
 	for(const step of steps){
-		const head=templateLayout(step.trim().split(" ")[0],templates);
+		const parts=fields(step.trim());
+		if(!parts?.length){return;}
+		const head=templateLayout(parts[0].raw,templates);
 		if(head && (head.code==="sum" || head.code==="prod")){
-			const lower=head.args[0];
-			v={...v,runningIndex:lower && (/^\d/.test(lower)?"i":lower[0])};
+			const lower=head.args[0]??parts[1]?.raw;
+			v={...v,runningIndex:lower && (/^\d+$/.test(lower)?"i":/^([a-z])(?:\d+|=.+)$/.exec(lower)?.[1])};
 			break;
 		}
 	}

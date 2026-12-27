@@ -5,8 +5,8 @@ import type {CursorContext} from "./context";
 // The inverse of a small set of unambiguous template layouts. All offsets
 // are local to the supplied source. A failed read never yields partial slots.
 export type CallFields={code:string;fields:Span[]};
-export function callFields(text:string):CallFields|undefined{
-	if(!text || text.length>512 || /[\r\n%$&#?]|\{\s*\}|\\(?:text\w*|begin|end|verb|url|label|tag|def|input|include|write|catcode|csname|directlua|require|operatorname)\b/.test(text) || !outerLevel(text)){return;}
+export function callFields(text:string,allowHoles=false):CallFields|undefined{
+	if(!text || text.length>512 || (!allowHoles && /\{\s*\}/.test(text)) || /[\r\n%$&#?]|\\(?:text\w*|begin|end|verb|url|label|tag|def|input|include|write|catcode|csname|directlua|require|operatorname)\b/.test(text) || !outerLevel(text)){return;}
 	const obj=readObject(text,0,text.length);
 	if(!obj){return;}
 	const name=text.slice(0,atomEnd(text,0,text.length));
@@ -28,15 +28,15 @@ export function callFields(text:string):CallFields|undefined{
 	}
 	if(!/^\\(?:int|sum|prod)$/.test(name)){return;}
 	const [lower,upper]=obj.scripts;
-	if(!lower || text.slice(lower.from-2,lower.from)!=="_{" ||
+	if(!lower && !(allowHoles && name==="\\int") || lower && text.slice(lower.from-2,lower.from)!=="_{" ||
 		upper && text.slice(upper.from-2,upper.from)!=="^{"){return;}
 	const from=obj.to+(text.slice(obj.to).match(/^\s*/)?.[0].length??0);
 	if(name==="\\int"){
 		const marker="\\mathrm{d}",to=text.lastIndexOf(marker);
 		const variable=to+marker.length;
-		if(!upper || to<=from || !outerLevel(text.slice(from,to)) || lastBoundary(text.slice(from,to))>=0 ||
-			!/^(?:[a-zA-Z]|\\[a-zA-Z]+)(?:_\{[a-zA-Z0-9,]+\})?$/.test(text.slice(variable))){return;}
-		return {code:"int",fields:[lower,upper,{from,to},{from:variable,to:text.length}]};
+		if(!upper && (!allowHoles || lower) || to<=from || !outerLevel(text.slice(from,to)) || lastBoundary(text.slice(from,to))>=0 ||
+			!(allowHoles && variable===text.length) && !/^(?:[a-zA-Z]|\\[a-zA-Z]+)(?:_\{[a-zA-Z0-9,]+\})?$/.test(text.slice(variable))){return;}
+		return {code:"int",fields:[...obj.scripts,{from,to},{from:variable,to:text.length}]};
 	}
 	const fields=[lower,upper??{from:obj.to,to:obj.to}];
 	if(from<text.length){

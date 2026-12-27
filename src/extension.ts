@@ -1,3 +1,4 @@
+import {layers,editLayer,supplyBounds,parentheses} from "./core/layers";
 import {wrap,changeForm,type Piece} from "./core/outward";
 import { seriesContinuation,siblingPattern } from "./core/patternInput";
 import { StructureReuse,type ReuseAction } from "./editor/structureReuse";
@@ -119,6 +120,7 @@ export class LatexSuiteController implements vscode.Disposable {
 	private readonly reuse=new StructureReuse();
 	private readonly ranking=new SuggestionRanking();
 	private live?:LiveParameters;
+	private lastExpansion?:{editor:vscode.TextEditor;version:number;from:number;to:number};
 	private readonly parameterHints=new ParameterHints();
 	private readonly repository: SnippetRepository;
 	private readonly disposables: vscode.Disposable[] = [];
@@ -196,6 +198,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			vscode.window.onDidChangeActiveTextEditor((editor) => {
 				this.visits.stop();
 				this.pendingGap=undefined;
+				this.lastExpansion=undefined;
 				this.live=undefined;
 				this.exitPoint = undefined;
 				this.series = new WeakMap();
@@ -1527,6 +1530,9 @@ export class LatexSuiteController implements vscode.Disposable {
 				stops.remember(currentPlan.start,normalizedReplacement);
 				this.mathStops.set(editor.document,stops);
 			}
+			if(label==="notation" && !options.nested && !bracketEdits.length && !normalizedReplacement.tabstops.length){
+				this.lastExpansion={editor,version:editor.document.version,from:currentPlan.start,to:currentPlan.start+normalizedReplacement.insert.length};
+			}
 			if(normalizedReplacement.tabstops.length){
 				const outer=options.nested?this.live?.containing(editor):undefined;
 				this.live=notationEnabled(config)
@@ -1724,37 +1730,52 @@ export class LatexSuiteController implements vscode.Disposable {
 
 	private async reshape(){
 		const editor=vscode.window.activeTextEditor;
-		if(!editor || !isSupportedDocument(editor.document) || editor.selections.length!==1){return;}
+		if(!editor || !isSupportedDocument(editor.document)){return;}
 		const doc=editor.document,config=getConfig(doc),version=doc.version,generation=this.configurationGeneration;
 		if(!config.structureReuse || !notationEnabled(config)){return;}
-		const selection=captureSelection(editor),source=doc.getText();
+		const selections=editor.selections,source=doc.getText();
 		const from=doc.offsetAt(editor.selection.start),to=doc.offsetAt(editor.selection.end);
 		const context=this.scan(source,to,doc,config),bounds=context.mathBounds;
 		if(!bounds?.closed || !acceptsMath(context)){return;}
 		const live=this.live?.containing(editor);
+		if(!live && selections.length!==1){return;}
 		const snap=live?.snapshot(editor,source);
+		const last=this.lastExpansion;
+		const recent=last?.editor===editor && last.version===version && last.from<=from && to<=last.to?last:undefined;
 		const span=snap?{from:snap.start,to:snap.end}:from===to?
-			precedingObject(source,{from:bounds.inner_start,to:bounds.inner_end},to):{from,to};
+			recent??precedingObject(source,{from:bounds.inner_start,to:bounds.inner_end},to):{from,to};
 		if(live && !snap || !span || span.from<bounds.inner_start || span.to>bounds.inner_end ||
 			!replayableRange(source,span) || !acceptsMath(this.scan(source,span.from,doc,config))){return;}
 		const piece:Piece=snap?.piece??{insert:source.slice(span.from,span.to),tabstops:[]};
 		if(/[\r\n$%&]/.test(piece.insert) || !outerLevel(piece.insert) || !snap && !complete(piece.insert)){return;}
-		const current=()=>generation===this.configurationGeneration && this.operationIsCurrent(editor,version,selection);
+		const valid=()=>!this.disposed && !doc.isClosed && editor===vscode.window.activeTextEditor &&
+			generation===this.configurationGeneration && doc.version===version;
+		const current=()=>valid() && selections.length===editor.selections.length && selections.every((s,i)=>s.isEqual(editor.selections[i]));
 		const bundle=await this.getBundle(doc,config);
 		if(!current() || !this.repository.isCurrent(bundle)){return;}
 		const templates=this.repository.templates,v=withGroups(templates,notation,config.contextualParameters);
 		const zh=vscode.env.language.startsWith("zh");
-		const items:{label:string;description:string;plan:Piece}[]=[];
+		type Option={label:string;description:string;plan:Piece};
+		function options(layer?:{from:number;to:number}){
+			const items:Option[]=[];
+			function add(label:string,fn:(p:Piece)=>Piece|undefined){
+				const plan=layer?editLayer(piece,layer,fn):fn(piece);
+				if(plan){items.push({label,description:templatePreview(plan),plan});}
+			}
+			add("sqrt",p=>wrap(p,"sqrt",templates,v));
+			const original=layer?piece.insert.slice(layer.from,layer.to):piece.insert;
+			const name=original.match(/^\\([a-z]+)/)?.[1];
+			const names:Record<string,string>={sqrt:zh?"去根号":"Remove radical",binom:"frac",frac:"binom",prod:"sum",sum:"prod"};
+			if(name && names[name]){add(names[name],changeForm);}
+			for(const code of ["frac","sum1n","int01","pd","int","sum"]){add(code,p=>wrap(p,code,templates,v));}
+			add(zh?"补上下限":"Add missing bounds",supplyBounds);
+			add(zh?"加减括号":"Toggle parentheses",parentheses);
+			return items;
+		}
+		const items=options();
 		function add(label:string,plan?:Piece){
 			if(plan){items.push({label,description:templatePreview(plan),plan});}
 		}
-		add("sqrt",wrap(piece,"sqrt",templates,v));
-		const alternate=changeForm(piece);
-		if(alternate){
-			add(piece.insert.startsWith("\\sqrt")?(zh?"去根号":"Remove radical"):
-				alternate.insert.match(/^\\[a-z]+/)![0].slice(1),alternate);
-		}
-		for(const code of ["frac","sum1n","int01","pd","int","sum"]){add(code,wrap(piece,code,templates,v));}
 		if(live?.outer){
 			const inner=zh?"仅内层 · ":"Inner only · ";
 			add(inner+(zh?"换形":"Change form"),live.snapshot(editor,source,changeForm)?.piece);
@@ -1762,10 +1783,25 @@ export class LatexSuiteController implements vscode.Disposable {
 				add(inner+code,live.snapshot(editor,source,body=>wrap(body,code,templates,v))?.piece);
 			}
 		}
-		const pick=await vscode.window.showQuickPick(items,{placeHolder:zh?"保留已填内容和空位":"Keep values and pending fields"});
+		const ranges=layers(piece,from-span.from);
+		const targets=ranges.map((range,i)=>({
+			label:(zh?"层 ":"Layer ")+(i+1)+" · "+piece.insert.slice(range.from,range.to),
+			description:piece.insert.slice(0,range.from)+"【…】"+piece.insert.slice(range.to),range
+		}));
+		const choice=await vscode.window.showQuickPick([...items,...targets],{placeHolder:zh?"选操作，或选择要改的层":"Choose an action or a layer"});
+		if(!choice || !current()){return;}
+		const pick="range" in choice?await vscode.window.showQuickPick(options(choice.range),{placeHolder:choice.label}):choice;
 		if(!pick || !current() || !this.repository.isCurrent(bundle)){return;}
-		if(live){await vscode.commands.executeCommand("leaveSnippet");}
-		if(!current()){return;}
+		if(live){
+			await vscode.commands.executeCommand("leaveSnippet");
+			if(!valid() || !editor.selection.isEqual(selections[0])){return;}
+			if(editor.selections.length>1){
+				if(!current()){return;}
+				editor.selection=selections[0];
+			}
+		}
+		if(!valid() || editor.selections.length!==1 || !editor.selection.isEqual(selections[0])){return;}
+		const selection=captureSelection(editor);
 		this.visits.stop();
 		await this.applyPlan(editor,{start:span.from,end:span.to,replacement:pick.plan},config,version,selection,
 			pick.plan.tabstops.length?"snippet":"notation",{layout:pick.plan.layout});
@@ -2439,7 +2475,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				inMatrix = config.matrixShortcuts.enabled && getMatrixScope(context, config.matrixShortcuts) !== null;
 			}
 		}
-		if(editor && isSupportedDocument(editor.document) && !editor.selection.isEmpty){
+		if(editor && isSupportedDocument(editor.document) && (!editor.selection.isEmpty || editor.selections.length>1 && this.live?.containing(editor))){
 			const doc=editor.document,config=getConfig(doc);
 			inMath=config.enabled && acceptsMath(this.scan(doc.getText(),doc.offsetAt(editor.selection.start),doc,config));
 		}
