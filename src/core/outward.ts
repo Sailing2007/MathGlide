@@ -1,3 +1,4 @@
+import {parentheses,supplyBounds} from "./layers";
 import {boundScript} from "./argumentReference";
 import {readObject} from "./mathObjects";
 import type {ResultInsert} from "./nodes";
@@ -65,11 +66,30 @@ export function outward(text:string,templates:Templates,v:Vocabulary,selected=fa
 		if(/[?@]/.test(raw) || !complete(raw) || templates.has(raw.split(" ")[0]) && raw.includes(" ")){return;}
 		piece={insert:raw,tabstops:[]};
 	}
-	for(const step of steps){
-		piece=wrap(piece,step.trim(),templates,v);
-		if(!piece){return;}
+	const result=compose(piece,steps,templates,v);
+	if(result){return {...result,start,dots:[],missing:0,safe:false};}
+}
+
+// Identical operations for explicit Tab and a focused, already bound object.
+// Never reinterpret the operand's LaTeX as a new shorthand.
+export function compose(body:Piece,steps:string[],templates:Templates,v:Vocabulary){
+	for(const raw of steps){
+		const step=raw.trim();
+		let next:Piece|undefined;
+		if(step==="="){
+			if(!/^\\(?:frac|binom|sum|prod)[_{]/.test(body.insert)){return;}
+			next=changeForm(body);
+		}else if(step==="-"){
+			if(body.insert.startsWith("\\sqrt{")){next=changeForm(body);}
+			else if(body.insert.startsWith("\\left(") && body.insert.endsWith("\\right)") &&
+				readObject(body.insert,0,body.insert.length)?.to===body.insert.length){next=parentheses(body);}
+		}else if(step==="()"){next=parentheses(body);}
+		else if(step==="bounds"){next=supplyBounds(body);}
+		else{next=wrap(body,step,templates,v);}
+		if(!next || next.insert.length>4096 || next.tabstops.length>97){return;}
+		body=next;
 	}
-	return {...piece,start,dots:[],missing:0,safe:false};
+	return body;
 }
 
 // A change of notation replaces just the head. A radical can be

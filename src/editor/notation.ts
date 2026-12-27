@@ -1,3 +1,4 @@
+import {selectionSpans} from "../core/mathObjects";
 import {outward} from "../core/outward";
 import {argumentReference,boundScript,differential} from "../core/argumentReference";
 import {boundName} from "../core/parameterSemantics";
@@ -56,6 +57,16 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 		if(!space && (explicit || selected)){
 			const plan=outward(text,templates,vocabulary,selected);
 			if(plan){return {...plan,start:begin+plan.start,finish:end};}
+			// A command ending immediately before a native field's closing
+			// brace can consume that field, never its parent or the next slot.
+			if(!selected && source[end]==="}" && text.length<=maxInput){
+				const target=selectionSpans(source,begin,Math.min(end+maxInput,context.mathBounds!.inner_end),end)
+					.find(s=>s.to===end && s.from>begin && source[s.from-1]==="{" && s.from<begin+text.indexOf("|>"));
+				if(target){
+					const local=outward(source.slice(target.from,end),templates,vocabulary);
+					if(local){return {...local,start:target.from+local.start,finish:end};}
+				}
+			}
 		}
 		return;
 	}

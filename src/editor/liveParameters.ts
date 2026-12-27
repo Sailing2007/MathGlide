@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import type {Span} from "../core/mathObjects";
 import type {Piece} from "../core/outward";
 import type {ResultInsert} from "../core/nodes";
 import type {ParameterFrame,ParameterLayout} from "../core/parameters";
@@ -8,7 +9,31 @@ import {nativeSum,indexStart} from "../core/parameterSemantics";
 // VS Code owns navigation and selections. Track independent and explicitly linked
 // arguments of active templates. Retain a bounded parent chain only
 // while the entire nested edit stays inside a single argument.
+export type InlineOperation={starts:Set<number>;text:string;from:number;preferred?:Span};
+
 export class LiveParameters {
+	private justFocused?:{from:number;focus:Span};
+	rememberFocus(focus:Span){
+		const field=this.fields.find(f=>f.from===this.editor.document.offsetAt(this.editor.selection.start));
+		if(field && field.from===field.to){this.justFocused={from:field.from,focus};}
+	}
+
+	// An entire empty argument can temporarily hold an operation. Verify all
+	// mirror selections before stripping the operation from the read-only plan.
+	inline(editor:vscode.TextEditor):InlineOperation|undefined{
+		if(this.containing(editor)!==this || !editor.selections.every(s=>s.isEmpty)){return;}
+		const doc=editor.document,ends=new Set(editor.selections.map(s=>doc.offsetAt(s.active)));
+		const slots=this.fields.filter(f=>ends.has(f.to));
+		const first=slots[0];
+		if(!first || slots.length!==ends.size || first.to-first.from<3 || first.to-first.from>maxInput ||
+			first.link && this.fields.filter(f=>f.link===first.link).length!==slots.length){return;}
+		const read=(f:typeof first)=>doc.getText(new vscode.Range(doc.positionAt(f.from),doc.positionAt(f.to)));
+		const text=read(first);
+		if(!text.startsWith("|>") || slots.some(f=>read(f)!==text)){return;}
+		return {starts:new Set(slots.map(f=>f.from)),text:text.slice(2),from:first.from,
+			preferred:this.justFocused?.from===first.from?this.justFocused.focus:undefined};
+	}
+
 	private readonly depth:number;
 	private constructor(readonly editor:vscode.TextEditor,readonly start:number,private layout:ParameterLayout,private assist:boolean,
 		private length:number,private fields:{from:number;to:number;index:number;link?:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
@@ -51,6 +76,7 @@ export class LiveParameters {
 			const pos=this.fields.findIndex(f=>f.from<=start && start+length<=f.to);
 			if(pos<0 || /[\r\n$%&]/.test(text)){return false;}
 			const delta=text.length-length;
+			if(this.justFocused && this.fields[pos].from!==this.justFocused.from && !this.fields[pos].link){this.justFocused=undefined;}
 			this.length+=delta;
 			this.fields[pos].touched=true;
 			for(let i=pos;i<this.fields.length;i++){
@@ -76,12 +102,17 @@ export class LiveParameters {
 
 	// Read edited text, not the original expansion. Splice pending child
 	// fields into their parent's range before rebuilding a native session.
-	snapshot(editor:vscode.TextEditor,source:string,inner?:(body:Piece)=>Piece|undefined){
+	snapshot(editor:vscode.TextEditor,source:string,inner?:(body:Piece)=>Piece|undefined,draft?:InlineOperation){
 		if(this.containing(editor)!==this){return;}
 		let child:{start:number;end:number;piece:Piece}|undefined;
 		// Labels are scoped to one expansion. Keep distinct sessions
 		// independent even after a previous reshape flattened their fields.
-		let nextLink=0;
+		const labels=new Set<number>();
+		for(let live:LiveParameters|undefined=this;live;live=live.outer){
+			for(const f of live.fields){if(f.link){labels.add(f.link);}}
+		}
+		let nextLink=Math.max(9,...labels);
+		const assigned=new Set<number>();
 		for(let live:LiveParameters|undefined=this;live;live=live.outer){
 			const {start,length,fields,layout}=live,end=start+length;
 			if(length>4096 || end>source.length){return;}
@@ -89,17 +120,19 @@ export class LiveParameters {
 			const mirrors=new Map<number,{id:number;value:string}>();
 			const parts:Parameters<typeof combine>[0]=[];
 			const args=layout.args.slice();
-			for(const f of fields){args[f.index]=source.slice(f.from,f.to);}
+			const value=(f:typeof fields[number])=>live===this && draft?.starts.has(f.from)?"":source.slice(f.from,f.to);
+			for(const f of fields){args[f.index]=value(f);}
 			for(const [i,f] of fields.entries()){
 				if(f.from<pos || f.to<f.from || f.to>end){return;}
 				parts.push(source.slice(pos,f.from));
-				const insert=source.slice(f.from,f.to);
+				const insert=value(f);
 				// A partial mirror update cannot be represented by a native snippet.
 				let link:number|undefined;
 				if(f.link){
 					const mirror=mirrors.get(f.link);
 					if(mirror && mirror.value!==insert){return;}
-					link=mirror?.id??++nextLink;
+					link=mirror?.id??(assigned.has(f.link)?++nextLink:f.link);
+					assigned.add(link);
 					mirrors.set(f.link,{id:link,value:insert});
 				}
 				if(child && f.from<=child.start && child.end<=f.to){

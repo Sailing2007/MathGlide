@@ -221,6 +221,15 @@ One expansion scans up to 512 UTF-16 code units and 10 levels of template calls.
 
 **Decide the bounds last.** Append `|>sum k1 n` to `frac aj@ bj@+1` for `\sum_{k=1}^{n} \frac{a_{k}}{b_{k+1}}`. For integrals, `x|>int dt 0 1` and `x|>int 0 1 dt` work equally well. After expansion, choose **Add missing bounds** for an indefinite integral or a sum or product with only a lower bound.
 
+**Reshape from an empty field.** Type `frac 1 ?` and press **Tab**. In the empty denominator type `|>sqrt` and press **Tab** again. The result is `\sqrt{\frac{1}{}}` with the caret still in the denominator. Use `|>-` and Tab to remove the new radical. For a field with content, use the focus command below to avoid typing over the selected value.
+
+**Compose at the caret.** Press **Control+;** on macOS or **Ctrl+Alt+;** elsewhere. Type an operation and press **Enter** to apply or **Esc** to cancel. Check the highlighted range. A complete selection sets the target. Otherwise the nearest enclosing structure is used, and consecutive edits follow the layer you just changed. Prefix `..` to move one layer outward, as in `.. -` to remove the square root around a fraction.
+
+- Wrap with familiar forms such as `sqrt`, `frac y` or `sum k1 n`. Chain operations with `|>`. For example, `=|>sqrt` changes a fraction to a binomial and wraps it in a square root.
+- `=` switches between fraction and binomial or sum and product. `-` removes one square root or pair of scalable round parentheses. `()` toggles those parentheses. `bounds` adds missing limits.
+- In an empty independent or linked field, start with `|>` and press **Tab**. Try `|>=` to switch forms or `|>.. -` to unwrap the parent. Full input also accepts `frac 1 t|>=|>sqrt`. Ordinary `|x|>=` still gives a comparison.
+- Expand `int01 {frac ?2 ?} ?2`, fill in t and run **Compose at Math Focus** with `frac ?2`. The new denominator joins the original numerator and differential in one editable group. Only matching explicit labels in the active session are linked.
+
 **Change your mind after expansion.** Type `int01 {sqrt frac ?1 ?} ?1` and press **Tab**. Run **MathGlide · Reshape Math Expression**. Filter for `frac`, select the layer containing the fraction and choose `binom`. Type t once for the upper entry and the differential, then **Tab** and n for the lower entry. Switching back to a fraction keeps the link. You can also wrap a layer, remove a square root or toggle parentheses. Preview with the arrow keys and cancel with **Esc**.
 
 Immediately after expansion, choose the entire expression or a recognized layer. For existing LaTeX, select a complete single-line expression. Linked fields live in the active editing session. Arbitrary multiple cursors and reopened source have no link identifiers.

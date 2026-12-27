@@ -1,3 +1,4 @@
+import {focusPath,focusPlan,focusScope} from "../../core/focus";
 import {layers,editLayer,supplyBounds,parentheses} from "../../core/layers";
 import {changeForm,outward} from "../../core/outward";
 import {draftTarget,expandDraft,reverseInput} from "../../core/reverseInput";
@@ -39,6 +40,34 @@ suite("Short math codes",()=>{
   for(const raw of ["a_{1}+a_{3}+","a_{1}+b_{2}+","a_{1}b_{3}+a_{2}b_{2}+","a_{1},a_{2}+","a_{1}i+a_{2}i+"]){
    assert.equal(seriesContinuation(raw),undefined,raw);
   }
+ });
+ test("focus climbs only enclosing layers, retains cross-layer links and composes atomically",()=>{
+  const p=parseParameters("int01 {sqrt frac ?1 ?} ?1",templates,notation)!;
+  const path=focusPath(p,p.tabstops[0].from);
+  assert.deepEqual(path.map(s=>p.insert.slice(s.from,s.to)),["\\frac{}{}","\\sqrt{\\frac{}{}}",p.insert]);
+  const read=(s:string)=>focusPlan(p,path,s,templates,notation);
+  assert.equal(read(".. -")?.plan.insert,"\\int_{0}^{1} \\frac{}{}\\mathrm{d}");
+  const q=read("= |> sqrt")!;
+  assert.equal(q.plan.insert,"\\int_{0}^{1} \\sqrt{\\sqrt{\\binom{}{}}}\\mathrm{d}");
+  assert.deepEqual(q.plan.tabstops.map(s=>s.index[0]),[0,1,0,2]);
+  const kept=focusPath(q.plan,q.plan.tabstops[0].from,q.focus);
+  assert.deepEqual(kept[0],q.focus);
+  assert.equal(focusPlan(q.plan,kept,"-|>=",templates,notation)?.plan.insert,p.insert);
+  for(const op of ["-", ".. =", "...... sqrt", "sqrt|>typo", "|>", "sqrt\n"]){assert.equal(read(op),undefined,op);}
+  const latex="z+\\sqrt{\\frac{x}{y}}+w";
+  const span=focusScope(latex,{from:0,to:latex.length},latex.indexOf("y"))!;
+  assert.equal(latex.slice(span.from,span.to),"\\sqrt{\\frac{x}{y}}");
+  assert.equal(outward("frac 1 t|>=|>sqrt",templates,notation)?.insert,"\\sqrt{\\binom{1}{t}}");
+ });
+ test("follow the edited layer when VS Code makes a sibling mirror primary",()=>{
+  const p=outward("frac aj?1 bj?1|>sqrt|>sqrt",templates,notation)!;
+  const path=focusPath(p,p.tabstops[1].from);
+  const q=focusPlan(p,path,"sqrt",templates,notation)!;
+  const retained=focusPath(q.plan,q.plan.tabstops[0].from,q.focus);
+  assert.deepEqual(retained[0],q.focus);
+  const r=focusPlan(q.plan,retained,"-",templates,notation)!;
+  assert.equal(r.plan.insert,p.insert);
+  assert.deepEqual(r.plan.tabstops,p.tabstops);
  });
  test("late bounds and edits through a cross-layer mirror",()=>{
   const read=(s:string)=>outward(s,templates,withGroups(templates,notation));

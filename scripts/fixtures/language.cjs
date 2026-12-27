@@ -26,6 +26,105 @@ module.exports=async function language(){
  {
   const {d,e}=await open('$int01 {sqrt frac ?1 ?} ?1§$');
   await tab();
+  await type('|>=|>sqrt');await next();
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\sqrt{\\binom{}{}}}\\mathrm{d}$');
+  assert.equal(e.selections.length,2);
+  await type('|>-|>=');await next();
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{}{}}\\mathrm{d}$');
+  await type('t');await run('jumpToNextSnippetPlaceholder');await type('n');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{t}{n}}\\mathrm{d}t$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$frac 1 ?§$');
+  await tab();
+  for(const ch of '|>sqrt'){await type(ch);}
+  await next();
+  assert.equal(d.getText(),'$\\sqrt{\\frac{1}{}}$');
+  assert.equal(d.offsetAt(e.selection.active),d.getText().indexOf('{}')+1);
+  await type('x');
+  assert.equal(d.getText(),'$\\sqrt{\\frac{1}{x}}$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$int01 {frac ?2 ?} ?2§$');
+  await tab();await type('t');await run('jumpToNextSnippetPlaceholder');
+  await type('|>sqrt');await next();
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{t}{}}\\mathrm{d}t$');
+  assert.equal(e.selections.length,1);
+  assert.equal(d.offsetAt(e.selection.active),d.getText().indexOf('{}')+1);
+  await type('x');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{t}{x}}\\mathrm{d}t$');
+  await close();
+ }
+ {
+  const {d}=await open('$z+\\sqrt{\\frac{a}{b}|>=§}+w$');
+  await tab();
+  assert.equal(d.getText(),'$z+\\sqrt{\\binom{a}{b}}+w$');
+  await close();
+ }
+ {
+  const {d}=await open('$frac 1 ?§$');
+  await tab();
+  for(const ch of '|>='){await type(ch);}
+  await next();
+  assert.equal(d.getText(),'$\\binom{1}{}$');
+  await close();
+ }
+ {
+  const {d}=await open('$|x|§$');
+  for(const ch of '>='){await type(ch);}
+  assert.equal(d.getText(),'$|x|\\ge $');
+  await close();
+ }
+ {
+  const {d,e}=await open('$int01 {frac ?2 ?} ?2§$');
+  await tab();await type('t');
+  const cancel=run('ultraSnips.focus');
+  await new Promise(r=>setTimeout(r,250));
+  await run('workbench.action.closeQuickOpen');await cancel;
+  assert.equal(e.selections.length,2);
+  await run('ultraSnips.focus','frac ?2');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\frac{\\frac{t}{}}{t}\\mathrm{d}t$');
+  assert.equal(e.selections.length,3);
+  await type('y');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\frac{\\frac{y}{}}{y}\\mathrm{d}y$');
+  await close();
+ }
+ const focus=op=>run('ultraSnips.focus',op);
+ {
+  const {d,e}=await open('$int01 {sqrt frac ?1 ?} ?1§$');
+  await tab();await focus('=|>sqrt');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\sqrt{\\binom{}{}}}\\mathrm{d}$');
+  assert.equal(e.selections.length,2);
+  await focus('-|>=');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\frac{}{}}\\mathrm{d}$');
+  await type('t');await focus('.. -');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\frac{t}{}\\mathrm{d}t$');
+  assert.equal(e.selections.length,2);
+  await type('u');await run('jumpToNextSnippetPlaceholder');await type('n');
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\frac{u}{n}\\mathrm{d}u$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$z+\\sqrt{\\frac{x}{y§}}+w$');
+  await focus('=|>sqrt');
+  assert.equal(d.getText(),'$z+\\sqrt{\\sqrt{\\binom{x}{y}}}+w$');
+  assert.equal(d.offsetAt(e.selection.active),d.getText().indexOf('}+w'));
+  await focus('-');
+  assert.equal(d.getText(),'$z+\\sqrt{\\binom{x}{y}}+w$');
+  await run('undo');assert.equal(d.getText(),'$z+\\sqrt{\\sqrt{\\binom{x}{y}}}+w$');
+  await close();
+ }
+ {
+  const {d}=await open('$frac 1 t|>=|>sqrt§$');
+  await tab();
+  assert.equal(d.getText(),'$\\sqrt{\\binom{1}{t}}$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$int01 {sqrt frac ?1 ?} ?1§$');
+  await tab();
   assert.equal(e.selections.length,2,d.getText());
   await reshape(8,1);
   assert.equal(d.getText(),'$\\int_{0}^{1} \\sqrt{\\binom{}{}}\\mathrm{d}$');
