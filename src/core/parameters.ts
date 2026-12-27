@@ -11,7 +11,7 @@ import type {ResultInsert,TabstopSpec} from "./nodes";
 import {canContinueIndex,parseNotation} from "./notation";
 
 type Row=ReturnType<typeof precedingRow>;
-type Vocabulary=Parameters<typeof parseNotation>[1] & {enclosing?:string;runningIndex?:string;series?:boolean;contextual?:boolean;row?:Row;previous?:string};
+export type Vocabulary=Parameters<typeof parseNotation>[1] & {enclosing?:string;runningIndex?:string;series?:boolean;contextual?:boolean;row?:Row;previous?:string};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template> & {layoutFor?:(word:string)=>Template|undefined};
 
@@ -461,7 +461,7 @@ function groupedTerms(text:string,v:Vocabulary){
 }
 
 // A multi-term argument must retain its scope after the input braces go away.
-function compoundArgument(value:string){
+export function compoundArgument(value:string){
 	let depth=0;
 	for(const [token] of value.matchAll(/\\(?:[a-zA-Z]+|.)|[{}()[\]+=*/,-]/g)){
 		if("({[".includes(token)){depth++;}
@@ -666,7 +666,13 @@ function siblingScript(target:string,modifier:string,v:Vocabulary){
 	}
 }
 
-function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame,previous?:string):Parsed|undefined{
+type Operand={index:number;body:ResultInsert & {layout?:ParameterLayout}};
+
+export function bindOperand(text:string,templates:Templates,v:Vocabulary,operand:Operand){
+	return call(text,0,templates,v,0,undefined,undefined,operand);
+}
+
+function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:number,parent?:ParameterFrame,previous?:string,operand?:Operand):Parsed|undefined{
 	if(depth>=maxCallDepth){return;}
 	const current=splitCall(text,templates);
 	if(!current){return;}
@@ -694,10 +700,12 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const target=t.kind==="limit"?parts[1]:undefined;
 	const direction=target?.raw.match(/^.+([+-])$/)?.[1];
 	if(direction && target){target.raw=target.raw.slice(0,-1);}
+	if(operand && parts[operand.index]?.raw!=="?"){return;}
 	const values:((ResultInsert & {layout?:ParameterLayout})|undefined)[]=[];
 	const dots:Dot[]=[];
 	let missing=0;
 	for(const [index,{raw,at}] of parts.entries()){
+		if(operand?.index===index){values.push(operand.body);continue;}
 		const runningIndex=tail && index===t.count?boundName(t.label,values[0]?.insert??""):v.runningIndex;
 		const variable=differential(raw,t.label,index);
 		if(variable){values.push({insert:variable,tabstops:[]});continue;}

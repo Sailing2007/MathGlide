@@ -23,6 +23,14 @@ module.exports=async function reuse(){
   assert.ok(ed.document.version>version,'suggestion accepted');
  };
  {
+  const prefix='$a_{1}b_{2}+a_{2}b_{3}+';
+  const {doc,ed,select,selected}=await open(prefix+'$');
+  select([prefix.length]);await accept(ed);
+  assert.equal(selected(),'n',doc.getText());
+  await type('m');assert.equal(doc.getText(),prefix+'\\cdots+a_{m}b_{m+1}$');
+  await close();
+ }
+ {
   const prefix='$\\sqrt{\\frac{1}{x}+\\frac{1}{y}+';
   const {doc,ed,select,selected}=await open(prefix+'}$');
   select([prefix.length]);await accept(ed);

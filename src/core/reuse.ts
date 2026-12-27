@@ -5,7 +5,7 @@ import type {ResultInsert} from "./nodes";
 
 const unsafe=/[%$#]|\\(?:label|tag|url|href|input|include|def|write|directlua|catcode|newcommand|verb|csname)\b/;
 const layouts=/^(?:[bpBvV]?matrix|smallmatrix|cases|aligned|gathered|split)$/;
-function complete(text:string,allowLayout=false){
+export function complete(text:string,allowLayout=false){
 	if(!text.trim() || text.length>2048 || unsafe.test(text) || /[\\_^]$|\{\s*\}/.test(text)){return false;}
 	for(const match of text.matchAll(/\\(?:[dt]?frac|binom|sqrt)(?![A-Za-z])/g)){
 		if(!readObject(text,match.index,text.length)){return false;}

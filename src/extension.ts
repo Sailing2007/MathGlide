@@ -1,16 +1,17 @@
-import { siblingPattern } from "./core/patternInput";
+import {wrap,changeForm,type Piece} from "./core/outward";
+import { seriesContinuation,siblingPattern } from "./core/patternInput";
 import { StructureReuse,type ReuseAction } from "./editor/structureReuse";
 import { SuggestionRanking } from "./core/suggestionRanking";
 import { FieldVisits } from "./editor/fieldVisits";
 import { selectionSpans } from "./core/mathObjects";
 import { precedingRow } from "./core/callFields";
-import { preview as templatePreview } from "./core/reuse";
+import { complete,precedingObject,replayableRange,preview as templatePreview } from "./core/reuse";
 import { concisePlan } from "./core/parameterGuide";
 import { ParameterHints,type HintMode } from "./editor/parameterHints";
 import { LiveParameters } from "./editor/liveParameters";
 import { frameAdvice } from "./core/parameterSemantics";
 import { notation } from "./snippets/notation";
-import { priorSource,priorValues,inheritedScript,maxInput,parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
+import { withGroups,priorSource,priorValues,inheritedScript,maxInput,parameterPath,templateLayout,type ParameterLayout,type ParameterFrame } from "./core/parameters";
 import { NotationHints, formulaInput, notationEnabled } from "./editor/notation";
 import { mathCompletions } from "./editor/mathCompletions";
 import { acceptsMath,derivation } from "./core/nearby";
@@ -21,7 +22,7 @@ import { MathStops } from "./core/mathStops";
 import { IndexedSeries } from "./core/indexedSeries";
 import { showCatalog,parameterHover } from "./editor/picker";
 import { PairedBrackets } from "./editor/pairedBrackets";
-import { canContinueIndex } from "./core/notation";
+import { outerLevel,canContinueIndex } from "./core/notation";
 import { needsInlineGap,registerFormatter } from "./editor/format";
 import { catalog, fractionEntry } from "./core/catalog";
 import {
@@ -266,6 +267,7 @@ export class LatexSuiteController implements vscode.Disposable {
 			vscode.commands.registerCommand("ultraSnips.insertTemplate",()=>this.runReuse("insert")),
 			vscode.commands.registerCommand("ultraSnips.clearTemplate",()=>this.runReuse("clear")),
 			vscode.commands.registerCommand("ultraSnips.editNotation",()=>this.runReuse("draft")),
+			vscode.commands.registerCommand("ultraSnips.reshape",()=>this.reshape()),
 			vscode.commands.registerCommand("ultraSnips.revisit",()=>this.visitFields(false)),
 			vscode.commands.registerCommand("ultraSnips.selectMatching",()=>this.visitFields(true)),
 			vscode.commands.registerCommand("ultraSnips.internal.stopVisit",()=>this.visits.stop(true)),
@@ -1720,6 +1722,55 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 	}
 
+	private async reshape(){
+		const editor=vscode.window.activeTextEditor;
+		if(!editor || !isSupportedDocument(editor.document) || editor.selections.length!==1){return;}
+		const doc=editor.document,config=getConfig(doc),version=doc.version,generation=this.configurationGeneration;
+		if(!config.structureReuse || !notationEnabled(config)){return;}
+		const selection=captureSelection(editor),source=doc.getText();
+		const from=doc.offsetAt(editor.selection.start),to=doc.offsetAt(editor.selection.end);
+		const context=this.scan(source,to,doc,config),bounds=context.mathBounds;
+		if(!bounds?.closed || !acceptsMath(context)){return;}
+		const live=this.live?.containing(editor);
+		const snap=live?.snapshot(editor,source);
+		const span=snap?{from:snap.start,to:snap.end}:from===to?
+			precedingObject(source,{from:bounds.inner_start,to:bounds.inner_end},to):{from,to};
+		if(live && !snap || !span || span.from<bounds.inner_start || span.to>bounds.inner_end ||
+			!replayableRange(source,span) || !acceptsMath(this.scan(source,span.from,doc,config))){return;}
+		const piece:Piece=snap?.piece??{insert:source.slice(span.from,span.to),tabstops:[]};
+		if(/[\r\n$%&]/.test(piece.insert) || !outerLevel(piece.insert) || !snap && !complete(piece.insert)){return;}
+		const current=()=>generation===this.configurationGeneration && this.operationIsCurrent(editor,version,selection);
+		const bundle=await this.getBundle(doc,config);
+		if(!current() || !this.repository.isCurrent(bundle)){return;}
+		const templates=this.repository.templates,v=withGroups(templates,notation,config.contextualParameters);
+		const zh=vscode.env.language.startsWith("zh");
+		const items:{label:string;description:string;plan:Piece}[]=[];
+		function add(label:string,plan?:Piece){
+			if(plan){items.push({label,description:templatePreview(plan),plan});}
+		}
+		add("sqrt",wrap(piece,"sqrt",templates,v));
+		const alternate=changeForm(piece);
+		if(alternate){
+			add(piece.insert.startsWith("\\sqrt")?(zh?"去根号":"Remove radical"):
+				alternate.insert.match(/^\\[a-z]+/)![0].slice(1),alternate);
+		}
+		for(const code of ["frac","sum1n","int01","pd","int","sum"]){add(code,wrap(piece,code,templates,v));}
+		if(live?.outer){
+			const inner=zh?"仅内层 · ":"Inner only · ";
+			add(inner+(zh?"换形":"Change form"),live.snapshot(editor,source,changeForm)?.piece);
+			for(const code of ["sqrt","frac"]){
+				add(inner+code,live.snapshot(editor,source,body=>wrap(body,code,templates,v))?.piece);
+			}
+		}
+		const pick=await vscode.window.showQuickPick(items,{placeHolder:zh?"保留已填内容和空位":"Keep values and pending fields"});
+		if(!pick || !current() || !this.repository.isCurrent(bundle)){return;}
+		if(live){await vscode.commands.executeCommand("leaveSnippet");}
+		if(!current()){return;}
+		this.visits.stop();
+		await this.applyPlan(editor,{start:span.from,end:span.to,replacement:pick.plan},config,version,selection,
+			pick.plan.tabstops.length?"snippet":"notation",{layout:pick.plan.layout});
+	}
+
 	private async runReuse(action:ReuseAction){
 		const editor=vscode.window.activeTextEditor;
 		if(!editor || !isSupportedDocument(editor.document)){return;}
@@ -2342,7 +2393,7 @@ export class LatexSuiteController implements vscode.Disposable {
 					const first=this.series.get(editor)?.firstAt(source,cursor);
 					const fieldStart=first??this.live?.startFor(editor);
 					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-maxInput-1,fieldStart??0),cursor);
-					if(!this.repository.templates.size && prefix.includes(" ")){
+					if(!this.repository.templates.size && (prefix.includes(" ") || prefix.includes("|>"))){
 						const version=editor.document.version,selection=captureSelection(editor);
 						await this.getBundle(editor.document,config);
 						if(!this.operationIsCurrent(editor,version,selection)){return;}
@@ -2357,7 +2408,9 @@ export class LatexSuiteController implements vscode.Disposable {
 						const row=/= *$/.test(line)?derivation(source,context):undefined;
 						const boundary=cursor===context.innerMathBounds.inner_end || /[}\])]/.test(source[cursor]??"");
 						const learned=row?.prior && !row.append?changePattern(row.rhs,row.prior,true):boundary?siblingPattern(line):undefined;
-						if(learned){
+						const series=boundary && seriesContinuation(line);
+						if(series && series.term.length<=80){continuation="i ↦ "+series.term;}
+						else if(learned){
 							const value=templatePreview(learned);
 							continuation=concisePlan(value)??(value.length<=84?value:undefined);
 						}
@@ -2366,12 +2419,12 @@ export class LatexSuiteController implements vscode.Disposable {
 					else{
 						const closing=hintMode!=="off" && fieldStart===undefined && frames.length>0 &&
 							prefix.length>=24 && /[)}]$/.test(prefix) && /[=+-]/.test(prefix);
-						const pattern=hintMode!=="off" && (config.structureReuse && /\b(?:same|use) /.test(prefix) || /\?[1-9]|@/.test(prefix));
+						const pattern=hintMode!=="off" && (config.structureReuse && /\b(?:same|use) /.test(prefix) || /\?[1-9]|@|\|>/.test(prefix));
 						if(pattern || closing || prefix.includes("{")){
 							const inputField=first!==undefined?{code:"iseq",args:[],index:0,fragment:prefix,grouped:false}:
 								prefix.includes("@")?this.live?.current(editor,true)?.path.at(-1):undefined;
 							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing || pattern,this.reuse.get(editor.document)?.saved,inputField);
-							if(pattern && hint && (hint.tabstops.some(f=>f.link) || /\b(?:same|use) |@/.test(source.slice(hint.start,cursor)))){
+							if(pattern && hint && (hint.tabstops.some(f=>f.link) || /\b(?:same|use) |@|\|>/.test(source.slice(hint.start,cursor)))){
 								const value=templatePreview(hint);
 								outline=concisePlan(value)??(value.length<=84?value:undefined);
 							}

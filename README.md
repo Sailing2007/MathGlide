@@ -217,6 +217,12 @@ One expansion scans up to 512 UTF-16 code units and 10 levels of template calls.
 | `frac aj?1,?2 bj?2,?1` | Fill i, advance and fill j to get `\frac{a_{i,j}}{b_{j,i}}` |
 | `iseq {frac xj?1 yj?1} n +` | Both indices vary together through 1, 2 and n |
 
+**Start inside and add layers later.** Append `|>` and a wrapper on the same line. Spaces around `|>` are optional. Type `frac 1 ?|>sqrt|>int01 t` and press **Tab** once for `\int_{0}^{1} \sqrt{\frac{1}{}}\mathrm{d}t` with the caret in the denominator. In `frac aj@ bj@+1 |> sqrt |> sumk1n`, both indices follow the k you supplied last. Select a smaller expression together with its wrappers to limit the range.
+
+**Change your mind after expansion.** Run **MathGlide · Reshape Math Expression** while filling fields. Preview with the arrow keys, confirm with **Enter** or cancel with **Esc**. Add a root, fraction, sum, integral or partial derivative. Switch a fraction to a binomial or a sum to a product and back. For a child opened with a separate Tab, look for **Inner only**. Filled text stays in place and Tab visits blanks and untouched defaults. You can also select a complete single-line expression or place the caret after an object. Live reshaping supports tracked independent fields with one selection. For linked holes, add layers with `|>` before expanding.
+
+**Continue a sequence.** Type `a_{1}b_{2}+a_{2}b_{3}+` to preview `a_{i}b_{i+1}`. Press **Control+.** on macOS or **Ctrl+Alt+.** elsewhere and choose `\cdots+a_{n}b_{n+1}`. Type m once to replace both occurrences of n. Commas work too, as in `T^{1},T^{2},`. This suggestion requires consistent unit steps in simple numeric scripts. Keep typing to ignore it.
+
 Use `?1` through `?9` to link fields within one expansion. Visit groups in order of first appearance. Plain `?` fields remain independent. Keep braces around sums, limits, optional variants or incomplete child calls when their scope needs clarification, as in `frac {sum1n aji} {sqrt 3 x}`. A series can vary several occurrences of one numbered field.
 
 **Reuse a value in this expression.** Type `@` and press **Tab** to copy the preceding argument. The first slot of a child can read the preceding outer argument. For earlier slots use `@1`, `@2`, etc. in the current call's original order, counting preset bounds. A copy is independent. Use `?1` for linked edits. A standalone dot still reads the preceding matching expression.

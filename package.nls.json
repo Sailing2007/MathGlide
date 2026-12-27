@@ -20,6 +20,7 @@
   "ultraSnips.clearTemplate": "Clear template and replay in this document",
   "ultraSnips.structureReuseHelp": "Type `same` to continue two examples or `use` to call a saved template. Keep one selected template and up to three recent modifiers or simple field edits in memory per open document. Clear them, close the document or disable this setting to discard them.",
   "ultraSnips.editNotation": "Edit as Math Notation…",
+  "ultraSnips.reshape": "Reshape Math Expression",
   "ultraSnips.revisit": "Revisit Math Parameters",
   "ultraSnips.selectMatching": "Select Matching Math Parameters",
   "ultraSnips.nearby": "Math suggestions",

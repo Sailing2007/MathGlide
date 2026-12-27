@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
+import type {Piece} from "../core/outward";
 import type {ResultInsert} from "../core/nodes";
 import type {ParameterFrame,ParameterLayout} from "../core/parameters";
-import {fieldTrail,maxCallDepth,maxInput,type FieldRole} from "../core/parameters";
+import {combine,fieldTrail,maxCallDepth,maxInput,type FieldRole} from "../core/parameters";
 import {nativeSum,indexStart} from "../core/parameterSemantics";
 
 // VS Code owns navigation and selections. Track only the simple, unlinked
@@ -10,7 +11,7 @@ import {nativeSum,indexStart} from "../core/parameterSemantics";
 export class LiveParameters {
 	private readonly depth:number;
 	private constructor(readonly editor:vscode.TextEditor,readonly start:number,private layout:ParameterLayout,private assist:boolean,
-		private fields:{from:number;to:number;index:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
+		private length:number,private fields:{from:number;to:number;index:number;touched:boolean}[],private parent?:ParameterFrame,readonly outer?:LiveParameters){this.depth=(outer?.depth??0)+1;}
 
 	// Native suggestions insert outside applyPlan. Only attach the exact,
 	// single-line, unlinked result with its first selection still active.
@@ -22,7 +23,7 @@ export class LiveParameters {
 		}));
 		if(!fields.length || fields.some((f,i)=>f.index!==i) || editor.document.offsetAt(editor.selection.start)!==fields[0].from ||
 			editor.document.offsetAt(editor.selection.end)!==fields[0].to){return;}
-		return new LiveParameters(editor,start,{code:"",args:[],indices:fields.map(f=>f.index)},true,fields,undefined,outer && outer.depth<maxCallDepth?outer:undefined);
+		return new LiveParameters(editor,start,{code:"",args:[],indices:fields.map(f=>f.index)},true,result.insert.length,fields,undefined,outer && outer.depth<maxCallDepth?outer:undefined);
 	}
 
 	static begin(editor:vscode.TextEditor,start:number,result:ResultInsert,assist:boolean,layout?:ParameterLayout,outer?:LiveParameters){
@@ -34,7 +35,7 @@ export class LiveParameters {
 		}));
 		const parent=layout.parent??(layout.code==="binom"
 			?nativeSum(editor.document.getText().slice(Math.max(0,start-257),start)):undefined);
-		return new LiveParameters(editor,start,layout,assist,fields,parent,outer);
+		return new LiveParameters(editor,start,layout,assist,result.insert.length,fields,parent,outer);
 	}
 
 	change(event:vscode.TextDocumentChangeEvent){
@@ -44,6 +45,7 @@ export class LiveParameters {
 		const pos=this.fields.findIndex(f=>f.from<=start && start+length<=f.to);
 		if(pos<0 || /[\r\n$%&]/.test(text)){return false;}
 		const delta=text.length-length;
+		this.length+=delta;
 		this.fields[pos].touched=true;
 		for(let i=pos;i<this.fields.length;i++){
 			if(i!==pos){this.fields[i].from+=delta;}
@@ -56,6 +58,43 @@ export class LiveParameters {
 		if(editor!==this.editor || editor.selections.length!==1){return;}
 		const start=editor.document.offsetAt(editor.selection.start),end=editor.document.offsetAt(editor.selection.end);
 		return this.fields.some(f=>f.from<=start && end<=f.to)?this:this.outer?.containing(editor);
+	}
+
+	// Read edited text, not the original expansion. Splice pending child
+	// fields into their parent's range before rebuilding a native session.
+	snapshot(editor:vscode.TextEditor,source:string,inner?:(body:Piece)=>Piece|undefined){
+		if(this.containing(editor)!==this){return;}
+		let child:{start:number;end:number;piece:Piece}|undefined;
+		for(let live:LiveParameters|undefined=this;live;live=live.outer){
+			const {start,length,fields,layout}=live,end=start+length;
+			if(length>4096 || end>source.length){return;}
+			let pos=start,found=false;
+			const parts:Parameters<typeof combine>[0]=[];
+			const args=layout.args.slice();
+			for(const f of fields){args[f.index]=source.slice(f.from,f.to);}
+			for(const [i,f] of fields.entries()){
+				if(f.from<pos || f.to<f.from || f.to>end){return;}
+				parts.push(source.slice(pos,f.from));
+				const insert=source.slice(f.from,f.to);
+				if(child && f.from<=child.start && child.end<=f.to){
+					parts.push(source.slice(f.from,child.start),child.piece,source.slice(child.end,f.to));
+					found=true;
+				}else if(!insert || !f.touched){
+					const to=insert.length;
+					const owner=layout.owners?.[i];
+					parts.push({insert,tabstops:[{from:0,to,index:[0]},{from:to,to,index:[1]}],
+						layout:{...layout,args,indices:[f.index],owners:owner?[{...owner,children:undefined}]:undefined}});
+				}else{parts.push(insert);}
+				pos=f.to;
+			}
+			if(child && !found){return;}
+			parts.push(source.slice(pos,end));
+			const original=combine(parts);
+			const piece=inner && live===this?inner(original):original;
+			if(!piece || piece.insert.length>4096 || piece.tabstops.length>97){return;}
+			child={start,end,piece};
+		}
+		return child;
 	}
 
 	// Parsing boundaries are structural, even with suggestions disabled.

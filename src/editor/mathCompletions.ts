@@ -1,4 +1,4 @@
-import {siblingPattern} from "../core/patternInput";
+import {seriesContinuation,siblingPattern} from "../core/patternInput";
 import {replayTarget,replayEdit,type Memory} from "./structureReuse";
 import {displayOnly,preview as templatePreview} from "../core/reuse";
 import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
@@ -77,6 +77,10 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	const chain=manual && !selected && !semantic && (query.length<=1 || source[end-1]===" ")?derivation(source,context):undefined;
 	if(manual && structureReuse && !chain && !prefix && !live && !semantic && /[+,;\-]\s*$/.test(before.slice(-12))){
 		const line=source.slice(Math.max(end-513,context.innerMathBounds!.inner_start),end).split("\n").at(-1)!;
+		const series=seriesContinuation(line);
+		if(series){
+			add(series.insert,(en?"General term · ":"通项 · ")+series.term,new vscode.SnippetString(toVscodeSnippet(series)),series.insert);
+		}
 		const pattern=siblingPattern(line);
 		if(pattern){
 			const label=templatePreview(pattern);

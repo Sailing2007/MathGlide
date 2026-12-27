@@ -1,5 +1,6 @@
+import {changeForm,outward} from "../../core/outward";
 import {draftTarget,expandDraft,reverseInput} from "../../core/reverseInput";
-import {patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
+import {seriesContinuation,patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
 import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
@@ -22,6 +23,34 @@ suite("Short math codes",()=>{
  const math=scanContext("$x$",1).mode;
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
+ test("verify both siblings before suggesting a linked endpoint",()=>{
+  const result=seriesContinuation("\\frac{a_{1}}{b_{2}}+\\frac{a_{2}}{b_{3}}+");
+  assert.equal(result?.term,"\\frac{a_{i}}{b_{i+1}}");
+  assert.equal(result.insert,"\\cdots+\\frac{a_{n}}{b_{n+1}}");
+  assert.deepEqual(result.tabstops.map(f=>f.index[0]),[0,0,1]);
+  assert.equal(seriesContinuation("T^{1},T^{2},")?.insert,"\\ldots,T^{n}");
+  for(const raw of ["a_{1}+a_{3}+","a_{1}+b_{2}+","a_{1}b_{3}+a_{2}b_{2}+","a_{1},a_{2}+","a_{1}i+a_{2}i+"]){
+   assert.equal(seriesContinuation(raw),undefined,raw);
+  }
+ });
+ test("build from the inside out without flattening child slots",()=>{
+  const read=(s:string)=>outward(s,templates,withGroups(templates,notation));
+  const nested=read("frac 1 ? |> sqrt |> int01 t");
+  assert.equal(nested?.insert,"\\int_{0}^{1} \\sqrt{\\frac{1}{}}\\mathrm{d}t");
+  assert.equal(nested.tabstops[0].from,nested.insert.indexOf("{}")+1);
+  assert.equal(read("xji|>frac|>sqrt")?.insert,"\\sqrt{\\frac{x_{i}}{}}");
+  assert.equal(read("a+b |> sum1n")?.insert,"\\sum_{i=1}^{n} \\left(a+b\\right)");
+  assert.equal(read("frac aj@ bj@+1 |> sqrt |> sumk1n")?.insert,"\\sum_{k=1}^{n} \\sqrt{\\frac{a_{k}}{b_{k+1}}}");
+  assert.equal(read("aj@ |> sum1n")?.insert,"\\sum_{i=1}^{n} a_{i}");
+  assert.equal(read("x |> frac @")?.insert,"\\frac{x}{x}");
+  const slots=read("frac ?1 ?1 |> sqrt")!;
+  assert.deepEqual(slots.tabstops.map(f=>f.index[0]),[0,0,1]);
+  assert.equal(changeForm(slots)?.insert,"\\frac{}{}");
+  assert.equal(changeForm(read("x |> sum1n")!)?.insert,"\\prod_{i=1}^{n} x");
+  assert.equal(read("x |> int")?.tabstops.length,4);
+  for(const raw of ["x |>","x |> unknown","{x |> sqrt","x |> sqrt y","\\text{x} |> frac"]){assert.equal(read(raw),undefined,raw);}
+ });
+
  const params=(s:string)=>parseParameters(s,templates,notation);
  test("references read completed arguments in the current scope",()=>{
   for(const [input,explicit] of [

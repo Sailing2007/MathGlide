@@ -7,7 +7,7 @@ import type {ResultInsert} from "./nodes";
 
 // Read two immediate siblings only. A separator inside a field (notably
 // T_{m,i}) must never become a boundary between examples.
-export function siblingPattern(prefix:string,templates?:Templates){
+function examples(prefix:string,templates?:Templates){
 	if(prefix.length>maxInput || /[\r\n%$#]/.test(prefix)){return;}
 	const levels=[{close:"",start:0,cuts:[] as number[]}];
 	for(const m of prefix.matchAll(/\\(?:[a-zA-Z]+|.)|[{}()[\]+,;=&\-]/g)){
@@ -42,7 +42,13 @@ export function siblingPattern(prefix:string,templates?:Templates){
 	}
 	const first=example(prefix.slice((cuts.at(-3)??(start-1))+1,middle));
 	const last=example(prefix.slice(middle+1,end));
-	if(first && last){return learn(last,first);}
+	if(first && last){return {first,last,separator:prefix[end]};}
+}
+
+export function siblingPattern(prefix:string,templates?:Templates){
+	const pair=examples(prefix,templates);
+	if(pair){return learn(pair.last,pair.first);}
+
 }
 
 function learn(last:string,first:string){
@@ -84,4 +90,40 @@ export function patternTemplates(base:Templates,input:string,saved?:ResultInsert
 		add("same",siblingPattern(prefix,base)??outer??(rows && rowPattern([...rows,prefix])));
 	}
 	return map;
+}
+
+// Require identical literal segments and a common unit step. Only the
+// editable endpoint is linked. The examples are never rewritten.
+export function seriesContinuation(prefix:string){
+	const pair=examples(prefix);
+	if(!pair || !["+",","].includes(pair.separator) ||
+		/\\(?:sum|prod|i+nt|lim|begin|end|text\w*|operatorname|mathrm)\b|\\[_^]|(?<![a-zA-Z])i(?![a-zA-Z])/.test(pair.first)){return;}
+	const script=/([_^])\{(0|[1-9]\d{0,2})\}/g;
+	const {first,last}=pair;
+	const a=[...first.matchAll(script)],b=[...last.matchAll(script)];
+	if(!a.length || a.length>16 || a.length!==b.length){return;}
+	let anchor=false;
+	const offsets=new Map<number,number>();
+	for(const [j,m] of a.entries()){
+		if(m[2]===b[j][2]){continue;}
+		const value=Number(m[2]);
+		if(Number(b[j][2])!==value+1){return;}
+		if(value===1){anchor=true;}
+		offsets.set(m.index,value-1);
+	}
+	if(!anchor){return;}
+	function term(index:string){
+		return first.replace(script,(full,side,_digits,at)=>{
+			const offset=offsets.get(at);
+			if(offset===undefined){return full;}
+			const value=/^\d+$/.test(index)?String(Number(index)+offset):index+(offset>0?"+"+offset:offset<0?String(offset):"");
+			return side+"{"+value+"}";
+		});
+	}
+	if(term("1")!==pair.first || term("2")!==pair.last || pair.first.includes("\uE101")){return;}
+	const marker=(pair.separator==="+"?"\\cdots+":"\\ldots,")+term("\uE101");
+	const insert=marker.replaceAll("\uE101","n");
+	const tabstops=[...marker.matchAll(/\uE101/g)].map(m=>({index:[0],from:m.index,to:m.index+1}));
+	tabstops.push({index:[1],from:insert.length,to:insert.length});
+	return {term:term("i"),insert,tabstops};
 }

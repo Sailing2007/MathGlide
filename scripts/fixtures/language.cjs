@@ -11,6 +11,77 @@ module.exports=async function language(){
   go(marked.indexOf('§'));
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
+ async function reshape(offset=0){
+  const pick=run('ultraSnips.reshape');
+  await new Promise(r=>setTimeout(r,300));
+  for(let i=0;i<offset;i++){await run('workbench.action.quickOpenSelectNext');}
+  await run('workbench.action.acceptSelectedQuickOpenItem');
+  await pick;
+ }
+ {
+  const {d}=await open('$xji§$');
+  for(const ch of '|>frac|>sqrt'){await type(ch);}
+  await tab();
+  assert.equal(d.getText(),'$\\sqrt{\\frac{x_{i}}{}}$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$frac ? ?§$');
+  await tab();await type('frac 1 ?');await next();await reshape();
+  assert.equal(d.getText(),'$\\sqrt{\\frac{\\frac{1}{}}{}}$');
+  assert.equal(d.offsetAt(e.selection.active),d.getText().indexOf('{}')+1);
+  await type('y');await next();await type('z');
+  assert.equal(d.getText(),'$\\sqrt{\\frac{\\frac{1}{y}}{z}}$');
+  await close();
+ }
+ {
+  const {d}=await open('$frac ? ?§$');
+  await tab();await type('frac 1 ?');await next();await reshape(8);
+  assert.equal(d.getText(),'$\\frac{\\binom{1}{}}{}$');
+  await type('r');await next();await type('s');
+  assert.equal(d.getText(),'$\\frac{\\binom{1}{r}}{s}$');
+  await close();
+ }
+ {
+  const {d}=await open('$frac ? ?§$');
+  await tab();await type('x+1');await reshape();await type('n');
+  assert.equal(d.getText(),'$\\sqrt{\\frac{x+1}{n}}$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$F=frac 1 ? |> sqrt |> int01 t§$');
+  await tab();
+  assert.equal(d.getText(),'$F=\\int_{0}^{1} \\sqrt{\\frac{1}{}}\\mathrm{d}t$');
+  assert.equal(d.offsetAt(e.selection.active),d.getText().indexOf('{}')+1);
+  await type('u');await next();
+  assert.equal(d.getText(),'$F=\\int_{0}^{1} \\sqrt{\\frac{1}{u}}\\mathrm{d}t$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$frac 1 ?§$');
+  await tab();await reshape(1);
+  assert.equal(d.getText(),'$\\binom{1}{}$');
+  assert.equal(d.offsetAt(e.selection.active),d.getText().indexOf('{}')+1);
+  await type('k');await next();
+  assert.equal(d.getText(),'$\\binom{1}{k}$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$int01 {frac 1 ?} ?§$');
+  await tab();await reshape();
+  assert.equal(d.getText(),'$\\sqrt{\\int_{0}^{1} \\frac{1}{}\\mathrm{d}x}$');
+  assert.equal(d.offsetAt(e.selection.active),d.getText().indexOf('{}')+1);
+  await type('x');await next();await type('t');
+  assert.equal(d.getText(),'$\\sqrt{\\int_{0}^{1} \\frac{1}{x}\\mathrm{d}t}$');
+  await close();
+ }
+ {
+  const {d}=await open('$\\frac{x}{y}§$');
+  await reshape();
+  assert.equal(d.getText(),'$\\sqrt{\\frac{x}{y}}$');
+  await run('undo');assert.equal(d.getText(),'$\\frac{x}{y}$');
+  await close();
+ }
  for(const [input,expected] of [
   ['int01 frac 1 t-frac 1 u dt','\\int_{0}^{1} \\left(\\frac{1}{t}-\\frac{1}{u}\\right)\\mathrm{d}t'],
   ['iseq Aj@,@+1','A_{1,2},A_{2,3},\\ldots,A_{n,n+1}'],

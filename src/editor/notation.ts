@@ -1,3 +1,4 @@
+import {outward} from "../core/outward";
 import {argumentReference,boundScript,differential} from "../core/argumentReference";
 import {boundName} from "../core/parameterSemantics";
 import {patternTemplates} from "../core/patternInput";
@@ -51,6 +52,13 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 		}
 	}
 	if(text.includes(" .") && fieldStart===undefined && !selected){vocabulary.row=precedingRow(source,context);}
+	if(text.lastIndexOf("|>")>text.lastIndexOf("\n")){
+		if(!space && (explicit || selected)){
+			const plan=outward(text,templates,vocabulary,selected);
+			if(plan){return {...plan,start:begin+plan.start,finish:end};}
+		}
+		return;
+	}
 	// Only take a closing brace if it completes a group inside the match.
 	// A following outer template delimiter must remain in the document.
 	function read(value:string){
