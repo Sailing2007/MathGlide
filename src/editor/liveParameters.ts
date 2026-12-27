@@ -80,8 +80,8 @@ export class LiveParameters {
 			next:pos+1<this.fields.length?fieldTrail(this.layout,pos+1).at(-1):parent?.next};
 	}
 
-	current(editor?:vscode.TextEditor){
-		if(!this.assist || !editor || editor!==this.editor || editor.selections.length!==1){return;}
+	current(editor?:vscode.TextEditor,explicit=false){
+		if(!this.assist && !explicit || !editor || editor!==this.editor || editor.selections.length!==1){return;}
 		const {document:doc,selection}=editor;
 		const end=doc.offsetAt(selection.end),start=doc.offsetAt(selection.start);
 		const field=this.fields.find(f=>f.to===end && (selection.isEmpty || f.from===start));

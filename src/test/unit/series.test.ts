@@ -15,6 +15,12 @@ suite("indexed templates",()=>{
   assert.deepEqual(expandSeries("x_i+y_j",grid),["x_{1}+y_{1}","x_{1}+y_{n}","x_{m}+y_{1}","x_{m}+y_{n}"]);
   assert.equal(expandSeries("A_{ij}+1",grid)?.at(-1),"A_{mn}+1");
  });
+ test("shift only the running index and retain fixed scripts",()=>{
+  assert.deepEqual(expandSeries("a_{i,i+1}^{2}b_{1}",vec),["a_{1,2}^{2}b_{1}","a_{2,3}^{2}b_{1}","a_{n,n+1}^{2}b_{1}"]);
+  assert.equal(expandSeries("\\frac{x_{m,i-1}}{y_{i}}",vec)?.at(-1),"\\frac{x_{m,n-1}}{y_{n}}");
+  assert.equal(expandSeries("\\sum_{i=1}^{n} x_{i+1}",vec),undefined);
+  assert.equal(expandSeries("x_{i}+1",vec)?.at(-1),"x_{n}+1");
+ });
  test("sequence",()=>assert.deepEqual(expandSeries("i^2+1",["1","2","n"]),["1^2+1","2^2+1","n^2+1"]));
  test("a variable power is secondary to an existing moving subscript",()=>{
   assert.equal(expandSeries("T^{1}",vec)?.at(-1),"T^{n}");

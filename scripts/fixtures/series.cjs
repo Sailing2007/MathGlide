@@ -6,6 +6,7 @@ module.exports=async()=>{
  for(const [code,text,last] of [
   ['ivec','(X_{1}-\\mu)/\\sigma','(X_{n}-\\mu)/\\sigma'],
   ['seq','i^2+1','n^2+1'],['pivec','X','X_{n}'],['rvec','Y_i+1','Y_{n}+1'],['prvec','X_{i}+Y_{i}','X_{n}+Y_{n}'],
+  ['iseq','frac aj@ bj@+1','\\frac{a_{n}}{b_{n+1}}'],
   ['iseq','Tk1','T^{n}'],['iseq','T^{1}','T^{n}'],['iseq','X_{1}-1','X_{n}-1'],['dmat','d_i^{2}','d_{n}^{2}'],
   ['matmn','B_{i,j}+1','B_{m,n}+1'],['detk','A_{1,1}','A_{k,k}'],
   ['ivec','keys','\\frac{X_{n}}{s}']

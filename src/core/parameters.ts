@@ -1,3 +1,4 @@
+import {argumentReference,boundScript,differential,referenceToken} from "./argumentReference";
 import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
 import {notation} from "../snippets/notation";
 import {parameterRoles} from "../snippets/parameterRoles";
@@ -10,7 +11,7 @@ import type {ResultInsert,TabstopSpec} from "./nodes";
 import {canContinueIndex,parseNotation} from "./notation";
 
 type Row=ReturnType<typeof precedingRow>;
-type Vocabulary=Parameters<typeof parseNotation>[1] & {series?:boolean;contextual?:boolean;row?:Row;previous?:string};
+type Vocabulary=Parameters<typeof parseNotation>[1] & {enclosing?:string;runningIndex?:string;series?:boolean;contextual?:boolean;row?:Row;previous?:string};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template> & {layoutFor?:(word:string)=>Template|undefined};
 
@@ -242,25 +243,37 @@ function splitCall(text:string,templates:Templates,partial=false){
 	// Read complete prefix calls by arity only when the ordinary flat call
 	// overflows. Never consume an optional tail, an operator or a partial child.
 	const implicitSlots=new Set<number>();
-	if(!tail && t.kind!=="series" && parts.length>t.count && t.count>1){
+	// An explicit differential delimits a sum of named calls in the integrand.
+	// The inner parser preserves the sum as a single parenthesized operand.
+	if(parts.length>t.count && differential(parts.at(-1)!.raw,t.label,t.count-1)){
+		const body=t.count-2,at=parts[body].at;
+		const raw=rest.slice(at,parts.at(-1)!.at-1);
+		if(head(parts[body].raw,templates) && namedTerms(raw,templates)){
+			parts.splice(body,parts.length-body-1,{raw,at});
+			implicitSlots.add(body);
+		}
+	}
+	const series=t.kind==="series";
+	if(!tail && parts.length>(series?1:t.count) && t.count>1){
 		function consume(pos:number,depth:number):number{
 			if(depth>=maxCallDepth || pos>=parts.length || !parts[pos].raw){return -1;}
 			const child=head(parts[pos].raw,templates);
 			if(!child || atomic(parts[pos].raw)){return pos+1;}
 			const {template,preset}=child;
-			if(["index","limit","series"].includes(template.kind)){return -1;}
+			const scoped=template.kind==="index" || template.kind==="limit";
+			if(template.kind==="series" || scoped && preset.length!==template.count){return -1;}
 			let end=pos+1;
-			for(let n=preset.length;n<template.count;n++){
+			for(let n=preset.length;n<template.count+Number(scoped);n++){
 				end=consume(end,depth+1);
 				if(end<0){return -1;}
 			}
 			return end;
 		}
-		for(let i=preset.length;i<t.count-1 && parts.length>t.count;i++){
+		for(let i=preset.length;i<(series?1:t.count-1) && parts.length>(series?1:t.count);i++){
 			const end=consume(i,0);
-			if(end<=i+1 || parts.length-end<t.count-i-1){continue;}
+			if(end<=i+1 || !series && parts.length-end<t.count-i-1){continue;}
 			const at=parts[i].at;
-			parts.splice(i,end-i,{raw:rest.slice(at,parts[end].at-1),at});
+			parts.splice(i,end-i,{raw:rest.slice(at,end===parts.length?undefined:parts[end].at-1).trimEnd(),at});
 			implicitSlots.add(i);
 		}
 	}
@@ -302,6 +315,18 @@ function frames(text:string,templates:Templates,depth:number):ParameterFrame[]{
 	const current=splitCall(text,templates,true);
 	if(!current){return [];}
 	const {parts,tail,t,code,nested}=current;
+	// During flat entry the next outer slot does not exist yet. Keep the
+	// active path inside the child until its final argument is followed by a space.
+	if(!tail){
+		for(let i=0;i<Math.min(parts.length-1,t.kind==="series"?1:t.count-1);i++){
+			const part=parts[i];
+			if(!head(part.raw,templates) || atomic(part.raw)){continue;}
+			const raw=parts.slice(i).map(p=>p.raw).join(" ");
+			const child=frames(raw,templates,depth+1);
+			if(child.length){return [{code:t.label,index:i,grouped:false,args:parts.slice(0,i).map(p=>p.raw),fragment:raw},...child];}
+			break;
+		}
+	}
 	const index=tail?Math.min(parts.length-1,t.count):parts.length-1;
 	if(index>=t.count+Number(tail)){
 		const last=namedTerms(text,templates)?.at(-1);
@@ -365,7 +390,7 @@ export function parameterPath(before:string,templates:Templates,row?:Row){
 			const id=parameterRoles.get(current.code+"."+current.index)?.source;
 			if(id!==undefined && !current.grouped){
 				const raw=current.args[id]??"";
-				const body=raw.startsWith("{") && raw.endsWith("}")?raw.slice(1,-1).trim():"";
+				const body=raw.startsWith("{") && raw.endsWith("}")?raw.slice(1,-1).trim():raw.includes(" ")?raw:"";
 				if(body && head(body.split(" ")[0],templates)){
 					const child=body.length<=192?call(body,0,templates,withGroups(templates,notation,false),1):undefined;
 					current.resolvedArgs=current.args.slice();
@@ -646,7 +671,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const current=splitCall(text,templates);
 	if(!current){return;}
 	const {t,code,gap,parts,tail,nested}=current;
-	if(t.kind==="series"){v={...v,series:true};}
+	if(t.kind==="series"){v={...v,series:true,runningIndex:code==="iseq"?"i":undefined};}
 	const inherited=t.kind==="pattern"
 		?Array.from({length:t.count},(_,id)=>{
 			const f=t.tabstops.find(s=>s.index[0]===id)!;
@@ -673,6 +698,15 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 	const dots:Dot[]=[];
 	let missing=0;
 	for(const [index,{raw,at}] of parts.entries()){
+		const runningIndex=tail && index===t.count?boundName(t.label,values[0]?.insert??""):v.runningIndex;
+		const variable=differential(raw,t.label,index);
+		if(variable){values.push({insert:variable,tabstops:[]});continue;}
+		if(referenceToken.test(raw)){
+			const value=argumentReference(raw,t.label,index,values.map(f=>f && !f.tabstops.length?f.insert:undefined),v.enclosing);
+			if(!value || missing){return;}
+			values.push({insert:value,tabstops:[]});
+			continue;
+		}
 		const linked=raw.includes("?")?linkedValue(raw):undefined;
 		if(linked && (raw.startsWith("?") || !raw.startsWith("{") && atomic(raw.replace(/\?[1-9]/g,"1")))){
 			values.push(linked);
@@ -703,7 +737,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		}
 		const grouped=raw.startsWith("{") && raw.endsWith("}");
 		const content=grouped?raw.slice(1,-1):raw;
-		const key=content.trim();
+		const key=(!grouped && raw.includes("@") && boundScript(raw,runningIndex)) || content.trim();
 		if(!key.trim() || /[\r\n$%&#]/.test(key) || /\\(?:begin|end|input|include|def|require|label|tag)\b/.test(key)){return;}
 		const offset=start+gap+1+at+Number(grouped)+content.indexOf(key);
 		const short=compact(key,templates);
@@ -715,10 +749,13 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		const terms=grouped?operands(raw):undefined;
 		if(grouped && !terms){return;}
 		const multiple=terms && terms.length>1;
-		const inner=multiple?sequence(terms,start+gap+1+at,templates,v,depth+1,bound)
-			:short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,v,depth+1,bound,inherited?.[index]):undefined;
+		const prior=values.at(-1);
+		const childV=key.includes("@")?{...v,runningIndex,enclosing:index===0?v.enclosing:
+			!missing && prior && !prior.tabstops.length?prior.insert:undefined}:v;
+		const inner=multiple?sequence(terms,start+gap+1+at,templates,childV,depth+1,bound)
+			:short || grouped || implicit || index===t.count?call(short??nestedKey,offset,templates,childV,depth+1,bound,inherited?.[index]):undefined;
 		if(!inner && (multiple || implicit || (grouped && head(key.split(" ")[0],templates)))){return;}
-		const script=inner?undefined:scriptInput(key,templates,v,false,depth);
+		const script=inner?undefined:scriptInput(key,templates,childV,false,depth);
 		let value=key;
 		if(inner){
 			// Keep a sum inside the scope of an unbraced operator.
@@ -813,7 +850,7 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		fields=first && owners.every(o=>o.layout===first.layout)
 			?{...first.layout,trail:first.trail}:mixed(owners);
 	}
-	return {...result,layout:fields,code,start,dots,missing,safe:!result.tabstops.length && !missing && !inherited};
+	return {...result,layout:fields,code,start,dots,missing,safe:!result.tabstops.length && !missing && !inherited && !text.includes("@")};
 }
 
 // Use the same complete templates inside an explicit script group.

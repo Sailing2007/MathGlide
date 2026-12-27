@@ -1147,10 +1147,14 @@ export class LatexSuiteController implements vscode.Disposable {
 			}
 		}
 		match??=this.matchSafely(bundle.snippets,input);
-		const field=nested && selection.isEmpty?this.live?.current(editor):undefined;
-		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,nested?this.live?.startFor(editor):undefined,true,this.reuse.get(editor.document)?.saved):undefined;
-		let ok:boolean,advance=false;
 		const series=nested && selection.isEmpty?this.series.get(editor):undefined;
+		const first=series?.firstAt(source,end);
+		const floor=first??(nested?this.live?.startFor(editor):undefined);
+		const explicitField=floor!==undefined && end-floor<=maxInput && /@|^d[a-zA-Z]$/.test(source.slice(floor,end));
+		const field=nested && selection.isEmpty?this.live?.current(editor,explicitField):undefined;
+		const inputField=first===undefined?field?.path.at(-1):{code:"iseq",args:[],index:0,fragment:source.slice(first,end),grouped:false};
+		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,floor,true,this.reuse.get(editor.document)?.saved,inputField):undefined;
+		let ok:boolean,advance=false;
 		const finishSeries=series && result && !result.missing && !result.tabstops.length &&
 			series.canComplete(result.start,result.finish,result.insert)?series:undefined;
 		let templateKey:string|undefined;
@@ -2335,7 +2339,8 @@ export class LatexSuiteController implements vscode.Disposable {
 				const context = this.scan(source, cursor, editor.document, config);
 				inMath=acceptsMath(context);
 				if(inMath && notationEnabled(config)){
-					const fieldStart=this.live?.startFor(editor);
+					const first=this.series.get(editor)?.firstAt(source,cursor);
+					const fieldStart=first??this.live?.startFor(editor);
 					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-maxInput-1,fieldStart??0),cursor);
 					if(!this.repository.templates.size && prefix.includes(" ")){
 						const version=editor.document.version,selection=captureSelection(editor);
@@ -2361,10 +2366,12 @@ export class LatexSuiteController implements vscode.Disposable {
 					else{
 						const closing=hintMode!=="off" && fieldStart===undefined && frames.length>0 &&
 							prefix.length>=24 && /[)}]$/.test(prefix) && /[=+-]/.test(prefix);
-						const pattern=hintMode!=="off" && (config.structureReuse && /\b(?:same|use) /.test(prefix) || /\?[1-9]/.test(prefix));
+						const pattern=hintMode!=="off" && (config.structureReuse && /\b(?:same|use) /.test(prefix) || /\?[1-9]|@/.test(prefix));
 						if(pattern || closing || prefix.includes("{")){
-							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing || pattern,this.reuse.get(editor.document)?.saved);
-							if(pattern && hint && (hint.tabstops.some(f=>f.link) || /\b(?:same|use) /.test(source.slice(hint.start,cursor)))){
+							const inputField=first!==undefined?{code:"iseq",args:[],index:0,fragment:prefix,grouped:false}:
+								prefix.includes("@")?this.live?.current(editor,true)?.path.at(-1):undefined;
+							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing || pattern,this.reuse.get(editor.document)?.saved,inputField);
+							if(pattern && hint && (hint.tabstops.some(f=>f.link) || /\b(?:same|use) |@/.test(source.slice(hint.start,cursor)))){
 								const value=templatePreview(hint);
 								outline=concisePlan(value)??(value.length<=84?value:undefined);
 							}

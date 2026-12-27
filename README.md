@@ -219,6 +219,22 @@ One expansion scans up to 512 UTF-16 code units and 10 levels of template calls.
 
 Use `?1` through `?9` to link fields within one expansion. Visit groups in order of first appearance. Plain `?` fields remain independent. Keep braces around sums, limits, optional variants or incomplete child calls when their scope needs clarification, as in `frac {sum1n aji} {sqrt 3 x}`. A series can vary several occurrences of one numbered field.
 
+**Reuse a value in this expression.** Type `@` and press **Tab** to copy the preceding argument. The first slot of a child can read the preceding outer argument. For earlier slots use `@1`, `@2`, etc. in the current call's original order, counting preset bounds. A copy is independent. Use `?1` for linked edits. A standalone dot still reads the preceding matching expression.
+
+| Type | Result |
+| --- | --- |
+| `frac x sqrt @` | `\frac{x}{\sqrt{x}}` |
+| `mat2 a b @2 @1` | b and a in the second row |
+| `int01 frac 1 t @` | Use the single variable t in the integrand |
+| `int01 frac 1 t-frac 1 u dt` | The differential closes the integral and groups the difference |
+| `int01 sumk1n frac aj@ tk2 dt` | `\int_{0}^{1} \sum_{k=1}^{n} \frac{a_{k}}{t^{2}}\mathrm{d}t` |
+| `iseq Aj@,@+1` | `A_{1,2},A_{2,3},\ldots,A_{n,n+1}` |
+| `iseq frac aj@ bj@+1 n +` | Numerator indices 1, 2, n and denominator indices 2, 3, n+1 |
+
+In a differentiation or integration variable slot, `@` requires a unique candidate. With several variables, enter one explicitly. An integral also accepts `dx` or `dt` as its last argument. In compact scripts, `@` reads the nearest sum, product, limit or indexed sequence variable. Sequence subscripts support integer offsets via `a_{i+1}` or `aj@+1`. Use `frac x {@}` for a literal at sign.
+
+Try `frac` → **Tab** → `sqrt x` → **Tab** → `@` → **Tab** to copy the expanded root into the denominator. Or type `iseq` → **Tab** → `frac aj@ bj@+1` → **Tab** to generate the series with default commas.
+
 **Return to existing LaTeX.** Place the caret in an object or select an expression and run **MathGlide · Edit as Math Notation…**. Edit the shorthand and check the LaTeX preview. **Enter** applies one edit and **Esc** cancels. Without a selection, MathGlide prefers the innermost recognized object. Only exact round trips qualify. Supported forms include common fractions, roots, scripts, derivatives, integrals, sums and adjacent calls joined by plus or minus. Finish all fields in a single line before confirming.
 
 **Watch for a continuation.** After two matching terms and another separator, or at a matching aligned relation, look for a □ preview in the status bar. Open suggestions with **Control+.** on macOS or **Ctrl+Alt+.** elsewhere, or keep typing. No text is inserted automatically. Turn off `ultraSnips.nearbyHints` or parameter hints to hide the preview.
@@ -270,7 +286,7 @@ Use `?` for a field to fill later. Consecutive question marks reserve multiple f
 
 A recognized template can take the final argument without enclosing braces. Type `sqrt sum1n aji` and press **Tab** for `\sqrt{\sum_{i=1}^{n} a_{i}}`. Use `sqrt 3 sum1n aji` for a cube root. With `norm sqrt pd f(u)`, one **Tab** wraps the derivative in a root and a norm, leaving u selected for editing.
 
-Keep braces if another outer argument follows, as in `int01 {sqrt tk2} t`. When filling fields individually, try `int01` → **Tab** → `sqrt` → **Tab** → `t` → **Tab** to leave the root. The next **Tab** selects t in the differential.
+Both `int01 sqrt tk2 t` and `int01 {sqrt tk2} t` work with a complete child expression. When filling fields individually, try `int01` → **Tab** → `sqrt` → **Tab** → `t` → **Tab** to leave the root. The next **Tab** selects t in the differential.
 
 A space inside braces belongs to the inner expression. In `int 0 {sum 1 n aji} ? t`, the upper limit is a sum. When you leave the braces the hint returns to the integral. You can also keep written TeX, as in `int {\frac{1}{n}} {\sqrt{n+1}} f(t) t`.
 

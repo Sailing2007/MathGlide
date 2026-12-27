@@ -11,6 +11,31 @@ const symbol = new RegExp("^(?:[A-Za-z]|\\\\(?:"+GREEK_NAMES+"))$");
 const exponent=/\\(?:text\w*|operatorname|mathrm)\{[^{}]*\}|\\(?:[a-zA-Z]+|.)|\^(?:\{\s*[1i]\s*\}|[1i](?![A-Za-z0-9]))/g;
 const token = /\\(?:text|operatorname|mathrm)\{[^{}]*\}|\\(?:[a-zA-Z]+|.)|_\{\s*(?:[a-zA-Z0-9]+(?:\s*,\s*[a-zA-Z0-9]+)+|ij|[1ij])\s*\}|_[1ij](?![A-Za-z0-9])|(?<![A-Za-z0-9_])i(?![A-Za-z0-9])/g;
 
+// A shifted subscript identifies the running index explicitly. Keep
+// constants, unrelated scripts and unbraced arithmetic outside the series.
+function shiftedTerms(text:string,indices:string[]){
+	if(!/_\{[^{}]*\bi\s*[+-]\s*\d/.test(text)){return;}
+	if(/\\(?:sum|prod|int|lim|begin|end|text\w*|operatorname|mathrm)\b/.test(text)){return null;}
+	let changed=false,invalid=false;
+	const terms=indices.map(index=>text.replace(/\\(?:[a-zA-Z]+|.)|_\{[^{}]*\}|_i(?![a-zA-Z0-9])/g,part=>{
+		if(!part.startsWith("_")){return part;}
+		if(part==="_i"){return "_{"+index+"}";}
+		const args=part.slice(2,-1).split(",").map(raw=>{
+			const value=raw.trim(),match=/^i(?:\s*([+-])\s*(\d{1,3}))?$/.exec(value);
+			if(!match){
+				if(/\bi\b/.test(value)){invalid=true;}
+				return raw;
+			}
+			if(!match[1]){return index;}
+			changed=true;
+			if(/^\d+$/.test(index)){return String(Number(index)+Number(match[1]+match[2]));}
+			return index+match[1]+match[2];
+		});
+		return "_{"+args.join(",")+"}";
+	}));
+	return changed && !invalid?terms:null;
+}
+
 export function expandSeries(input:string, defaults:string[]):string[] | undefined {
 	const scalar=defaults[0]==="1";
 	const indices=defaults.map(value=>scalar ? value : value.match(/_\{([^{}]+)\}$/)?.[1]);
@@ -18,6 +43,10 @@ export function expandSeries(input:string, defaults:string[]):string[] | undefin
 	const matrix=indices[0]==="1,1";
 	const text=input.trim();
 	if (!text || text.includes("\n")) {return;}
+	if(!matrix && !scalar){
+		const shifted=shiftedTerms(text,indices as string[]);
+		if(shifted!==undefined){return shifted??undefined;}
+	}
 	if (!scalar && symbol.test(text)) {return indices.map(index=>text+"_{"+index+"}");}
 	let matched=false;
 	const terms=indices.map(index=>text.replace(token,part=>{
@@ -70,6 +99,12 @@ export class IndexedSeries {
 		this.fields=stops.map(stop=>({from:stop.from-stops[0].to,to:stop.to-stops[0].to}));
 		this.tail=template.insert.slice(stops[0].to);
 		this.defaults=stops.map(stop=>template.insert.slice(stop.from,stop.to));
+	}
+
+	// Provide a running index only while typing the first indexed term.
+	firstAt(source:string,cursor:number){
+		if(this.edited && cursor===this.end && this.defaults[0]==="a_{1}" && source.startsWith(this.tail,cursor) &&
+			cursor-this.first<=512 && source.slice(this.first,cursor).includes("@")){return this.first;}
 	}
 
 	canComplete(from:number,to:number,insert:string){

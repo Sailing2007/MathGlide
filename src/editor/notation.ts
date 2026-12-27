@@ -1,8 +1,10 @@
+import {argumentReference,boundScript,differential} from "../core/argumentReference";
+import {boundName} from "../core/parameterSemantics";
 import {patternTemplates} from "../core/patternInput";
 import type {ResultInsert} from "../core/nodes";
 import {precedingRow} from "../core/callFields";
 import {expressionInput} from "../core/expressionInput";
-import {maxInput,scriptInput,parseParameters,withGroups,type Templates} from "../core/parameters";
+import {maxInput,scriptInput,parseParameters,withGroups,type ParameterFrame,type Templates} from "../core/parameters";
 import * as vscode from "vscode";
 import type { LatexSuiteConfig } from "../config";
 import type { CursorContext } from "../core/context";
@@ -16,7 +18,7 @@ export function notationEnabled(config:LatexSuiteConfig){
 		(!vscode.workspace.isTrusted || !(options.source.trim() || options.files.some(f=>f.trim())));
 }
 
-export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number,explicit=false,saved?:ResultInsert){
+export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number,explicit=false,saved?:ResultInsert,field?:ParameterFrame){
 	if(!notationEnabled(config) || !acceptsMath(context)){return;}
 	const from=context.mathBounds!.inner_start;
 	const end=context.offset-(space?1:0);
@@ -37,6 +39,17 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 		templates=patternTemplates(templates,text,saved,rows);
 	}
 	const vocabulary=withGroups(templates,notation,config.contextualParameters);
+	if(field && !selected && !space && fieldStart===begin && field.fragment===text){
+		vocabulary.enclosing=field.args[field.index-1];
+		vocabulary.runningIndex=field.code==="iseq"?"i":field.index===2?boundName(field.code,field.args[0]??""):undefined;
+		const value=differential(text,field.code,field.index)??argumentReference(text,field.code,field.index,field.args);
+		if(value){return {start:begin,finish:end,insert:value,tabstops:[],dots:[],safe:false,missing:0};}
+		const script=boundScript(text,vocabulary.runningIndex);
+		if(script){
+			const result=scriptInput(script,templates,vocabulary);
+			if(result?.start===0){return {...result,start:begin,finish:end,dots:[]};}
+		}
+	}
 	if(text.includes(" .") && fieldStart===undefined && !selected){vocabulary.row=precedingRow(source,context);}
 	// Only take a closing brace if it completes a group inside the match.
 	// A following outer template delimiter must remain in the document.

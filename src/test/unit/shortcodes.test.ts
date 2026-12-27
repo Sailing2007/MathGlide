@@ -23,6 +23,39 @@ suite("Short math codes",()=>{
  const match=(before:string,automatic=false,mode=math)=>matchFirstSnippet(snippets,{before,automatic,mode});
  const templates=parameterTemplates(snippets);
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("references read completed arguments in the current scope",()=>{
+  for(const [input,explicit] of [
+   ["frac n @+1","frac n n+1"],
+   ["frac {sqrt x} @","frac {sqrt x} {sqrt x}"],
+   ["frac x sqrt @","frac x {sqrt x}"],
+   ["int01 frac 1 t @","int01 {frac 1 t} t"],
+   ["int01 frac 1 t-frac 1 u dt","int01 {frac 1 t-frac 1 u} t"],
+   ["int01 int01 frac 1 t dt dx","int01 {int01 {frac 1 t} t} x"],
+   ["sum1n limnoo aj@","sum1n {limnoo ajn}"],
+   ["sumk1n Ajm,@+1","sumk1n A_{m,k+1}"],
+   ["cpd G(T,p) T @","cpd G(T,p) T p"],
+   ["mat2 a b @2 @1","mat2 a b b a"],
+   ["sumk1n frac aj@ bj@+1","sumk1n {frac ajk bj{k+1}}"],
+   ["int01 sumk1n frac aj@ tk2 t","int01 {sumk1n {frac ajk tk2}} t"],
+   ["frac sum1n aji sum1n bji","frac {sum1n aji} {sum1n bji}"]
+  ]){
+   const result=params(input);
+   assert.equal(result?.start,0,input);
+   assert.equal(result?.insert,params(explicit)?.insert,input);
+   assert.equal(result?.tabstops.length,0,input);
+  }
+  for(const input of ["frac @ x","frac ? @","frac x @2","int01 f(x,y) @","frac x @0","frac x aj@"]){
+   assert.equal(params(input),undefined,input);
+  }
+  assert.equal(params("frac x {@}")?.insert,"\\frac{x}{@}");
+  assert.equal(params("sumk1n sumj1n frac aj@ bj@+1")?.insert,"\\sum_{k=1}^{n} \\sum_{j=1}^{n} \\frac{a_{j}}{b_{j+1}}");
+  assert.equal(params("iseq frac aj@ bj@+1 n +")?.insert,params("iseq {frac aj@ bj@+1} n +")?.insert);
+  assert.equal(params("iseq Aj@,@+1")?.insert,"A_{1,2},A_{2,3},\\ldots,A_{n,n+1}");
+  assert.equal(params("iseq {frac aj@ aj@+1} n +")?.insert,"\\frac{a_{1}}{a_{2}}+\\frac{a_{2}}{a_{3}}+\\cdots+\\frac{a_{n}}{a_{n+1}}");
+  const path=(s:string)=>parameterPath(s,templates).map(f=>[f.code,f.index]);
+  assert.deepEqual(path("int01 frac 1 "),[["int",2],["frac",1]]);
+  assert.deepEqual(path("int01 frac 1 t "),[["int",3]]);
+ });
  test("reverse only compact spellings that preserve all source",()=>{
   for(const code of ["frac 1 T-frac 1 Tjm,i","sqrt {pd f x+pd g y}","int01 {frac 1 Tjm,i} t","frac {sqrt x} {pd g t}","sum1n {frac 1 aji}","cpd G T p","frac xjikS xjikL","sqrt 3 x","Tjm,i","sum k {} ajk"]){
    const native=expandDraft(code,templates)!;

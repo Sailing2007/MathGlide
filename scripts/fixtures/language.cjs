@@ -12,6 +12,13 @@ module.exports=async function language(){
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
  for(const [input,expected] of [
+  ['int01 frac 1 t-frac 1 u dt','\\int_{0}^{1} \\left(\\frac{1}{t}-\\frac{1}{u}\\right)\\mathrm{d}t'],
+  ['iseq Aj@,@+1','A_{1,2},A_{2,3},\\ldots,A_{n,n+1}'],
+  ['frac x sqrt @','\\frac{x}{\\sqrt{x}}'],
+  ['int01 frac 1 t @','\\int_{0}^{1} \\frac{1}{t}\\mathrm{d}t'],
+  ['int01 sumk1n frac aj@ tk2 t','\\int_{0}^{1} \\sum_{k=1}^{n} \\frac{a_{k}}{t^{2}}\\mathrm{d}t'],
+  ['sumk1n frac aj@ bj@+1','\\sum_{k=1}^{n} \\frac{a_{k}}{b_{k+1}}'],
+  ['iseq {frac aj@ aj@+1} n +','\\frac{a_{1}}{a_{2}}+\\frac{a_{2}}{a_{3}}+\\cdots+\\frac{a_{n}}{a_{n+1}}'],
   ['int01 frac 1 sqrt x x','\\int_{0}^{1} \\frac{1}{\\sqrt{x}}\\mathrm{d}x'],
   ['iseq {frac xj?1 yj?1} n +','\\frac{x_{1}}{y_{1}}+\\frac{x_{2}}{y_{2}}+\\cdots+\\frac{x_{n}}{y_{n}}'],
   ['pd f x+pd g y+same h z','\\frac{\\partial f}{\\partial x}+\\frac{\\partial g}{\\partial y}+\\frac{\\partial h}{\\partial z}'],
@@ -115,6 +122,38 @@ module.exports=async function language(){
   await run('workbench.action.acceptSelectedQuickOpenItem');await accept;
   assert.equal(d.version,version);
   assert.equal(d.getText(),before);
+  await close();
+ }
+ for(const [arg,ref,expected] of [
+  ['n','@+1','\\frac{n}{n+1}'],
+  ['sqrt x','@','\\frac{\\sqrt{x}}{\\sqrt{x}}'],
+  ['x','sqrt @','\\frac{x}{\\sqrt{x}}']
+ ]){
+  const {d}=await open('$frac§$');
+  await tab();await type(arg);await next();await type(ref);await next();
+  assert.equal(d.getText(),'$'+expected+'$',arg+' '+ref+' → '+d.getText());
+  await close();
+ }
+ {
+  const {d}=await open('$sumk1n ?§$');
+  await tab();await type('frac aj@ bj@+1');await next();
+  assert.equal(d.getText(),'$\\sum_{k=1}^{n} \\frac{a_{k}}{b_{k+1}}$');
+  await close();
+ }
+ {
+  const {d}=await open('$int01§$');
+  await tab();await type('f(x,y)');await next();await type('dy');await next();
+  assert.equal(d.getText(),'$\\int_{0}^{1} f(x,y)\\mathrm{d}y$');
+  await close();
+ }
+ {
+  const {d}=await open('$§$');
+  const input='iseq frac aj@ bj@+1 n +';
+  for(const ch of input){await type(ch);}
+  assert.equal(d.getText(),'$'+input+'$');
+  await tab();
+  assert.equal(d.getText(),'$\\frac{a_{1}}{b_{2}}+\\frac{a_{2}}{b_{3}}+\\cdots+\\frac{a_{n}}{b_{n+1}}$');
+  await run('undo');assert.equal(d.getText(),'$'+input+'$');
   await close();
  }
  console.log('LANGUAGE PASS');
