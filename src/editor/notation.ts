@@ -1,3 +1,4 @@
+import {enclosingArgument,objectToken} from "../core/objectReference";
 import {selectionSpans} from "../core/mathObjects";
 import {outward} from "../core/outward";
 import {argumentReference,boundScript,differential} from "../core/argumentReference";
@@ -6,7 +7,7 @@ import {patternTemplates} from "../core/patternInput";
 import type {ResultInsert} from "../core/nodes";
 import {precedingRow} from "../core/callFields";
 import {expressionInput} from "../core/expressionInput";
-import {maxInput,scriptInput,parseParameters,withGroups,type ParameterFrame,type Templates} from "../core/parameters";
+import {objectSource,maxInput,scriptInput,parseParameters,withGroups,type ParameterFrame,type Templates} from "../core/parameters";
 import * as vscode from "vscode";
 import type { LatexSuiteConfig } from "../config";
 import type { CursorContext } from "../core/context";
@@ -31,7 +32,12 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 		/[a-zA-Z0-9\\]/.test(source[selectionStart-1]??"") || /[a-zA-Z0-9]/.test(source[end]??""))){return;}
 	// A postfix typed into a live field must never wrap the parent operator.
 	const local=explicit && !selected?source.slice(Math.max(from,end-maxInput-1),end).split("\n").at(-1):undefined;
-	const begin=selectionStart??Math.max(from,end-(local?.length??maxInput+1),fieldStart??from);
+	let begin=selectionStart??Math.max(from,end-(local?.length??maxInput+1),fieldStart??from);
+	const macro=context.macros[0];
+	if(!selected && !space && !fieldStart && macro?.closed && macro.inner_start>begin &&
+		objectToken.test(source.slice(macro.inner_start,end)) && enclosingArgument(source,context)!==undefined){
+		begin=macro.inner_start;
+	}
 	const input=source.slice(begin,end);
 	const text=!space && /\\[a-zA-Z]+ $/.test(input)?input.slice(0,-1):input;
 	if(config.structureReuse && !space && /\b(?:use|same) /.test(text)){
@@ -41,8 +47,17 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 		templates=patternTemplates(templates,text,saved,rows);
 	}
 	const vocabulary=withGroups(templates,notation,config.contextualParameters);
+	if(text.includes("@") && !space){
+		vocabulary.row=precedingRow(source,context);
+		if(/@[a-z:]/.test(text)){vocabulary.enclosing=enclosingArgument(source,context);}
+		const at=field?.origin??begin;
+		if(at>from && (field || selected)){
+			const prefix=source.slice(Math.max(from,at-maxInput,source.lastIndexOf("\n",at-1)+1),at);
+			vocabulary.previous=objectSource(prefix,templates,vocabulary.row);
+		}
+	}
 	if(field && !selected && !space && fieldStart===begin && field.fragment===text){
-		vocabulary.enclosing=field.args[field.index-1];
+		if(field.index){vocabulary.enclosing=field.args[field.index-1];}
 		vocabulary.runningIndex=field.code==="iseq"?"i":field.index===2?boundName(field.code,field.args[0]??""):undefined;
 		const value=differential(text,field.code,field.index)??argumentReference(text,field.code,field.index,field.args);
 		if(value){return {start:begin,finish:end,insert:value,tabstops:[],dots:[],safe:false,missing:0};}

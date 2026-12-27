@@ -203,7 +203,9 @@ export class LiveParameters {
 			if(last===field.index-1 && child.arg===index-1){fromChild=true;}
 		}
 		const fragment=selection.isEmpty?source.slice(from,end):"";
-		const frame:ParameterFrame={code:layout.code,index,args,fragment,grouped:false};
+		let root:LiveParameters=this;
+		while(root.outer){root=root.outer;}
+		const frame:ParameterFrame={code:layout.code,index,args,fragment,grouped:false,origin:root.start};
 		const parent=layout.parent??this.parent;
 		const path=parent?[parent,frame]:[frame];
 		const lower=index===0 && (frame.code==="sum" || frame.code==="prod")?indexStart(fragment):fragment;

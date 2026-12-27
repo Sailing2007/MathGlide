@@ -1,7 +1,7 @@
 import {atomEnd,readObject,type Span} from "./mathObjects";
 import {precedingTerm} from "./callFields";
 import {outerLevel} from "./notation";
-import {copySlot,callAt,combine,maxCallDepth,maxInput,parseParameters,scriptInput,type Templates,type ParameterLayout} from "./parameters";
+import {objectSource,copySlot,callAt,combine,maxCallDepth,maxInput,parseParameters,scriptInput,type Templates,type ParameterLayout} from "./parameters";
 import type {ResultInsert} from "./nodes";
 
 type Piece=ResultInsert & {layout?:ParameterLayout};
@@ -26,11 +26,13 @@ export function expressionInput(text:string,templates:Templates,v:Parameters<typ
 		// A successful full call owns arithmetic in its arguments. In
 		// particular frac 1 T-1 must not become a difference of terms.
 		const lastChange=changes.at(-1);
-		const adjacent=raw.includes(" .") && from?precedingTerm(text.slice(0,from)):undefined;
-		const previous=adjacent && lastChange && !lastChange.piece.tabstops.length &&
-			adjacent===text.slice(lastChange.from,lastChange.to) && /^ *[+=-] *$/.test(text.slice(lastChange.to,from))
-			?lastChange.piece.insert.trimEnd():adjacent;
-		const call=parseParameters(raw,templates,previous?{...v,previous}:v);
+		const objects=/@[a-z:]/.test(raw);
+		const adjacent=(raw.includes(" .") || objects) && from?precedingTerm(text.slice(0,from)):undefined;
+		const changed=adjacent && lastChange &&
+			adjacent===text.slice(lastChange.from,lastChange.to) && /^ *[+=-] *$/.test(text.slice(lastChange.to,from));
+		const previous=changed && !lastChange.piece.tabstops.length?lastChange.piece.insert.trimEnd():
+			adjacent && objects?objectSource(text.slice(0,from),templates,v.row):adjacent;
+		const call=parseParameters(raw,templates,adjacent?{...v,previous}:v);
 		if(call?.start===0 && !call.missing && !/\\(?:[dt]?frac|sqrt)\s*[{[]/.test(raw)){
 			replace(from,to,call);
 			return;
@@ -114,6 +116,6 @@ export function expressionInput(text:string,templates:Templates,v:Parameters<typ
 	}
 	parts.push(text.slice(at));
 	const result=combine(parts);
-	if(copySlot.test(result.insert) || result.insert.length>4096 || result.tabstops.length>97){return;}
+	if(copySlot.test(result.insert) || /(?:^|[ =+,;\-])@[a-z:]/.test(result.insert) || result.insert.length>4096 || result.tabstops.length>97){return;}
 	return {...result,start,missing:0,safe:false,dots:[]};
 }

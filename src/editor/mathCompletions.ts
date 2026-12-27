@@ -1,3 +1,7 @@
+import {enclosingArgument} from "../core/objectReference";
+import {precedingRow} from "../core/callFields";
+import {notation} from "../snippets/notation";
+import {maxInput,objectSource,parseParameters,withGroups} from "../core/parameters";
 import {seriesContinuation,siblingPattern} from "../core/patternInput";
 import {replayTarget,replayEdit,type Memory} from "./structureReuse";
 import {displayOnly,preview as templatePreview} from "../core/reuse";
@@ -33,6 +37,40 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	const end=doc.offsetAt(pos), context=at(end);
 	if(!acceptsMath(context)){return;}
 	const before=source.slice(0,end);
+	// Offer only names that resolve under the same binder as Tab. Keep
+	// the token editable so a modifier can still be appended after choosing.
+	if(manual && parameters && !live?.selected){
+		const floor=live?.from??context.macros[0]?.inner_start??context.mathBounds!.inner_start;
+		const start=Math.max(floor,before.lastIndexOf("\n")+1);
+		const input=before.slice(start);
+		const token=/(?:^|[ =+,;\-])(@(?:[a-z]+\.)*[a-z]*)$/.exec(input)?.[1];
+		if(token && input.length<=maxInput){
+			const frame=live?.path.at(-1);
+			const v=withGroups(parameters,notation);
+			v.enclosing=frame?.index?frame.args[frame.index-1]:enclosingArgument(source,context);
+			v.row=precedingRow(source,context);
+			if(frame?.origin!==undefined){
+				const at=frame.origin;
+				v.previous=objectSource(source.slice(Math.max(at-maxInput,context.mathBounds!.inner_start,
+					source.lastIndexOf("\n",at-1)+1),at),parameters,v.row);
+			}
+			const options:vscode.CompletionItem[]=[];
+			const root=token.slice(0,Math.max(1,token.lastIndexOf(".")+1));
+			for(const name of ["num","den","body","var","frac","sqrt","prev","sub","sup","low","high","int","sum","prod","pd","dd","cpd","fixed","degree","binom","root"]){
+				const label=root+name;
+				if(!label.startsWith(token)){continue;}
+				const result=parseParameters(input.slice(0,-token.length)+label,parameters,v);
+				if(!result){continue;}
+				const item=new vscode.CompletionItem({label,description:templatePreview(result).slice(0,100)},vscode.CompletionItemKind.Reference);
+				item.range=new vscode.Range(doc.positionAt(end-token.length),pos);
+				item.insertText=label;
+				item.sortText="0"+options.length;
+				options.push(item);
+				if(options.length>=6){break;}
+			}
+			if(options.length){return new vscode.CompletionList(options,true);}
+		}
+	}
 	const scope={mode:context.mode,scopes:context.latexStack};
 	if(!manual && canMatchAnySnippet(bundle.snippets,{...scope,before,automatic:false})){return;}
 	// A control word can own its trailing space in normal TeX. In compact

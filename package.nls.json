@@ -44,7 +44,7 @@
   "ultraSnips.parameterHints.1": "Status bar only",
   "ultraSnips.parameterHints.2": "Off",
   "ultraSnips.nearbyHintsHelp": "Suggest nearby expressions and snippets, and preview patterns from two examples in the status bar when parameter hints are enabled. Manual suggestions remain available.",
-  "ultraSnips.snippets.compactInputHelp": "Append a layer with `|>`, as in `x |> int dt 0 1`. Expand math input with Tab. Separate arguments with spaces, reserve a field with ?, link matching fields with ?1 through ?9, use @ for a filled argument or running index, or use a single dot to copy the corresponding field from the adjacent matching expression. Use sum k {} to omit the upper bound.",
+  "ultraSnips.snippets.compactInputHelp": "Copy a nested denominator with `@den` or edit its index with `@den:j2`. Append a layer with `|>`, as in `x |> int dt 0 1`. Expand math input with Tab. Separate arguments with spaces, reserve a field with ?, link matching fields with ?1 through ?9, use @ for a filled argument or running index, or use a single dot to copy the corresponding field from the adjacent matching expression. Use sum k {} to omit the upper bound.",
   "ultraSnips.snippets.removeTrailingWhitespaceHelp": "Remove trailing spaces from snippet output in inline math.",
   "ultraSnips.forceMathLanguagesHelp": "Markdown code-fence languages whose contents are treated as display math.",
   "ultraSnips.autoFraction.enabledHelp": "Typing `/` in math turns the preceding expression, or the selection, into a fraction.",

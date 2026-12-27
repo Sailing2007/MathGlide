@@ -116,6 +116,41 @@ suite("Short math codes",()=>{
  });
 
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("named objects follow a unique branch and edits only change the copy",()=>{
+  for(const [input,expected] of [
+   ["frac {sqrt frac x yji} @den:j2","\\frac{\\sqrt{\\frac{x}{y_{i}}}}{y_{2}}"],
+   ["frac {frac x y} @frac:den{sqrt t}","\\frac{\\frac{x}{y}}{\\frac{x}{\\sqrt{t}}}"],
+   ["frac {frac x y} sqrt @den","\\frac{\\frac{x}{y}}{\\sqrt{y}}"],
+   ["frac {int01 {frac 1 t} t} @body","\\frac{\\int_{0}^{1} \\frac{1}{t}\\mathrm{d}t}{\\frac{1}{t}}"],
+   ["frac {frac x y} @:x~y","\\frac{\\frac{x}{y}}{\\frac{y}{x}}"],
+   ["frac {frac {frac x y} a} @num.den","\\frac{\\frac{\\frac{x}{y}}{a}}{y}"],
+   ["frac {sumk1n x} @sum:body{a+b}","\\frac{\\sum_{k=1}^{n} x}{\\sum_{k=1}^{n} (a+b)}"],
+   ["frac {pd f t} @var","\\frac{\\frac{\\partial f}{\\partial t}}{t}"],
+   ["frac {frac x y} {@den}","\\frac{\\frac{x}{y}}{@den}"]
+  ]){
+   assert.equal(params(input)?.insert,expected,input);
+  }
+  for(const input of ["frac {frac a b+frac c d} @den","frac ? @den","frac {frac a b} @num:j2","frac {int01 x t} @:x~t",
+   "frac {sqrt frac ? y} @den","frac {frac a b} @:a~x","frac {frac x y} @frac:den{sqrt ?}","frac a @unknown"]){
+   assert.equal(params(input),undefined,input);
+  }
+  assert.equal(params("frac {frac x y} @frac:den{sqrt t"),undefined);
+  assert.equal(params("frac {sumk1n x} @:x~n"),undefined);
+  assert.equal(expressionInput("frac a+@prev",templates,notation),undefined);
+  const nested="frac {int01 sumk1n frac aj@ tk2 dt} ";
+  const integral="\\int_{0}^{1} \\sum_{k=1}^{n} \\frac{a_{k}}{t^{2}}\\mathrm{d}t";
+  assert.equal(params(nested+"@int:den{sqrt t}")?.insert,
+   "\\frac{"+integral+"}{"+integral.replace("t^{2}","\\sqrt{t}")+"}");
+  assert.equal(params(nested+"@den:k3")?.insert,"\\frac{"+integral+"}{t^{3}}");
+  const row={prefix:"B &\\approx ",source:"\\frac{x}{y}"};
+  assert.equal(parseParameters(row.prefix+"@prev.den",templates,{...notation,row})?.insert,"y");
+  assert.equal(parseParameters("B &= @prev.den",templates,{...notation,row}),undefined);
+  const joined=expressionInput("frac x y+frac @prev.den @prev.num",templates,notation);
+  assert.equal(joined?.insert,"\\frac{x}{y}+\\frac{y}{x}");
+  assert.equal(expressionInput("frac x y+@den:j2",templates,notation),undefined);
+  assert.equal(params("\\sqrt{\\frac{x}{y_{i}}}+@den:j2")?.insert,"y_{2}");
+  assert.equal(params("\\frac{x}{y}+z+@den"),undefined);
+ });
  test("references read completed arguments in the current scope",()=>{
   for(const [input,explicit] of [
    ["frac n @+1","frac n n+1"],

@@ -238,6 +238,18 @@ Immediately after expansion, choose the entire expression or a recognized layer.
 
 Use `?1` through `?9` to link fields within one expansion. Visit groups in order of first appearance. Plain `?` fields remain independent. Keep braces around sums, limits, optional variants or incomplete child calls when their scope needs clarification, as in `frac {sum1n aji} {sqrt 3 x}`. A series can vary several occurrences of one numbered field.
 
+**Reuse a nested expression by name.** Type `frac {sqrt frac x yji} @den:j2` and press **Tab**. This copies the inner denominator `y_{i}` into the outer denominator and changes only the copy to `y_{2}`. Or expand `frac ? ?`, then enter `sqrt frac x yji` → **Tab** → `@den:j2` → **Tab**. Type `@` and press **Control+.** (Windows/Linux **Ctrl+Alt+.**) for references with previews. Pick a name and optionally append an edit before Tab.
+
+| Goal | Type and press Tab |
+| --- | --- |
+| Copy the integral in the previous argument and replace a nested denominator | `@int:den{sqrt t}` |
+| Copy the previous argument’s fraction with a new denominator | `@frac:den{sqrt t}` |
+| Copy the previous argument with x and y exchanged | `@:x~y` |
+| Replace just the denominator in the previous right side | `@prev:den{sqrt t}` |
+| Build a fraction from the previous denominator and numerator | `frac @prev.den @prev.num` |
+
+`@prev` reads the adjacent term or, at the start of a right side in aligned, align or align*, the preceding row with the same relation. If two branches match, narrow the search with a path like `@num.den`. Swaps require two single letters present in the source and stop at binding operators such as sums and integrals. Copies are independent. Use `{@den}` for a literal argument.
+
 **Reuse a value in this expression.** Type `@` and press **Tab** to copy the preceding argument. The first slot of a child can read the preceding outer argument. For earlier slots use `@1`, `@2`, etc. in the current call's original order, counting preset bounds. A copy is independent. Use `?1` for linked edits. A standalone dot still reads the preceding matching expression.
 
 | Type | Result |

@@ -1,3 +1,4 @@
+import {objectReference,objectToken} from "./objectReference";
 import {argumentReference,boundScript,differential,referenceToken} from "./argumentReference";
 import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
 import {notation} from "../snippets/notation";
@@ -286,7 +287,7 @@ function splitCall(text:string,templates:Templates,partial=false){
 	return {t,code,gap,parts,tail,nested,implicitSlots};
 }
 
-export type ParameterFrame={copied?:number[];inherited?:string[];earlierBlanks?:number;resolvedArgs?:string[];code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
+export type ParameterFrame={origin?:number;copied?:number[];inherited?:string[];earlierBlanks?:number;resolvedArgs?:string[];code:string;head?:string;index:number;grouped:boolean;args:string[];fragment:string};
 
 export const copySlot=/(?:^| )\.(?= |[}]|$)/;
 export function priorValues(code:string,source?:string){
@@ -306,6 +307,29 @@ export function priorSource(prefix:string,templates:Templates,row?:Row,depth=0):
 	const prior=copySlot.test(term)?priorSource(prefix.slice(0,prefix.lastIndexOf(term)),templates,row,depth+1):undefined;
 	const expanded=call(term,0,templates,withGroups(templates,notation,false),depth,undefined,prior);
 	if(expanded && !expanded.missing && !expanded.tabstops.length){return expanded.insert.trimEnd();}
+}
+
+// Object references use the same adjacency rule as dot inheritance.
+// A bare symbol or function can also be a previous mathematical object.
+export function objectSource(prefix:string,templates:Templates,row?:Row){
+	const prior=priorSource(prefix,templates,row);
+	if(prior){return prior;}
+	const term=precedingTerm(prefix);
+	if(!term || head(term.split(" ")[0],templates)){return;}
+	const script=scriptInput(term,templates,withGroups(templates,notation,false));
+	if(script?.start===0 && !script.missing && !script.tabstops.length){return script.insert;}
+	if(atomic(term)){return term;}
+}
+
+function resolveObject(raw:string,local:string|undefined,previous:string|undefined,templates:Templates,v:Vocabulary):string|undefined{
+	return objectReference(raw,local,previous,value=>{
+		if(/[@?%$#&\r\n]|\\\\/.test(value)){return;}
+		const parsed=parseParameters(value,templates,v);
+		const script=scriptInput(value,templates,v);
+		const result=parsed?.start===0?parsed:script?.start===0?script:undefined;
+		if(result){return !result.missing && !result.tabstops.length?result.insert:undefined;}
+		if(atomic(value)){return value;}
+	},compoundArgument);
 }
 
 // Read the prefix up to the caret, even inside an unfinished group. Use the
@@ -709,6 +733,18 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 		const runningIndex=tail && index===t.count?boundName(t.label,values[0]?.insert??""):v.runningIndex;
 		const variable=differential(raw,t.label,index);
 		if(variable){values.push({insert:variable,tabstops:[]});continue;}
+		if(objectToken.test(raw)){
+			const prior=values.at(-1);
+			const local=index===0?v.enclosing??v.previous:prior && !prior.tabstops.length?prior.insert:undefined;
+			let value=resolveObject(raw,local,v.previous,templates,v);
+			if(!value || missing){return;}
+			const slot=t.tabstops.find(s=>s.index[0]===index);
+			if(t.kind!=="grid" && (!slot || t.insert[slot.from-1]!=="{") && compoundArgument(value)){
+				value="\\left("+value+"\\right)";
+			}
+			values.push({insert:value,tabstops:[]});
+			continue;
+		}
 		if(referenceToken.test(raw)){
 			const value=argumentReference(raw,t.label,index,values.map(f=>f && !f.tabstops.length?f.insert:undefined),v.enclosing);
 			if(!value || missing){return;}
@@ -871,17 +907,37 @@ export function withGroups(templates:Templates,v:Vocabulary,contextual=true):Voc
 	}};
 }
 
-export function parseParameters(before:string,templates:Templates,v:Vocabulary){
-	if(!templates.size || (!before.includes(" ") && !/\d[a-zA-Z]{2}$/.test(before))){return;}
+export function parseParameters(before:string,templates:Templates,v:Vocabulary):Parsed|undefined{
+	if(!templates.size || (!before.includes(" ") && !before.includes("@") && !/\d[a-zA-Z]{2}$/.test(before))){return;}
 	const from=Math.max(0,before.length-maxInput);
 	const tail=before.slice(from);
+	const rowStart=v.row && tail.startsWith(v.row.prefix) && objectToken.test(tail.slice(v.row.prefix.length))?v.row.prefix.length:0;
+	const objects=rowStart || /(?:^|[ =+,;\-{])@[a-z:]/.test(tail);
+	if(objects){
+		const match=/(?:^|[=+,;\-] *)@(?=[a-z:])/.exec(tail);
+		const start=rowStart || (match?match.index+match[0].length-1:undefined);
+		if(start!==undefined){
+			const raw=tail.slice(start);
+			const previous=start?objectSource(tail.slice(0,start),templates,v.row):v.previous;
+			const value=resolveObject(raw,v.enclosing??previous,previous,templates,v);
+			if(value){return {code:"",insert:value,tabstops:[],dots:[],start:from+start,missing:0,safe:false};}
+			if(!start){return;}
+		}
+		// An unfinished replacement owns its contents. Wait for the closing
+		// brace (including an editor-paired one) before expanding a suffix.
+		const edit=/@(?:[a-z]+\.)*[a-z]*:[a-z]+\{/g;
+		for(const m of tail.matchAll(edit)){
+			if(!readObject(tail,m.index+m[0].length-1,tail.length)){return;}
+		}
+	}
 	const higher=tail.match(/(?<![a-zA-Z0-9_\\^.])[a-z]{2,12}(?:[2-9]|[1-9]\d)[a-zA-Z]{2}$/);
 	for(const m of tail.matchAll(headPattern)){
-		if(from && !m.index){continue;}
+		if(from && !m.index || tail[m.index-1]==="@"){continue;}
 		const parent=m[0]==="binom"?nativeSum(tail.slice(0,m.index)):undefined;
 		const phrase=tail.slice(m.index);
 		const previous=copySlot.test(phrase)?(m.index?priorSource(tail.slice(0,m.index),templates,v.row):v.previous):undefined;
-		const result=call(phrase,from+m.index,templates,v,0,parent,previous);
+		const vocabulary=objects && m.index?{...v,previous:objectSource(tail.slice(0,m.index),templates,v.row)}:v;
+		const result=call(phrase,from+m.index,templates,vocabulary,0,parent,previous);
 		if(result){return result;}
 	}
 	if(higher && (!from || higher.index)){

@@ -937,6 +937,8 @@ export class LatexSuiteController implements vscode.Disposable {
 		// numeric subscript rule split it before the explicit Tab.
 		const field=this.live?.current(editor),frame=field?.path.at(-1);
 		if(field?.lower || (frame && inheritedScript(frame,notation))){return false;}
+		if(notationEnabled(config) && /(?:^|[ {=+,;\-])@(?:[a-z]+(?:\.[a-z]+)*)?:(?:[jk][a-zA-Z0-9*,]+|[a-zA-Z]~[a-zA-Z]?)$/
+			.test(source.slice(Math.max(context.mathBounds?.inner_start??0,cursor-128),cursor))){return false;}
 		// Consume a tracked HTML-style auto-close only when the expansion
 		// replaces its opener. An unrelated comparison to the right survives.
 		const consumesClose = !options.autoClosedPair && source[match.replaceStart] === "<" &&
@@ -1202,7 +1204,7 @@ export class LatexSuiteController implements vscode.Disposable {
 				config,expectedVersion,expectedSelection,"notation",{nested});
 		}else if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
 			if(!("code" in result) && !result.tabstops.length && !result.missing){operation=result;}
-			if(config.personalizedSuggestions && "code" in result){templateKey=this.ranking.key("template",result.code);}
+			if(config.personalizedSuggestions && "code" in result && result.code){templateKey=this.ranking.key("template",result.code);}
 			advance=!!field && field.from===result.start && field.end===result.finish &&
 				!result.tabstops.length && !result.missing;
 			ok=await this.applyPlan(editor,{start:result.start,end:result.finish,replacement:{insert:result.insert,tabstops:result.tabstops}},
@@ -2492,7 +2494,7 @@ export class LatexSuiteController implements vscode.Disposable {
 					const first=this.series.get(editor)?.firstAt(source,cursor);
 					const fieldStart=first??this.live?.startFor(editor);
 					const prefix=source.slice(Math.max(context.mathBounds!.inner_start,cursor-maxInput-1,fieldStart??0),cursor);
-					if(!this.repository.templates.size && (prefix.includes(" ") || prefix.includes("|>"))){
+					if(!this.repository.templates.size && (prefix.includes(" ") || prefix.includes("|>") || prefix.includes("@"))){
 						const version=editor.document.version,selection=captureSelection(editor);
 						await this.getBundle(editor.document,config);
 						if(!this.operationIsCurrent(editor,version,selection)){return;}

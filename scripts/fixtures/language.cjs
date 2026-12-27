@@ -11,6 +11,49 @@ module.exports=async function language(){
   go(marked.indexOf('§'));
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
+ {
+  const {d}=await open('$frac {sqrt frac x yji} @den:j2§$');
+  await tab();
+  assert.equal(d.getText(),'$\\frac{\\sqrt{\\frac{x}{y_{i}}}}{y_{2}}$');
+  await run('undo');
+  assert.equal(d.getText(),'$frac {sqrt frac x yji} @den:j2$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$frac ? ?§$');
+  await tab();await type('sqrt frac x yji');await next();
+  assert.equal(d.getText(),'$\\frac{\\sqrt{\\frac{x}{y_{i}}}}{}$');
+  await type('@');
+  const suggestions=await run('vscode.executeCompletionItemProvider',d.uri,e.selection.active);
+  assert.ok(suggestions.items.some(s=>s.label.label==='@den'),d.getText());
+  for(const c of 'den:j2'){await type(c);}
+  await next();
+  assert.equal(d.getText(),'$\\frac{\\sqrt{\\frac{x}{y_{i}}}}{y_{2}}$');
+  await close();
+ }
+ {
+  const {d}=await open('$\\frac{\\sqrt{\\frac{x}{y}}}{@frac:den{sqrt t}§}$');
+  await tab();
+  assert.equal(d.getText(),'$\\frac{\\sqrt{\\frac{x}{y}}}{\\frac{x}{\\sqrt{t}}}$');
+  await close();
+ }
+ for(const [input,expected] of [
+  ['@prev:x~y','\\sqrt{\\frac{y}{x}}'],
+  ['frac @prev.den @prev.num','\\frac{y}{x}'],
+  ['@prev:den{sqrt t}','\\sqrt{\\frac{x}{\\sqrt{t}}}']
+ ]){
+  const pre='$$\n\\begin{aligned}\nA &= \\sqrt{\\frac{x}{y}} \\\\\nB &= ',tail='\n\\end{aligned}\n$$';
+  const {d}=await open(pre+input+'§'+tail);
+  await tab();assert.equal(d.getText(),pre+expected+tail);
+  await close();
+ }
+ {
+  const pre='$$\n\\begin{aligned}\nA &= \\frac{x}{y} \\\\\nB &= ',tail='\n\\end{aligned}\n$$';
+  const {d}=await open(pre+'frac ? ?§'+tail);
+  await tab();await type('@prev.den');await next();await type('@prev.num');await next();
+  assert.equal(d.getText(),pre+'\\frac{y}{x}'+tail);
+  await close();
+ }
  async function reshape(offset=0,action){
   const pick=run('ultraSnips.reshape');
   await new Promise(r=>setTimeout(r,300));
