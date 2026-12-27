@@ -47,11 +47,17 @@ export function layers(piece:Piece,cursor:number){
 export function editLayer(body:Piece,span:Span,edit:(child:Piece)=>Piece|undefined){
 	const {insert,layout}=body,slots=body.tabstops.slice(0,-1);
 	const {from,to}=span;
-	if(from<0 || to>insert.length || from>=to){return;}
+	if(from<0 || to>insert.length || from>to){return;}
 	let first=0,last=slots.length;
-	while(first<last && slots[first].to<=from){first++;}
+	if(from===to){
+		first=slots.findIndex(f=>f.from===from && f.to===to);
+		if(first<0 || slots[first+1]?.from===from){return;}
+		last=first+1;
+	}else{
+		while(first<last && slots[first].to<=from){first++;}
+	}
 	const endsInVariable=insert.slice(from,to).endsWith("\\mathrm{d}");
-	while(last>first && slots[last-1].from>=to && !(endsInVariable && slots[last-1].to===to)){last--;}
+	while(from!==to && last>first && slots[last-1].from>=to && !(endsInVariable && slots[last-1].to===to)){last--;}
 	if(slots.slice(first,last).some(s=>s.from<from || s.to>to)){return;}
 	function part(a:number,b:number,i:number,j:number):Piece{
 		const tabstops=slots.slice(i,j).map(s=>({...s,from:s.from-a,to:s.to-a}));

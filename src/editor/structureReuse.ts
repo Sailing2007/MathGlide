@@ -1,5 +1,7 @@
 import {draftTarget,expandDraft} from "../core/reverseInput";
-import type {Templates} from "../core/parameters";
+import {fields,withGroups,type Templates} from "../core/parameters";
+import {notation} from "../snippets/notation";
+import {compose} from "../core/outward";
 import * as vscode from "vscode";
 import {precedingCall} from "../core/callFields";
 import {applyFieldEdit,type FieldEdit} from "../core/mathFields";
@@ -10,21 +12,44 @@ import type {ResultInsert} from "../core/nodes";
 import {toVscodeSnippet} from "../core/vscodeSnippet";
 
 const zh=vscode.env.language.startsWith("zh");
-type Operation=ResultInsert|FieldEdit;
+type Operation=ResultInsert|FieldEdit|{steps:string[]};
 export type Memory={saved?:ResultInsert;recent?:Operation[]};
-export function replayEdit(op:Operation,source:string,span:{from:number;to:number}){
+export function lastSteps(memory?:Memory){
+	const op=memory?.recent?.[0];
+	if(op && "steps" in op){return op.steps;}
+}
+
+// Save only explicit operations, never the operand, previous row or selection.
+// A source-dependent argument, unfinished edit or replay is not a new recipe.
+function stepsFor(raw:string){
+	const [left,...pipe]=raw.split("|>");
+	const match=/(?:^|[ =+,;\-])@(?:[a-z]+\.)*[a-z]*(:.+)$/.exec(left.trimEnd());
+	const steps=pipe.map(s=>s.trim());
+	if(match && fields(match[1])?.length===1){steps.unshift(match[1]);}
+	if(steps.length && steps.length<=8 && steps.every(s=>s && s.length<=96 &&
+		!/[\\?@%$&#\r\n|]|\bagain\b/.test(s) && !/(?:^| )\.(?: |$)/.test(s))){return steps;}
+}
+
+export function replayEdit(op:Operation,source:string,span:{from:number;to:number},templates?:Templates){
+	if("steps" in op){
+		if(!templates || !replayableRange(source,span)){return;}
+		const insert=source.slice(span.from,span.to);
+		const result=compose({insert,tabstops:[]},op.steps,templates,withGroups(templates,notation,false));
+		if(result && !result.tabstops.length && result.insert!==insert){return result.insert;}
+		return;
+	}
 	if("changes" in op){
 		if(replayableRange(source,span)){return applyFieldEdit(op,source.slice(span.from,span.to));}
 		return;
 	}
 	return replaySelection(op,source,span);
 }
-export function replayTarget(source:string,bounds:{from:number;to:number},end:number,op:Operation|undefined){
-	if(op && "changes" in op && end-bounds.from<=512){
+export function replayTarget(source:string,bounds:{from:number;to:number},end:number,op:Operation|undefined,templates?:Templates){
+	if(op && ("changes" in op || "steps" in op) && end-bounds.from<=512){
 		const start=precedingCall(source.slice(bounds.from,end));
 		if(start!==undefined){
 			const span={from:bounds.from+start,to:end};
-			if(replayEdit(op,source,span)){return span;}
+			if(replayEdit(op,source,span,templates)){return span;}
 		}
 	}
 	return precedingObject(source,bounds,end);
@@ -42,7 +67,8 @@ export class StructureReuse {
 	reset(){this.records=new WeakMap();}
 
 	remember(doc:vscode.TextDocument,raw:string,insert:string){
-		const last=postfixTemplate(raw,insert);
+		const steps=stepsFor(raw);
+		const last=steps?{steps}:postfixTemplate(raw,insert);
 		if(last){this.record(doc,last);}
 	}
 
@@ -98,20 +124,20 @@ export class StructureReuse {
 		}
 		const choices:Choice[]=[];
 		if(action==="replay" && selections.length===1 && editor.selection.isEmpty){
-			const obj=replayTarget(source,bounds,spans[0].to,memory?.recent?.[0]);
+			const obj=replayTarget(source,bounds,spans[0].to,memory?.recent?.[0],templates);
 			if(!obj){return;}
 			spans[0]=obj;
 		}
 		if(spans.some(s=>s.from===s.to)){return;}
 		if(action!=="capture"){
 			const recent=memory?.recent??[];
-			const templates=action==="replay"?[recent[0]??memory?.saved]:[...recent,memory?.saved];
-			for(const template of templates){
+			const operations=action==="replay"?[recent[0]??memory?.saved]:[...recent,memory?.saved];
+			for(const template of operations){
 				if(!template || ("insert" in template && template.tabstops.length!==2)){continue;}
-				const edits=spans.map(s=>replayEdit(template,source,s));
+				const edits=spans.map(s=>replayEdit(template,source,s,templates));
 				if(!edits.every((value):value is string=>!!value)){continue;}
 				choices.push({label:edits[0],description:zh?"重放到选区":"Replay on selection",
-					detail:"changes" in template?template.changes.map(c=>c.before+" → "+c.after).join(" · "):preview(template),edits});
+					detail:"steps" in template?template.steps.join(" |> "):"changes" in template?template.changes.map(c=>c.before+" → "+c.after).join(" · "):preview(template),edits});
 			}
 		}
 		if(action!=="replay"){

@@ -1,9 +1,10 @@
+import {withReplay} from "../core/outward";
 import {enclosingArgument} from "../core/objectReference";
 import {precedingRow} from "../core/callFields";
 import {notation} from "../snippets/notation";
 import {maxInput,objectSource,parseParameters,withGroups} from "../core/parameters";
 import {predictNext,nextReference,seriesContinuation,siblingPattern} from "../core/patternInput";
-import {replayTarget,replayEdit,type Memory} from "./structureReuse";
+import {lastSteps,replayTarget,replayEdit,type Memory} from "./structureReuse";
 import {displayOnly,preview as templatePreview} from "../core/reuse";
 import {rankTemplates,type SuggestionRanking} from "../core/suggestionRanking";
 import {contextualSuggestions} from "../core/contextSuggestions";
@@ -46,7 +47,7 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 		const token=/(?:^|[ =+,;\-])(@(?:[a-z]+\.)*[a-z]*(?::[a-z]*)?)$/.exec(input)?.[1];
 		if(token && input.length<=maxInput){
 			const frame=live?.path.at(-1);
-			const v=withGroups(parameters,notation);
+			const v=withReplay(parameters,withGroups(parameters,notation),lastSteps(memory));
 			v.enclosing=frame?.index?frame.args[frame.index-1]:enclosingArgument(source,context);
 			v.row=precedingRow(source,context);
 			if(frame?.origin!==undefined){
@@ -61,7 +62,7 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 			const options:vscode.CompletionItem[]=[];
 			const edit=token.includes(":");
 			const root=token.slice(0,Math.max(1,token.lastIndexOf(edit?":":".")+1));
-			const names=edit?["var?","den?","num?","body?","fixed?","low?","high?","sub?","sup?","degree?"]:
+			const names=edit?["again","var?","den?","num?","body?","fixed?","low?","high?","sub?","sup?","degree?"]:
 				["next","num","den","body","var","frac","sqrt","prev","sub","sup","low","high","int","sum","prod","pd","dd","cpd","fixed","degree","binom","root"];
 			for(const name of names){
 				const label=root+name;
@@ -150,10 +151,10 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	// derivation request. Never apply it on Enter or when typing a term.
 	if(chain && !pinned && memory?.recent){
 		for(const op of memory.recent){
-			if(!("changes" in op)){continue;}
-			const changed=applyFieldEdit(op,chain.rhs);
+			if("insert" in op){continue;}
+			const changed="steps" in op?replayEdit(op,chain.rhs,{from:0,to:chain.rhs.length},parameters):applyFieldEdit(op,chain.rhs);
 			if(!changed){continue;}
-			const action=(en?"Replay · ":"重放 · ")+op.changes.map(c=>c.before+" → "+c.after).join(" · ");
+			const action=(en?"Replay · ":"重放 · ")+("steps" in op?op.steps.join(" |> "):op.changes.map(c=>c.before+" → "+c.after).join(" · "));
 			if(chain.append){continueRow(changed,new vscode.SnippetString().appendText(changed),action);}
 			else{add(changed,action,changed,prefix+changed);}
 			break;
@@ -205,12 +206,12 @@ export function mathCompletions(doc:vscode.TextDocument,pos:vscode.Position,sour
 	if(manual && memory && !selected && context.innerMathBounds?.closed){
 		const bounds=context.innerMathBounds;
 		const obj=!live && !semantic && !chain && memory.recent?.length && (!prefix || /^[a-zA-Z]$/.test(prefix))
-			?replayTarget(source,{from:bounds.inner_start,to:bounds.inner_end},end,memory.recent[0]):undefined;
+			?replayTarget(source,{from:bounds.inner_start,to:bounds.inner_end},end,memory.recent[0],parameters):undefined;
 		if(memory.recent && obj && doc.positionAt(obj.from).line===pos.line && (!prefix || start===obj.from || (start>obj.from && source[obj.from]==="\\"))){
 			const target=source.slice(obj.from,end);
 			const seen=new Set<string>();
 			for(const op of memory.recent){
-				const insert=replayEdit(op,source,obj);
+				const insert=replayEdit(op,source,obj,parameters);
 				if(!insert || seen.has(insert)){continue;}
 				seen.add(insert);
 				const label=op===memory.recent[0]?(en?"Replay last edit":"重放上次编辑"):(en?"Recent edit":"近期编辑");

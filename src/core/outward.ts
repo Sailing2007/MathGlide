@@ -1,8 +1,9 @@
-import {parentheses,supplyBounds} from "./layers";
+import {locate} from "./objectReference";
+import {editLayer,parentheses,supplyBounds} from "./layers";
 import {boundScript} from "./argumentReference";
 import {readObject} from "./mathObjects";
 import type {ResultInsert} from "./nodes";
-import {fields,bindOperand,templateLayout,combine,compoundArgument,maxCallDepth,maxInput,parseParameters,scriptInput,type ParameterLayout,type Templates,type Vocabulary} from "./parameters";
+import {resolveObject,linkedValue,fields,bindOperand,templateLayout,combine,compoundArgument,maxCallDepth,maxInput,parseParameters,scriptInput,type ParameterLayout,type Templates,type Vocabulary} from "./parameters";
 import {outerLevel} from "./notation";
 import {complete} from "./reuse";
 import {expressionInput} from "./expressionInput";
@@ -34,9 +35,33 @@ export function wrap(body:Piece,stage:string,templates:Templates,v:Vocabulary){
 	return bindOperand(call,templates,v,{index:layout.args.length+bounds.length,body:operand});
 }
 
+// Only self-contained operations elide the next pipe. Once a template
+// can own arguments its entire remaining text belongs to that template.
+function stages(steps:string[]){
+	const result:string[]=[];
+	for(const raw of steps){
+		let rest=raw.trim();
+		while(rest){
+			const token=/^(sqrt|abs|norm|bounds|=|-|\(\)|[jk_^](?:\?[1-9]?|[A-Za-z0-9*,]+)) +/.exec(rest);
+			if(!token){break;}
+			result.push(token[1]);
+			rest=rest.slice(token[0].length);
+		}
+		result.push(rest);
+	}
+	return result;
+}
+
+export function withReplay(templates:Templates,v:Vocabulary,steps?:string[]):Vocabulary{
+	if(!steps?.length){return v;}
+	const apply=(piece:Piece)=>compose(piece,steps,templates,{...v,again:undefined});
+	return {...v,again:{steps,apply}};
+}
+
 export function outward(text:string,templates:Templates,v:Vocabulary,selected=false){
 	if(text.length>maxInput || /[\r\n%$#&]|\\\\|\\(?:text\w*|begin|end|verb)\b/.test(text)){return;}
-	const [left,...steps]=text.split("|>");
+	const [left,...pipes]=text.split("|>");
+	const steps=stages(pipes);
 	if(!steps.length || steps.length>=maxCallDepth){return;}
 	let start=0;
 	if(!selected){
@@ -48,7 +73,7 @@ export function outward(text:string,templates:Templates,v:Vocabulary,selected=fa
 	if(!raw || !outerLevel(raw) || /[|]|[+\-*/^_\\]$/.test(raw)){return;}
 	// Resolve @ in the inner argument against the nearest enclosing
 	// index, even though the operator was typed after its operand.
-	for(const step of steps){
+	for(const step of steps.flatMap(s=>s==="again" && v.again?stages(v.again.steps):[s])){
 		const parts=fields(step.trim());
 		if(!parts?.length){return;}
 		const head=templateLayout(parts[0].raw,templates);
@@ -70,13 +95,65 @@ export function outward(text:string,templates:Templates,v:Vocabulary,selected=fa
 	if(result){return {...result,start,dots:[],missing:0,safe:false};}
 }
 
+// A script added after the operand must apply to the whole expression.
+// Keep an existing opposite script on the same base, group repeated sides.
+function attachScript(body:Piece,step:string,templates:Templates,v:Vocabulary){
+	const sign="j_".includes(step[0])?"_":"^";
+	const raw=step.slice(1).trim() || "?";
+	if(/[|%$&#\r\n]/.test(raw) || !outerLevel(raw)){return;}
+	let field:Piece|undefined;
+	if(raw==="?"){field={insert:"",tabstops:[{index:[0],from:0,to:0},{index:[1],from:0,to:0}]};}
+	else if(/^\?[1-9]$/.test(raw)){field=linkedValue(raw);}
+	else{
+		const parsed=parseParameters(raw,templates,v);
+		const script=scriptInput(raw,templates,v);
+		const child=[parsed,script].find(p=>p?.start===0 && !p.missing && !/^[_^]/.test(p.insert));
+		if(child){field=child;}
+		else if(/^[a-zA-Z0-9*,]+$/.test(raw) || complete(raw) && /^(?:\\|\{|\()/.test(raw)){
+			field={insert:raw,tabstops:[]};
+		}
+	}
+	if(!field || !body.insert && !body.tabstops.length){return;}
+	const obj=readObject(body.insert,0,body.insert.length);
+	const group=body.insert && (obj?.to!==body.insert.length || obj.scripts.some(s=>
+		body.insert[s.from-(body.insert[s.from-1]==="{"?2:1)]===sign));
+	return combine([group?"\\left(":"",body,group?"\\right)":"",sign+"{",field,"}"]);
+}
+
+function namedLayer(body:Piece,path:string){
+	let from=0,to=body.insert.length;
+	const parts=path.split(".");
+	if(parts.length>8){return;}
+	for(const name of parts){
+		const field=locate(body.insert.slice(from,to),name,false,true);
+		if(!field){return;}
+		to=from+field.to;
+		from+=field.from;
+	}
+	return {from,to};
+}
+
 // Identical operations for explicit Tab and a focused, already bound object.
 // Never reinterpret the operand's LaTeX as a new shorthand.
 export function compose(body:Piece,steps:string[],templates:Templates,v:Vocabulary){
+	steps=stages(steps);
+	if(!steps.length || steps.length>=maxCallDepth){return;}
 	for(const raw of steps){
 		const step=raw.trim();
 		let next:Piece|undefined;
-		if(step==="="){
+		const named=/^\.([a-z]+(?:\.[a-z]+)*) +(.+)$/.exec(step);
+		if(named){
+			const span=namedLayer(body,named[1]);
+			if(!span || named[2].startsWith(".") || stages([named[2]]).some(s=>s.startsWith("."))){return;}
+			next=editLayer(body,span,child=>compose(child,[named[2]],templates,v));
+		}else if(step==="again"){
+			next=v.again?.apply(body);
+		}else if(step.startsWith(":")){
+			if(body.tabstops.length){return;}
+			next=resolveObject("@"+step,body.insert,undefined,templates,v);
+		}else if(/^[jk_^](?:$|[ ?{]|[A-Za-z0-9*,]+$)/.test(step)){
+			next=attachScript(body,step,templates,v);
+		}else if(step==="="){
 			if(!/^\\(?:frac|binom|sum|prod)[_{]/.test(body.insert)){return;}
 			next=changeForm(body);
 		}else if(step==="-"){

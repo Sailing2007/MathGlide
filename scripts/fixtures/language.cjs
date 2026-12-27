@@ -12,6 +12,71 @@ module.exports=async function language(){
   return {d,e,go,read:()=>d.getText(e.selection)};
  }
  {
+  const {d,go}=await open('$frac x y§$ $frac {frac u v} @:again$');
+  for(const c of '|>.den sqrt k2'){await type(c);}
+  await tab();
+  assert.ok(d.getText().startsWith('$\\frac{x}{\\sqrt{y}^{2}}$'),d.getText());
+  go(d.getText().length-1);await tab();
+  assert.ok(d.getText().endsWith('$\\frac{\\frac{u}{v}}{\\frac{u}{\\sqrt{v}^{2}}}$'),d.getText());
+  await close();
+ }
+ {
+  const {d}=await open('$jk§$');
+  await tab();assert.equal(d.getText(),'$jk$');
+  await close();
+ }
+ {
+  const {d,read}=await open('$frac ? ?§$');
+  await tab();await type('int01 frac 1 x dx');await next();
+  await type('@:dt:high+1:den?');await next();
+  assert.equal(read(),'t',d.getText());
+  await type('z');await next();
+  assert.equal(d.getText(),'$\\frac{\\int_{0}^{1} \\frac{1}{x}\\mathrm{d}x}{\\int_{0}^{2} \\frac{1}{z}\\mathrm{d}t}$');
+  await close();
+ }
+ {
+  const {d,e}=await open('$frac ?1 ?1|>.den sqrt|>k2§$');
+  await tab();
+  assert.equal(d.getText(),'$\\frac{}{\\sqrt{}}^{2}$');
+  assert.equal(e.selections.length,2);
+  await type('u');
+  assert.equal(d.getText(),'$\\frac{u}{\\sqrt{u}}^{2}$');
+  await close();
+ }
+ {
+  const {d}=await open('$x+y§$');
+  for(const c of '|>k2|>int dt 0 1'){await type(c);}
+  await tab();
+  assert.equal(d.getText(),'$\\int_{0}^{1} \\left(x+y\\right)^{2}\\mathrm{d}t$');
+  await run('undo');assert.equal(d.getText(),'$x+y|>k2|>int dt 0 1$');
+  await close();
+ }
+ {
+  const {d,go}=await open('$pd f x|>:order+1§$ $pd g y|>again$ $\\frac{\\partial u}{\\partial z}$');
+  await tab();
+  assert.ok(d.getText().startsWith('$\\frac{\\partial^{2} f}{\\partial x^{2}}$'),d.getText());
+  go(d.getText().indexOf('again')+5);await tab();
+  assert.ok(d.getText().includes('$\\frac{\\partial^{2} g}{\\partial y^{2}}$'),d.getText());
+  go(d.getText().length-1);await run('ultraSnips.replay');
+  assert.ok(d.getText().endsWith('$\\frac{\\partial^{2} u}{\\partial z^{2}}$'),d.getText());
+  await close();
+ }
+ {
+  const pre='$$\n\\begin{aligned}\nA &= \\int_{0}^{1} x^{2}\\mathrm{d}x \\\\\nB &= ';
+  const tail=' \\\\\nC &= @prev:again\n\\end{aligned}\n$$';
+  const {d,go}=await open(pre+'@prev:dt:high+1§'+tail);
+  await tab();
+  assert.equal(d.getText(),pre+'\\int_{0}^{2} t^{2}\\mathrm{d}t'+tail);
+  go(d.getText().indexOf('again')+5);await tab();
+  assert.ok(d.getText().includes('C &= \\int_{0}^{3} t^{2}\\mathrm{d}t'),d.getText());
+  await close();
+ }
+ {
+  const {d}=await open('$frac {jk}ji k^j§$');
+  await tab();assert.equal(d.getText(),'$\\frac{{jk}_{i}}{k^{j}}$');
+  await close();
+ }
+ {
   const original='\\int_{0}^{1} \\sum_{k=1}^{n} \\frac{a_{k}}{t^{2}}\\mathrm{d}t';
   const pre='$$\n\\begin{aligned}\nA &= '+original+' \\\\\nB &= ',tail='\n\\end{aligned}\n$$';
   const {d,e}=await open(pre+'§'+tail);

@@ -2,9 +2,9 @@ import {focusedInput,resumeField} from "./editor/focusedInput";
 import {focusPath,focusPlan,focusScope} from "./core/focus";
 import type {Span} from "./core/mathObjects";
 import {layers,editLayer,supplyBounds,parentheses} from "./core/layers";
-import {wrap,changeForm,type Piece} from "./core/outward";
+import {wrap,changeForm,withReplay,type Piece} from "./core/outward";
 import { predictNext,seriesContinuation,siblingPattern } from "./core/patternInput";
-import { StructureReuse,type ReuseAction } from "./editor/structureReuse";
+import { lastSteps,StructureReuse,type ReuseAction } from "./editor/structureReuse";
 import { SuggestionRanking } from "./core/suggestionRanking";
 import { FieldVisits } from "./editor/fieldVisits";
 import { selectionSpans } from "./core/mathObjects";
@@ -937,7 +937,8 @@ export class LatexSuiteController implements vscode.Disposable {
 		// numeric subscript rule split it before the explicit Tab.
 		const field=this.live?.current(editor),frame=field?.path.at(-1);
 		if(field?.lower || (frame && inheritedScript(frame,notation))){return false;}
-		if(notationEnabled(config) && /(?:^|[ {=+,;\-])@(?:[a-z]+(?:\.[a-z]+)*)?:(?:[jk][a-zA-Z0-9*,]+|[a-zA-Z]~[a-zA-Z]?)$/
+		if(notationEnabled(config) && /\|> *(?:\.[a-z.]+ +)?(?:(?:sqrt|abs|norm|bounds|=|-|\(\)|[jk_^][a-zA-Z0-9]+) +)*[jk]\d+$/.test(source.slice(Math.max(0,cursor-80),cursor))){return false;}
+		if(notationEnabled(config) && /(?:^|[ {=+,;\-])@(?:[a-z]+(?:\.[a-z]+)*)?:(?:[^:\s]+:)*(?:[jk][a-zA-Z0-9*,]+|[a-zA-Z]~[a-zA-Z]?)$/
 			.test(source.slice(Math.max(context.mathBounds?.inner_start??0,cursor-128),cursor))){return false;}
 		// Consume a tracked HTML-style auto-close only when the expansion
 		// replaces its opener. An unrelated comparison to the right survives.
@@ -1114,7 +1115,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		if(selection.isEmpty || !selection.isSingleLine || selection.end.character-selection.start.character>maxInput){return;}
 		const config=getConfig(document), source=document.getText();
 		const start=document.offsetAt(selection.start),end=document.offsetAt(selection.end);
-		return formulaInput(this.repository.templates,source,this.scan(source,end,document,config),config,false,start,undefined,false,this.reuse.get(document)?.saved);
+		return formulaInput(this.repository.templates,source,this.scan(source,end,document,config),config,false,start,undefined,false,this.reuse.get(document)?.saved,undefined,lastSteps(this.reuse.get(document)));
 	}
 
 	private async commitSpace(){
@@ -1190,7 +1191,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		const explicitField=floor!==undefined && end-floor<=maxInput && /@|^d[a-zA-Z]$/.test(source.slice(floor,end));
 		const field=nested && selection.isEmpty?this.live?.current(editor,explicitField):undefined;
 		const inputField=first===undefined?field?.path.at(-1):{code:"iseq",args:[],index:0,fragment:source.slice(first,end),grouped:false};
-		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,floor,true,this.reuse.get(editor.document)?.saved,inputField):undefined;
+		const result=!triggerKey?formulaInput(this.repository.templates,source,context,config,false,selection.isEmpty?undefined:start,floor,true,this.reuse.get(editor.document)?.saved,inputField,lastSteps(this.reuse.get(editor.document))):undefined;
 		let ok:boolean,advance=false;
 		const finishSeries=series && result && !result.missing && !result.tabstops.length &&
 			series.canComplete(result.start,result.finish,result.insert)?series:undefined;
@@ -1203,7 +1204,8 @@ export class LatexSuiteController implements vscode.Disposable {
 			ok=await this.applyPlan(editor,{start:field.from,end:field.end,replacement:{insert:replacement,tabstops:[]}},
 				config,expectedVersion,expectedSelection,"notation",{nested});
 		}else if(result && (!selection.isEmpty || !match || result.start<match.replaceStart)){
-			if(!("code" in result) && !result.tabstops.length && !result.missing){operation=result;}
+			if(!result.tabstops.length && !result.missing && (!("code" in result) ||
+				/@[a-z.]*:/.test(source.slice(result.start,end)))){operation=result;}
 			if(config.personalizedSuggestions && "code" in result && result.code){templateKey=this.ranking.key("template",result.code);}
 			advance=!!field && field.from===result.start && field.end===result.finish &&
 				!result.tabstops.length && !result.missing;
@@ -1238,6 +1240,7 @@ export class LatexSuiteController implements vscode.Disposable {
 		}
 		if(ok && templateKey){this.ranking.accept(templateKey);}
 		if(ok && config.structureReuse && operation && notationEnabled(config) && acceptsMath(context) &&
+			editor===vscode.window.activeTextEditor && editor.document.version===expectedVersion+1 &&
 			expectedConfiguration===this.configurationGeneration && !editor.document.isClosed){
 			this.reuse.remember(editor.document,source.slice(operation.start,end),operation.insert);
 		}
@@ -1790,9 +1793,10 @@ export class LatexSuiteController implements vscode.Disposable {
 		const current=()=>valid() && selections.length===editor.selections.length && selections.every((s,i)=>s.isEqual(editor.selections[i]));
 		const bundle=await this.getBundle(doc,config);
 		if(!current() || !this.repository.isCurrent(bundle)){return;}
-		const templates=this.repository.templates,v=withGroups(templates,notation,config.contextualParameters);
+		const templates=this.repository.templates;
+		const v=withReplay(templates,withGroups(templates,notation,config.contextualParameters),lastSteps(this.reuse.get(doc)));
 		const zh=vscode.env.language.startsWith("zh");
-		let pick:{plan:Piece;focus?:Span}|undefined;
+		let pick:{plan:Piece;focus?:Span;steps?:string[]}|undefined;
 		if(focused){
 			const previous=draft?.preferred??(prior && prior.span.from===span.from && prior.span.to===span.to?prior.focus:undefined);
 			const path=!live && from!==to?[{from:0,to:piece.insert.length}]:focusPath(piece,(draft?.from??from)-span.from,previous);
@@ -1852,6 +1856,9 @@ export class LatexSuiteController implements vscode.Disposable {
 			pick.plan.tabstops.length?"snippet":"notation",{layout:pick.plan.layout});
 		if(applied && pick.focus && editor===vscode.window.activeTextEditor && generation===this.configurationGeneration &&
 			doc.version===version+1 && doc.getText()===source.slice(0,span.from)+pick.plan.insert+source.slice(span.to)){
+			if(pick.steps && !pick.plan.tabstops.length){
+				this.reuse.remember(doc,"|>"+pick.steps.join("|>"),pick.plan.insert);
+			}
 			if(!pick.plan.tabstops.length && editor.selections.length===1 && editor.selection.isEmpty &&
 				doc.offsetAt(editor.selection.active)===span.from+pick.plan.insert.length){
 				setCursor(editor,span.from+pick.focus.to);
@@ -2526,7 +2533,7 @@ export class LatexSuiteController implements vscode.Disposable {
 						if(pattern || closing || prefix.includes("{")){
 							const inputField=first!==undefined?{code:"iseq",args:[],index:0,fragment:prefix,grouped:false}:
 								prefix.includes("@")?this.live?.current(editor,true)?.path.at(-1):undefined;
-							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing || pattern,this.reuse.get(editor.document)?.saved,inputField);
+							hint=formulaInput(this.repository.templates,source,context,config,false,undefined,fieldStart,closing || pattern,this.reuse.get(editor.document)?.saved,inputField,lastSteps(this.reuse.get(editor.document)));
 							if(pattern && hint && (hint.tabstops.some(f=>f.link) || /\b(?:same|use) |@|\|>/.test(source.slice(hint.start,cursor)))){
 								const value=templatePreview(hint);
 								outline=concisePlan(value)??(value.length<=84?value:undefined);

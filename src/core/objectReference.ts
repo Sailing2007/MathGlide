@@ -1,6 +1,6 @@
 import {boundVariable} from "./boundVariable";
 import type {ResultInsert} from "./nodes";
-import {callFields} from "./callFields";
+import {callFields,derivativeInfo} from "./callFields";
 import {atomEnd,readObject,type Span} from "./mathObjects";
 import {complete} from "./reuse";
 
@@ -19,7 +19,7 @@ function valid(value:string){
 
 // Stop descending a branch once it supplies the requested role. Two
 // sibling matches require an explicit branch, even for identical values.
-function locate(text:string,name:string,scope=false):Span|undefined{
+export function locate(text:string,name:string,scope=false,holes=false):Span|undefined{
 	if(!names.has(name)){return;}
 	const hits:Span[]=[];
 	let budget=192;
@@ -32,7 +32,7 @@ function locate(text:string,name:string,scope=false):Span|undefined{
 			const head=text.slice(at,atomEnd(text,at,to));
 			const operator=/^\\(?:int|sum|prod)$/.test(head);
 			const end=operator?to:obj.to;
-			const call=operator || obj.fields.length && head.startsWith("\\")?callFields(text.slice(at,end)):undefined;
+			const call=operator || obj.fields.length && head.startsWith("\\")?derivativeInfo(text.slice(at,end))??callFields(text.slice(at,end),holes):undefined;
 			if(operator && !call){budget=-1;return;}
 			const slots=call?.fields.map(s=>({from:at+s.from,to:at+s.to}))??obj.fields;
 			const role=call?roles[call.code]?.indexOf(name)??-1:-1;
@@ -41,7 +41,7 @@ function locate(text:string,name:string,scope=false):Span|undefined{
 			if(scope && (role>=0 || indexed)){hits.push({from:at,to:end});}
 			else if(indexed){hits.push({from:slots[0].from,to:slots[0].from+1});}
 			else if(call?.code===name){hits.push({from:at,to:end});}
-			else if(!scope && role>=0 && slots[role]?.to>slots[role]?.from){hits.push(slots[role]);}
+			else if(!scope && role>=0 && slots[role] && (slots[role].to>slots[role].from || holes && text[slots[role].from-1]==="{")){hits.push(slots[role]);}
 			else{
 				const script=!operator && obj.scripts.find(f=>{
 					const marker=text[f.from-(text[f.from-1]==="{"?2:1)];
@@ -90,15 +90,49 @@ function stops(insert:string,fields:Span[],linked=false):ResultInsert|undefined{
 }
 
 function reopen(insert:string){
-	const call=callFields(insert);
+	const call=derivativeInfo(insert)??callFields(insert);
 	if(call){return stops(insert,call.fields.filter(f=>f.to>f.from));}
 	const obj=readObject(insert,0,insert.length);
 	const fields=obj?.to===insert.length?[...obj.fields,...obj.scripts]:[];
 	return stops(insert,fields.length?fields:[{from:0,to:insert.length}]);
 }
 
+// Colons in a grouped replacement belong to the replacement. A plan
+// either resolves completely or the caller leaves the input untouched.
+function modifications(raw:string){
+	const result:string[]=[];
+	let depth=0,from=0;
+	for(const m of raw.matchAll(/\\.|[{}:]/g)){
+		if(m[0]==="{"){depth++;}
+		if(m[0]==="}" && --depth<0){return;}
+		if(!depth && m[0]===":"){
+			result.push(raw.slice(from,m.index));
+			from=m.index+1;
+		}
+	}
+	result.push(raw.slice(from));
+	if(!depth && result.length<=8 && result.every(Boolean)){return result;}
+}
+
+// Change both markers of a single pure derivative. A power on the
+// variable alone is not evidence for an order.
+function shiftOrder(value:string,delta:number){
+	let result:string|undefined;
+	for(const m of value.matchAll(/\\frac\{/g)){
+		const obj=readObject(value,m.index,value.length);
+		if(!obj){return;}
+		const derivative=derivativeInfo(value.slice(m.index,obj.to));
+		if(!derivative){continue;}
+		const order=derivative.order+delta;
+		if(result || order<1 || order>99){return;}
+		const next=order===1?"":"^{"+order+"}";
+		result=derivative.powers.reduceRight((s,f)=>s.slice(0,m.index+f.from)+next+s.slice(m.index+f.to),value);
+	}
+	return result;
+}
+
 export function objectReference(raw:string,local:string|undefined,previous:string|undefined,
-	expand:(value:string)=>string|undefined,compound:(value:string)=>boolean):ResultInsert|undefined{
+	expand:(value:string)=>string|undefined,compound:(value:string)=>boolean,repeat?:(body:ResultInsert)=>ResultInsert|undefined):ResultInsert|undefined{
 	if(!objectToken.test(raw) || raw.length>512){return;}
 	const editable=raw.endsWith("?");
 	if(editable){raw=raw.slice(0,-1);}
@@ -114,7 +148,34 @@ export function objectReference(raw:string,local:string|undefined,previous:strin
 		value=value.slice(field.from,field.to);
 	}
 	if(cut<0){return editable?reopen(value):{insert:value,tabstops:[]};}
-	const edit=raw.slice(cut+1);
+	const edits=modifications(raw.slice(cut+1));
+	if(!edits){return;}
+	for(const [i,edit] of edits.entries()){
+		const last=i===edits.length-1;
+		const result:ResultInsert|undefined=edit==="again" && !(last && editable)?
+			repeat?.({insert:value,tabstops:[]}):change(value,edit,last && editable,expand,compound);
+		if(!result || !valid(result.insert) || !last && result.tabstops.length){return;}
+		if(last){return result;}
+		value=result.insert;
+	}
+}
+
+function change(value:string,edit:string,editable:boolean,expand:(value:string)=>string|undefined,
+	compound:(value:string)=>boolean):ResultInsert|undefined{
+	const delta=/^(order|sub|sup|low|high)([+-][1-9]\d?)$/.exec(edit);
+	if(delta && !editable){
+		if(delta[1]==="order"){
+			const insert=shiftOrder(value,Number(delta[2]));
+			return insert?{insert,tabstops:[]}:undefined;
+		}
+		const slot=locate(value,delta[1]);
+		if(!slot){return;}
+		const old=value.slice(slot.from,slot.to);
+		if(!/^(?:0|[1-9]\d{0,3})$/.test(old)){return;}
+		const n=Number(old)+Number(delta[2]);
+		if(n<0 || n>9999){return;}
+		edit=delta[1]+"{"+n+"}";
+	}
 	const differential=/^d([a-zA-Z])$/.exec(edit);
 	const rename=/^(var|fixed)\{([a-zA-Z])\}$/.exec(edit);
 	const target=differential?.[1]??rename?.[2];

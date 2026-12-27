@@ -84,5 +84,5 @@ export function focusPlan(piece:Piece,path:Span[],input:string,templates:Templat
 	const plan=composed && seedMirrors(piece,composed);
 	if(!plan || plan.insert===piece.insert || plan.insert.length>4096 || plan.tabstops.length>97){return;}
 	const focus={from:range.from,to:range.to+plan.insert.length-piece.insert.length};
-	return {plan,focus,range};
+	return {plan,focus,range,steps};
 }

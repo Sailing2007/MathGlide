@@ -219,6 +219,22 @@ One expansion scans up to 512 UTF-16 code units and 10 levels of template calls.
 
 **Start inside and add layers later.** Append `|>` and a wrapper on the same line. Spaces around `|>` are optional. Type `frac 1 ?|>sqrt|>int01 t` and press **Tab** once for `\int_{0}^{1} \sqrt{\frac{1}{}}\mathrm{d}t` with the caret in the denominator. In `frac aj@ bj@+1 |> sqrt |> sumk1n`, both indices follow the k you supplied last. Select a smaller expression together with its wrappers to limit the range.
 
+**Change a specific part as you write.** Press **Tab** once at the end of each line. A dot after `|>` targets a unique object or field. Spaces continue at that location. Another `|>` returns to the whole result. Chain self-contained operations with spaces and leave the remaining arguments to the final template.
+
+| Input | Result |
+| --- | --- |
+| `frac x ?\|>.den sqrt` | Put a radical around the empty denominator and keep typing inside it |
+| `frac ?1 ?1\|>.den sqrt k2` | Square the radical in the denominator and keep the two fields linked |
+| `frac x y\|>sqrt\|>.frac =` | Switch the inner fraction to a binomial |
+| `x+y\|>k frac 1 ?` | Raise the entire sum to a fractional power and fill its denominator |
+| `frac aj@ bj@+1\|>sqrt sum k1 n` | Add a radical and a sum, using the later k for both indices |
+
+**Reuse a sequence of changes.** In a new aligned row, type `@prev:dt:high+1` and press **Tab** to copy the previous integral, switch to t and increase the numeric upper limit by one. Use `@prev:again` in the next row to repeat the changes. Append `:den?` to select the inner denominator after applying changes. Only the last step can open fields.
+
+Try `pd f x|>:order+1` and then `pd g y|>again`, pressing **Tab** each time. Each derivative goes up one order with its own function and variable. You can also replay on existing math with the replay command. Use `order` for recognized pure partial and ordinary derivatives. Use `low`, `high`, `sub` or `sup` for a unique nonnegative integer field. Relative edits accept steps such as `+1` and `-1`. With structure reuse enabled, completed operations stay in the open document’s memory. Operations with pending fields do not overwrite replay.
+
+**Use j and k as variables.** A standalone `jk` stays literal. Use `j_i` or `k^j` for a single base, and `{jk}ji` to index the whole group. `xjk` still indexes x by k. A denominator can inherit an existing script, so use `frac xji {jk}` for a literal jk. Write `x_{ik2}` for a literal index ik2. The compact `xjik2` gives subscript i and superscript 2.
+
 **Decide the bounds last.** Append `|>sum k1 n` to `frac aj@ bj@+1` for `\sum_{k=1}^{n} \frac{a_{k}}{b_{k+1}}`. For integrals, `x|>int dt 0 1` and `x|>int 0 1 dt` work equally well. After expansion, choose **Add missing bounds** for an indefinite integral or a sum or product with only a lower bound.
 
 **Reshape from an empty field.** Type `frac 1 ?` and press **Tab**. In the empty denominator type `|>sqrt` and press **Tab** again. The result is `\sqrt{\frac{1}{}}` with the caret still in the denominator. Use `|>-` and Tab to remove the new radical. For a field with content, use the focus command below to avoid typing over the selected value.

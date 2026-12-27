@@ -44,7 +44,7 @@
   "ultraSnips.parameterHints.1": "仅在状态栏显示",
   "ultraSnips.parameterHints.2": "关闭参数提示",
   "ultraSnips.nearbyHintsHelp": "自动推荐附近的表达式和片段，启用参数提示时在底栏预览相邻两例的共同结构。关闭后仍可手动调出建议。",
-  "ultraSnips.snippets.compactInputHelp": "用 `@den` 取分母，`@prev:var?` 联动改变量，`@next` 沿用前两例的变化。用 `|>` 从内向外加一层，例如 `x |> int dt 0 1`。用 Tab 展开数学短写。空格分参，? 留待填写，?1 至 ?9 同号联动，@ 引用当前式子的已填参数或指标，单独的点沿用相邻同类结构中的对应参数。sum k {} 省去上限。",
+  "ultraSnips.snippets.compactInputHelp": "用 `@den` 取分母，`@prev:var?` 联动改变量，`@next` 沿用前两例的变化。用 `|>` 加层，`|>.den sqrt` 只包分母，`|>again` 重放组合。用 Tab 展开数学短写。空格分参，? 留待填写，?1 至 ?9 同号联动，@ 引用当前式子的已填参数或指标，单独的点沿用相邻同类结构中的对应参数。sum k {} 省去上限。",
   "ultraSnips.snippets.removeTrailingWhitespaceHelp": "删除片段末尾的空白。",
   "ultraSnips.forceMathLanguagesHelp": "将这些 Markdown 代码围栏中的内容当作数学公式。",
   "ultraSnips.autoFraction.enabledHelp": "在公式里输入斜杠时，用前面的表达式作分子。",

@@ -1,6 +1,6 @@
 import {enclosingArgument,objectToken} from "../core/objectReference";
-import {selectionSpans} from "../core/mathObjects";
-import {outward} from "../core/outward";
+import {alignedRow,selectionSpans} from "../core/mathObjects";
+import {outward,withReplay} from "../core/outward";
 import {argumentReference,boundScript,differential} from "../core/argumentReference";
 import {boundName} from "../core/parameterSemantics";
 import {nextReference,patternTemplates} from "../core/patternInput";
@@ -21,7 +21,7 @@ export function notationEnabled(config:LatexSuiteConfig){
 		(!vscode.workspace.isTrusted || !(options.source.trim() || options.files.some(f=>f.trim())));
 }
 
-export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number,explicit=false,saved?:ResultInsert,field?:ParameterFrame){
+export function formulaInput(templates:Templates,source:string, context:CursorContext,config:LatexSuiteConfig, space=false,selectionStart?:number,fieldStart?:number,explicit=false,saved?:ResultInsert,field?:ParameterFrame,again?:string[]){
 	if(!notationEnabled(config) || !acceptsMath(context)){return;}
 	const from=context.mathBounds!.inner_start;
 	const end=context.offset-(space?1:0);
@@ -46,7 +46,7 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 			?source.slice(Math.max(begin-2*maxInput-4,env.inner_start),begin).split(/\r?\n/).slice(-3,-1):undefined;
 		templates=patternTemplates(templates,text,saved,rows);
 	}
-	const vocabulary=withGroups(templates,notation,config.contextualParameters);
+	const vocabulary=withReplay(templates,withGroups(templates,notation,config.contextualParameters),config.structureReuse?again:undefined);
 	if(text.includes("@") && !space){
 		vocabulary.row=precedingRow(source,context);
 		if(/@[a-z:?]/.test(text)){vocabulary.enclosing=enclosingArgument(source,context);}
@@ -74,8 +74,12 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	if(text.includes(" .") && fieldStart===undefined && !selected){vocabulary.row=precedingRow(source,context);}
 	if(text.lastIndexOf("|>")>text.lastIndexOf("\n")){
 		if(!space && (explicit || selected)){
-			const plan=outward(text,templates,vocabulary,selected);
-			if(plan){return {...plan,start:begin+plan.start,finish:end};}
+			const row=!selected && context.environments[0]?.closed && /^(?:aligned|align\*?)$/.test(context.environments[0].name)
+				?alignedRow(text.slice(0,text.indexOf("|>"))):undefined;
+			const offset=row?.rhs?text.slice(0,text.indexOf("|>")).lastIndexOf(row.rhs):0;
+			if(row && vocabulary.row){vocabulary.previous=vocabulary.row.source;}
+			const plan=outward(text.slice(offset),templates,vocabulary,selected);
+			if(plan){return {...plan,start:begin+offset+plan.start,finish:end};}
 			// A command ending immediately before a native field's closing
 			// brace can consume that field, never its parent or the next slot.
 			if(!selected && source[end]==="}" && text.length<=maxInput){

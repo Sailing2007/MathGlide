@@ -54,9 +54,10 @@ function field(text:string,at:number,tex=false){
 export function parseNotation(before:string,v:Vocabulary,insideGroup=false){
 	const offset=Math.max(0,before.length-256);
 	const tail=before.slice(offset);
-	for(const {index} of tail.matchAll(/(?<![a-zA-Z0-9_\\^.])(?=[a-zA-Z0-9\\()\]}])/g)){
+	for(const {index} of tail.matchAll(/(?<![a-zA-Z0-9_\\^.])(?=[a-zA-Z0-9\\()\]}{])/g)){
 		const start=offset+index;
-		if((offset && !index) || !v.scripts.has(before[start]) && !v.scripts.has(before[start+1]) &&
+		if(before[start]==="{" && (start && /[}\]]/.test(before[start-1]) || !/^\{[a-zA-Z0-9]+\} ?[jk]/.test(before.slice(start)))){continue;}
+		if((offset && !index) || before[start]!=="{" && !v.scripts.has(before[start]) && !v.scripts.has(before[start+1]) &&
 			!/[A-Z\\()\]}]/.test(before[start]) && !" _^".includes(before[start+1])){continue;}
 		const result=parseFrom(before.slice(start),v,start,insideGroup && !start);
 		if(result){return result;}
@@ -65,6 +66,10 @@ export function parseNotation(before:string,v:Vocabulary,insideGroup=false){
 
 function parseFrom(text:string,v:Vocabulary,start:number,insideGroup:boolean,groupDepth=0):{start:number;insert:string;missing:number;dots:{offset:number;depth:number;open?:boolean}[];safe:boolean}|undefined{
 	if(groupDepth>8){return;}
+	// Native markers make j and k unambiguous bases. A braced base
+	// explicitly protects a multi-letter identifier from compact parsing.
+	const literal=/^\{[a-zA-Z0-9]+\}(?= ?[jk])/.exec(text)?.[0];
+	const nativeBase=/^[jk](?=[_^])/.test(text);
 	let i=0,missing=0;
 	const dots:{offset:number;depth:number;open?:boolean}[]=[];
 	function level(initial:string,depth:number):string|undefined{
@@ -83,6 +88,7 @@ function parseFrom(text:string,v:Vocabulary,start:number,insideGroup:boolean,gro
 			}
 			if(text[i]===" "){i++;}
 		}
+		if(nativeBase && !depth && i===text.length && sides.size){return render();}
 		let count=0;
 		do {
 			const rest=text.slice(i);
@@ -154,8 +160,8 @@ function parseFrom(text:string,v:Vocabulary,start:number,insideGroup:boolean,gro
 		}while(count<24);
 		return render();
 	}
-	const atom=(text[0]==="("?group(text,0):text[0]==="\\"?field(text,0)?.body:text.match(base)?.[0])??"";
-	const initial=v.scripts.has(text[0]) && text[1]!==" "?"":atom;
+	const atom=literal??(text[0]==="("?group(text,0):text[0]==="\\"?field(text,0)?.body:text.match(base)?.[0])??"";
+	const initial=!nativeBase && v.scripts.has(text[0]) && text[1]!==" "?"":atom;
 	i=initial.length;
 	const insert=level(initial,0);
 	if(insert && insert!==text && i===text.length && !text.endsWith(" ")){

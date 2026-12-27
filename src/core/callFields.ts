@@ -5,6 +5,26 @@ import type {CursorContext} from "./context";
 // The inverse of a small set of unambiguous template layouts. All offsets
 // are local to the supplied source. A failed read never yields partial slots.
 export type CallFields={code:string;fields:Span[]};
+// Keep higher orders out of the two-argument reverse-input grammar.
+// A relative edit needs the actual order and both marker ranges instead.
+export function derivativeInfo(text:string){
+	if(!text.startsWith("\\frac{")){return;}
+	const obj=readObject(text,0,text.length);
+	if(!obj || obj.to!==text.length || obj.scripts.length){return;}
+	const [top,bottom]=obj.fields;
+	const marker=/^(\\partial|\\mathrm\{d\})(?:\^\{([1-9]\d?)\})?/.exec(text.slice(top.from,top.to));
+	if(!marker){return;}
+	const partial=marker[1]==="\\partial",prefix=marker[1]+(partial?" ":"");
+	const power=marker[2]?"^{"+marker[2]+"}":"";
+	const body={from:top.from+prefix.length+power.length,to:top.to};
+	const variable={from:bottom.from+prefix.length,to:bottom.to-power.length};
+	if(body.from>=body.to || partial && text[body.from-1]!==" " ||
+		!text.startsWith(prefix,bottom.from) || !text.slice(bottom.from,bottom.to).endsWith(power) ||
+		!/^(?:[a-zA-Z]|\\[a-zA-Z]+)(?:_\{[a-zA-Z0-9,]+\})?$/.test(text.slice(variable.from,variable.to))){return;}
+	return {code:partial?"pd":"dd",fields:[body,variable],order:Number(marker[2]??1),
+		powers:[{from:top.from+marker[1].length,to:top.from+marker[0].length},{from:variable.to,to:bottom.to}]};
+}
+
 export function callFields(text:string,allowHoles=false):CallFields|undefined{
 	if(!text || text.length>512 || (!allowHoles && /\{\s*\}/.test(text)) || /[\r\n%$&#?]|\\(?:text\w*|begin|end|verb|url|label|tag|def|input|include|write|catcode|csname|directlua|require|operatorname)\b/.test(text) || !outerLevel(text)){return;}
 	const obj=readObject(text,0,text.length);

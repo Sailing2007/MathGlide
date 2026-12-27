@@ -1,4 +1,4 @@
-import {callFields} from "./callFields";
+import {callFields,derivativeInfo} from "./callFields";
 import {atomEnd,readObject,type Span} from "./mathObjects";
 
 // The declaration and body share a name. Bounds are outside the scope.
@@ -15,7 +15,7 @@ function binding(text:string){
 }
 
 export function boundVariable(text:string,target?:string,role="var"){
-	const call=callFields(text);
+	const call=derivativeInfo(text)??callFields(text);
 	if(!call){return;}
 	const derivative=["pd","dd","cpd"].includes(call.code);
 	const position=role==="fixed"?2:1;

@@ -1,6 +1,6 @@
 import {focusPath,focusPlan,focusScope} from "../../core/focus";
 import {layers,editLayer,supplyBounds,parentheses} from "../../core/layers";
-import {changeForm,outward} from "../../core/outward";
+import {changeForm,outward,withReplay} from "../../core/outward";
 import {draftTarget,expandDraft,reverseInput} from "../../core/reverseInput";
 import {nextReference,predictNext,seriesContinuation,patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
 import {contextualSuggestions} from "../../core/contextSuggestions";
@@ -116,6 +116,59 @@ suite("Short math codes",()=>{
  });
 
  const params=(s:string)=>parseParameters(s,templates,notation);
+ test("resolve changes in order and reopen only the final role",()=>{
+  const term="frac {int01 {frac 1 x} x} ";
+  const result=params(term+"@:dt:high+1:den?")!;
+  assert.equal(result.insert,"\\frac{\\int_{0}^{1} \\frac{1}{x}\\mathrm{d}x}{\\int_{0}^{2} \\frac{1}{t}\\mathrm{d}t}");
+  assert.deepEqual(result.tabstops.map(f=>result.insert.slice(f.from,f.to)),["t",""]);
+  assert.equal(params(term+"@:dt:high{b}:den{sqrt t}")?.insert,
+   "\\frac{\\int_{0}^{1} \\frac{1}{x}\\mathrm{d}x}{\\int_{0}^{b} \\frac{1}{\\sqrt{t}}\\mathrm{d}t}");
+  assert.equal(params("frac {frac xj9 y} @:sub+1:den{sqrt z}")?.insert,"\\frac{\\frac{x_{9}}{y}}{\\frac{x_{10}}{\\sqrt{z}}}");
+  for(const bad of ["@:dt:high{b}:high+1","@:dt::high+1","@:dt:high-2","@:dt:low?:high+1","@:dt:again","@:dt:bad"]){
+   assert.equal(params(term+bad),undefined,bad);
+  }
+ });
+ test("derivative replay reads both orders and uses the new function and variable",()=>{
+  const v=withReplay(templates,notation,[":order+1"]);
+  const read=(s:string)=>outward(s,templates,v)?.insert;
+  assert.equal(read("pd g y|>again"),"\\frac{\\partial^{2} g}{\\partial y^{2}}");
+  assert.equal(read("pd 2 f x|>again"),"\\frac{\\partial^{3} f}{\\partial x^{3}}");
+  assert.equal(read("dd 2 f x|>:order-1"),"\\frac{\\mathrm{d}f}{\\mathrm{d}x}");
+  assert.equal(read("pd f(x) x|>:order+1:var{t}"),read("pd f(x) x|>:var{t}:order+1"));
+  assert.equal(read("pd f(x) x|>:order+1:var{t}"),"\\frac{\\partial^{2} f(t)}{\\partial t^{2}}");
+  assert.equal(parseParameters("frac {pd g y} @:again",templates,v)?.insert,
+   "\\frac{\\frac{\\partial g}{\\partial y}}{\\frac{\\partial^{2} g}{\\partial y^{2}}}");
+  for(const input of ["pd f x|>:order-1","frac x y|>again","\\frac{\\partial^{2} f}{\\partial x^{3}}|>again","pd f x+pd g y|>again"]){
+   assert.equal(read(input),undefined,input);
+  }
+ });
+ test("late composition finds a unique role, including an empty linked argument",()=>{
+  const read=(s:string)=>outward(s,templates,notation);
+  const plan=read("frac ?1 ?1|>.den sqrt k2|>.frac =")!;
+  assert.equal(plan.insert,"\\binom{}{\\sqrt{}^{2}}");
+  assert.deepEqual(plan.tabstops.map(f=>f.index[0]),[0,0,1]);
+  assert.equal(plan.tabstops[1].from,plan.insert.indexOf("sqrt{")+5);
+  assert.equal(read("frac x y|>.den sqrt|>k frac 1 ?")?.insert,"\\frac{x}{\\sqrt{y}}^{\\frac{1}{}}");
+  assert.equal(read("frac aj@ bj@+1|>sqrt sum k1 n|>int dt 0 1")?.insert,
+   "\\int_{0}^{1} \\sum_{k=1}^{n} \\sqrt{\\frac{a_{k}}{b_{k+1}}}\\mathrm{d}t");
+  assert.equal(read("x+y|>k2")?.insert,"\\left(x+y\\right)^{2}");
+  assert.equal(read("xk2|>k3")?.insert,"\\left(x^{2}\\right)^{3}");
+  assert.equal(read("frac x y|>.den frac ?1|>.num k?1")?.tabstops.filter(s=>s.link===1).length,2);
+  assert.equal(read("sqrt {frac x y+frac a b}|>.den sqrt"),undefined);
+  assert.equal(read("frac x y|>.den typo"),undefined);
+  const v=withReplay(templates,notation,[".den sqrt","k2"]);
+  assert.equal(parseParameters("frac {frac a b} @:again",templates,v)?.insert,
+   "\\frac{\\frac{a}{b}}{\\frac{a}{\\sqrt{b}}^{2}}");
+ });
+ test("literal script bases and inherited modifiers have distinct boundaries",()=>{
+  assert.equal(params("frac {jk}ji k^j")?.insert,"\\frac{{jk}_{i}}{k^{j}}");
+  assert.equal(params("frac j_i k^j")?.insert,"\\frac{j_{i}}{k^{j}}");
+  assert.equal(params("frac jk k")?.insert,"\\frac{jk}{k}");
+  assert.equal(params("frac xji jk")?.insert,"\\frac{x_{i}}{x_{k}}");
+  assert.equal(params("frac xji {jk}")?.insert,"\\frac{x_{i}}{jk}");
+  assert.equal(scriptInput("jk",templates,notation),undefined);
+  assert.equal(scriptInput("xjk",templates,notation)?.insert,"x_{k}");
+ });
  test("copy a binding without capturing another variable or rewriting its limits",()=>{
   const copy=(previous:string,edit:string)=>parseParameters("@prev:"+edit,templates,{...notation,previous});
   const term="\\int_{x}^{1} \\sum_{k=1}^{x} \\frac{a_{k}}{x^{2}}\\mathrm{d}x";

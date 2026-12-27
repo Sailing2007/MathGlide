@@ -3,7 +3,7 @@ import {argumentReference,boundScript,differential,referenceToken} from "./argum
 import {advise,boundName,indexStart,nativeSum} from "./parameterSemantics";
 import {notation} from "../snippets/notation";
 import {parameterRoles} from "../snippets/parameterRoles";
-import {callFields,precedingTerm,type precedingRow} from "./callFields";
+import {callFields,derivativeInfo,precedingTerm,type precedingRow} from "./callFields";
 import {seriesInput} from "./indexedSeries";
 import {readObject} from "./mathObjects";
 import {ArrayNode} from "./nodes";
@@ -12,7 +12,7 @@ import type {ResultInsert,TabstopSpec} from "./nodes";
 import {canContinueIndex,parseNotation} from "./notation";
 
 type Row=ReturnType<typeof precedingRow>;
-export type Vocabulary=Parameters<typeof parseNotation>[1] & {enclosing?:string;runningIndex?:string;series?:boolean;contextual?:boolean;row?:Row;next?:string;previous?:string};
+export type Vocabulary=Parameters<typeof parseNotation>[1] & {enclosing?:string;runningIndex?:string;series?:boolean;contextual?:boolean;row?:Row;next?:string;previous?:string;again?:{steps:string[];apply:(body:ResultInsert)=>ResultInsert|undefined}};
 type Template=ResultInsert & {variant?:Template;label:string;kind:string;count:number;reserved:ReadonlySet<string>};
 export type Templates=ReadonlyMap<string,Template> & {layoutFor?:(word:string)=>Template|undefined};
 
@@ -321,7 +321,7 @@ export function objectSource(prefix:string,templates:Templates,row?:Row){
 	if(atomic(term)){return term;}
 }
 
-function resolveObject(raw:string,local:string|undefined,previous:string|undefined,templates:Templates,v:Vocabulary):(ResultInsert & {layout?:ParameterLayout})|undefined{
+export function resolveObject(raw:string,local:string|undefined,previous:string|undefined,templates:Templates,v:Vocabulary):(ResultInsert & {layout?:ParameterLayout})|undefined{
 	if(/^@next\b/.test(raw)){raw="@prev"+raw.slice(5);previous=v.next;}
 	const result=objectReference(raw,local,previous,value=>{
 		if(/[@?%$#&\r\n]|\\\\/.test(value)){return;}
@@ -330,9 +330,9 @@ function resolveObject(raw:string,local:string|undefined,previous:string|undefin
 		const result=parsed?.start===0?parsed:script?.start===0?script:undefined;
 		if(result){return !result.missing && !result.tabstops.length?result.insert:undefined;}
 		if(atomic(value)){return value;}
-	},compoundArgument);
+	},compoundArgument,v.again?.apply);
 	if(result && raw.endsWith("?") && !raw.includes(":")){
-		const call=callFields(result.insert);
+		const call=derivativeInfo(result.insert)??callFields(result.insert);
 		if(call){
 			const args=call.fields.map(f=>result.insert.slice(f.from,f.to));
 			const indices=call.fields.flatMap((f,i)=>f.to>f.from?[i]:[]);
@@ -599,7 +599,7 @@ export function combine(values:(string|(ResultInsert & {layout?:ParameterLayout}
 
 // Explicit labels are local to one expansion. Anonymous ? still belongs
 // to its own parameter and keeps the template's original default.
-function linkedValue(value:string):ResultInsert|undefined{
+export function linkedValue(value:string):ResultInsert|undefined{
 	if(!/\?[1-9]/.test(value) || /\\(?:text\w*|operatorname|mathrm|label|url)\b/.test(value)){return;}
 	const tabstops:TabstopSpec[]=[];
 	let insert="",end=0;
@@ -634,6 +634,10 @@ export function scriptInput(text:string,templates:Templates,v:Vocabulary,inside=
 		return key;
 	}},inside);
 	if(!plain){return;}
+	// A detached pair has no base. Keep it literal; inherited edits use
+	// siblingScript with an actual prior operand and remain available.
+	if(!inside && /^[jk]{2}$/.test(text.slice(plain.start)) &&
+		(!plain.start || /[=+(,;{-]/.test(text[plain.start-1]))){return;}
 	if(!children.size){
 		const fields=linkedValue(plain.insert);
 		return {...plain,tabstops:fields?.tabstops??[],insert:fields?.insert??plain.insert,safe:!fields && plain.safe,layout:undefined};
@@ -837,8 +841,8 @@ function call(text:string,start:number,templates:Templates,v:Vocabulary,depth:nu
 			const ref=referenceIndex(t.label,index);
 			const source=ref===undefined?undefined:values[ref];
 			const inherited=source && !source.tabstops.length && siblingScript(source.insert,key,v);
-			if(!inherited){return;}
-			value=inherited;
+			if(!inherited && (t.kind==="grid" || index>0 && !source || !/^[jk]{2}$/.test(key))){return;}
+			value=inherited||key;
 		}else if(!atomic(key) && !(t.kind==="grid" && /^[A-Za-z][<>]=?-?\d+(?:\.\d+)?$/.test(key))){return;}
 		// A power already present on the differentiation variable must
 		// be grouped before the template adds its own order.
