@@ -3,7 +3,7 @@
 // then re-read the chosen edit only. No shortcuts depend on a learned ranking.
 const {read}=require('./read.cjs');
 const scriptNames={_:'下标','^':'上标'};
-const argumentNames={num:'分子',den:'分母',radicand:'根号内',top:'上项',bottom:'下项',...scriptNames};
+const argumentNames={degree:'根指数',body:'括号内',num:'分子',den:'分母',radicand:'根号内',top:'上项',bottom:'下项',...scriptNames};
 const binder=/^(sum|prod|int|lim)$/;
 const wrapUnsafe=/\\(?:sum|prod|int|lim|begin|end)(?![a-zA-Z])/;
 const hint=(s,a,b=a)=>{
@@ -35,6 +35,8 @@ function choices(text,anchor,active,lang='markdown',back){
   while(t.closers.has(pos)){
    const f=t.closers.get(pos);
    if(f.owner.args.length===2&&f.owner.args[0]===f)break;
+   if(f.role==='degree'){pos=f.owner.args[0].to;break;}
+   if(f.role==='body'){pos=f.after;break;}
    pos++;
    if(scriptNames[f.role]&&pos<f.owner.to){pos=f.owner.to;break;}
   }
@@ -69,16 +71,22 @@ function choices(text,anchor,active,lang='markdown',back){
  const aligned=t.fields.find(f=>f.role!=='layout'&&!(f.role==='formula'&&t.layout)&&
   f.items.some(x=>x.from===lo)&&f.items.some(x=>x.to===hi));
  const whole=t.fields.find(f=>f.to===hi&&f.from!==hi&&!f.relation&&
-   (['num','den','radicand','top','bottom'].includes(f.role)||f.role==='formula'&&!t.layout)&&
+   (['num','den','radicand','top','bottom','body'].includes(f.role)||f.role==='formula'&&!t.layout)&&
    f.items[0]?.from===f.from&&f.items.at(-1)?.to===hi);
  const start=empty?whole?.from:aligned?lo:undefined;
  if(start!==undefined&&!wrapUnsafe.test(text.slice(start,hi))){
   edit('r','包根号 · '+(empty?(argumentNames[whole.role]||'整式'):'选区'),start,hi,'\\sqrt{'+text.slice(start,hi)+'}');
  }
- if(atom?.kind==='sqrt'&&!atom.scripts.length&&atom.args[0].items.length&&
+ if(atom?.kind==='sqrt'&&!atom.degree&&!atom.scripts.length&&atom.args[0].items.length&&
   t.fields.some(f=>f.from===atom.from&&f.to===hi)){
   const a=atom.args[0];
   edit('u','拆除根号',atom.from,hi,text.slice(a.from,a.to));
+ }
+ if(atom?.kind==='pair'){
+  const body=atom.args[0],square=atom.open.endsWith('[');
+  const value=text.slice(atom.from,body.from-1)+(square?'(':'[')+text.slice(body.from,body.after-1)+
+   (square?')':']')+text.slice(body.after,hi);
+  edit('b',square?'换成圆括号':'换成方括号',atom.from,hi,value,hi);
  }
  if(atom&&['frac','binom'].includes(atom.kind)){
   const name=atom.kind==='frac'?'binom':'frac';

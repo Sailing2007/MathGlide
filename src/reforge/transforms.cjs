@@ -45,7 +45,7 @@ function choices(text,anchor,active,lang='markdown',back){
    offer(key,from,to,value,from+value.length,'+',name,label);
   }
  }
- if(unary&&!atom.scripts.length&&atom.args[0].items.length){
+ if(unary&&!atom.degree&&!atom.scripts.length&&atom.args[0].items.length){
   const a=atom.args[0];
   if(unary[0]!=='sqrt'&&t.fields.some(f=>f.from===atom.from&&f.to===hi)){
    const value=text.slice(a.from,a.to);
@@ -61,6 +61,7 @@ function choices(text,anchor,active,lang='markdown',back){
  return out.map(x=>{
   if(x.key==='r')return describe(x,'+','sqrt','根号');
   if(x.key==='u')return describe(x,'-','sqrt','根号');
+  if(x.key==='b'&&atom.kind==='pair')return describe(x,'=',atom.open.endsWith('[')?'paren':'bracket',x.title.slice(2));
   if(x.key==='b')return atom.kind==='frac'?describe(x,'=','binom','二项式'):describe(x,'=','frac','分式');
   return x;
  });

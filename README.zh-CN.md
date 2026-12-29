@@ -17,7 +17,7 @@
 
 在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
 
-本页介绍 `main` 分支的 **2.1** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+本页介绍 `main` 分支的 **2.2** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
 
 ## 写出第一句话
 
@@ -63,6 +63,13 @@
 | 在当前窗口切换斜线建分式 | **Ctrl+Shift+/**，开启后用 **Alt+/** 输入斜线 |
 
 macOS 的 Ctrl 指 Control 键。使用 VSCode Neovim 时，在 Insert 模式下用 **Ctrl+Alt**（Mac 上为 Control+Option）配合 M、J、R、L、O。
+
+### 继续编辑结构
+
+- 在 `\left(x+y\right)` 后按 **Ctrl+.**，得到 `\left[x+y\right]`。再按一次换回来，普通圆括号和方括号也适用。
+- 在 `\sqrt[3]{x}` 的 3 后按 **Ctrl+L**，光标到 x 后。写 `+y`，再按 **Ctrl+L** 退出根式。
+- 在 `matrix`、`pmatrix`、`bmatrix` 和 `cases` 的格尾按 **Ctrl+L** 到下一格末尾，**Ctrl+Shift+L** 反向。嵌套分式先在内部移动。
+- 输入 `(a_1+b_1)+@2 3` 后按 **Tab**，得到 `(a_1+b_1)+(a_2+b_2)+(a_3+b_3)`。括号明确指定复制范围。
 
 ## 设置
 

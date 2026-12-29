@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {

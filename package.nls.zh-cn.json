@@ -69,7 +69,7 @@
   "ultraSnips.reforge.write": "展开数学短写",
   "ultraSnips.reforge.rt": "加根号",
   "ultraSnips.reforge.fr": "构造分式",
-  "ultraSnips.reforge.alter": "拆根号或切换分式与二项式",
+  "ultraSnips.reforge.alter": "切换括号、拆根号或切换分式与二项式",
   "ultraSnips.reforge.toggle": "切换斜线分式",
   "ultraSnips.reforge.choose": "选择结构动作",
   "ultraSnips.reforge.advance": "向前一步",

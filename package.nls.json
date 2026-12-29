@@ -69,7 +69,7 @@
   "ultraSnips.reforge.write": "Expand Math Input",
   "ultraSnips.reforge.rt": "Wrap in Square Root",
   "ultraSnips.reforge.fr": "Build a Fraction",
-  "ultraSnips.reforge.alter": "Transform Formula",
+  "ultraSnips.reforge.alter": "Switch Brackets, Unwrap Square Root or Transform Fraction",
   "ultraSnips.reforge.toggle": "Toggle Slash Fractions",
   "ultraSnips.reforge.choose": "Choose Structure Action",
   "ultraSnips.reforge.advance": "Move Forward",

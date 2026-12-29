@@ -166,7 +166,7 @@ exports.run=async()=>{
   }
  }
  {
-  for(const [id,input,op] of [['E02','$\\sqrt{a+b}|$','拆'],['E03','$\\frac{a}{b}|$','换']]){
+  for(const [id,input,op] of [['E04','$\\left(x+y\\right)|$','换'],['E02','$\\sqrt{a+b}|$','拆'],['E03','$\\frac{a}{b}|$','换']]){
    const e=await open(input);
    await key(op);const viaMenu=state(e);
    await key('↶');assert.equal(state(e).marked,input);

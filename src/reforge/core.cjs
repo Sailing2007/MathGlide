@@ -10,7 +10,7 @@ function rewrite(text,anchor,active,lang,item){
 }
 function alter(text,anchor,active,lang){
  const items=choices(text,anchor,active,lang);
- const actions=items.filter(x=>x.patch&&(x.key==='b'&&['frac','binom'].includes(x.name)||x.key==='u'&&x.name==='sqrt'));
+ const actions=items.filter(x=>x.patch&&(x.key==='b'&&['frac','binom','paren','bracket'].includes(x.name)||x.key==='u'&&x.name==='sqrt'));
  if(actions.length!==1)return;
  const p=plan({text,anchor,active,lang,items},actions[0].key);
  return rewrite(text,anchor,active,lang,p?.action);

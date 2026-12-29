@@ -44,6 +44,7 @@ function hint(text,at,b){
  const field=tree?.fields.findLast(f=>f.from<=p+1&&p+1<=f.to);
  if(!field?.owner)return '';
  const kind=field.owner.kind;
+ if(field.role==='degree')return 'sqrt  【根指数】 根号内';
  if(['int','sum'].includes(kind)&&['_','^'].includes(field.role))return guide(kind,field.role==='_'?0:1);
  const entry={num:['fr',0],den:['fr',1],radicand:['rt',0]}[field.role];
  return entry?guide(...entry):'';

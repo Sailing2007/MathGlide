@@ -69,7 +69,7 @@ function plan(text,at,lang='markdown'){
  const b=ctx.mathBounds;
  if(!b?.closed||at>b.inner_end||at<b.inner_start||b.inner_end-b.inner_start>8192||
     ctx.mode.textEnv||ctx.mode.snippetlessEnv||ctx.comment||ctx.inlineCode||ctx.codeBlock)return;
- if(!/^[}\])$\n]/.test(text[at]||'')&&at!==b.inner_end)return;
+ if(!/^[}\])$\n]/.test(text[at]||'')&&at!==b.inner_end&&!text.startsWith('\\right',at))return;
  const head=text.slice(b.inner_start,at);
  if(/[+,]@/.test(head)){
   // Materialize a compact first term before resolving the explicit copies.
@@ -91,7 +91,16 @@ function plan(text,at,lang='markdown'){
   return;
  }
  // Match only a complete field, or the operand after a clear separator.
- const raw=head.split(/[{}\n&]/).at(-1);
+ let raw=head.split(/[{}\n&]/).at(-1);
+ // A balanced pair may itself be an argument of the surrounding call.
+ // Cut only at the innermost still-open pair. read() validates the result.
+ if(/^[)\]]|^\\right[)\]]/.test(text.slice(at,at+7))){
+  let depth=0;
+  for(let i=raw.length-1;i>=0;i--){
+   if(')]'.includes(raw[i]))depth++;
+   if('(['.includes(raw[i])&&depth--===0){raw=raw.slice(i+1);break;}
+  }
+ }
  if(!raw||raw.length>512)return;
  if(!raw.includes(' ')&&/\/.*[+=-]/.test(raw))return;
  const cuts=[0];

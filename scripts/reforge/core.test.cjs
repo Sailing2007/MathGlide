@@ -30,7 +30,7 @@ for(const [op,input,out] of [
 for(const input of ['a+b|','$$|x$$','`$x|$`','$x|+y$','$x_i_j|$','$x_{i|}$',
  '$\\sum_{i=1}^{n}x_i|$','$\\int x|$','$\\frac{}{x}|$','$\\custom{a|}$',
  '$\\mathrm{a|}$','$\\text{a|}$','$a/|$','$a/b|$','$x|','\\def\\x{a} $x|$',
- '$\\al«pha»$','$«x»_i$','$x+«a$ 及 $b»$','$\\sqrt[3]{a}|$',
+ '$\\al«pha»$','$«x»_i$','$x+«a$ 及 $b»$','$\\sqrt[3{a}|$',
  '$a=|$','$|$','$x=\\frac{a}{b|$','$x+\\begin{matrix}a&b\\end{matrix}|$'])
  test('reject '+input,()=>{for(const op of ['rt','fr'])assert.equal(apply(input,op),undefined);});
 test('native and command constructions share literal forms',()=>{
@@ -486,3 +486,44 @@ for(const op of ['fr','slash'])test('refusal before queued denominator delta: '+
  assert.equal(await done,'refused');
  assert.equal(doc.text,'$q+\\frac{x_i}{y}$');
 });
+for(const [op,s,out] of [
+ ['alter','\\left(x+[y]\\right)_{i}|','\\left[x+[y]\\right]_{i}'],
+ ['alter','a+«[x+y]»+b','a+(x+y)+b'],
+ ['alter','\\left[\\sqrt[3]{x}\\right]|','\\left(\\sqrt[3]{x}\\right)'],
+ ['rt','\\sqrt[3]{a}|','\\sqrt{\\sqrt[3]{a}}'],
+ ['fr','q+\\sqrt[n+1]{b}|','q+\\frac{\\sqrt[n+1]{b}}{□}'],
+ ['fr','q+(a+b)|','q+\\frac{(a+b)}{□}'],
+ ['rt','\\left[a+b|\\right]','\\left[\\sqrt{a+b}\\right]'],
+ ['tab','\\left(xji|\\right)','\\left(x_{i}\\right)'],
+ ['tab','fr (x+y) z|','\\frac{(x+y)}{z}'],
+ ['tab','(fr x (y+z)|)','(\\frac{x}{(y+z)})'],
+ ['tab','(fr x y|)','(\\frac{x}{y})']
+])test('nested boundaries '+op+' '+s,()=>{
+ for(const lang of ['markdown','quarto','latex']){
+  const wrap=x=>'😀 $'+x+'$';
+  assert.equal(apply(wrap(s),op,lang),wrap(out));
+ }
+});
+for(const s of ['\\left(a\\right]','\\left(a)','[x)','\\sqrt[]{x}','\\sqrt[3{x}','\\sqrt[3]','(x+)', '([x)]'])
+ test('reject unmatched '+s,()=>{
+  for(const op of ['alter','fr','rt'])assert.equal(apply('$'+s+'|$',op),undefined);
+ });
+test('isolate only unrelated named macro declarations',()=>{
+ const head='\\newcommand{\\R}{\\mathbb{R}}\n';
+ assert.equal(apply(head+'$x|$','rt','latex'),head+'$\\sqrt{x}$');
+ for(const input of [head+'$\\R|$','\\renewcommand{\\R}{x} $x|$','\\newcommand{\\frac}{x} $x|$',
+  '\\newcommand\\unknown{x} $x|$','\\catcode 1 $x|$'])
+  assert.equal(apply(input,'rt','latex'),undefined);
+});
+for(const env of ['matrix','pmatrix','bmatrix','cases']){
+ test('cell movement respects nesting in '+env,()=>{
+  const {choices,jump}=require('../../src/reforge/actions.cjs');
+  const text='$$\\begin{'+env+'}a & \\frac{x}{y} \\\\   & d\\end{'+env+'}$$';
+  const next=(p,key='l')=>jump({text,active:p,anchor:p,lang:'markdown',items:choices(text,p,p)},key)?.b;
+  const a=text.indexOf(' &'),end=text.indexOf('y}')+2,empty=text.lastIndexOf('&');
+  assert.equal(next(a),end);
+  assert.equal(next(end),empty);
+  assert.equal(next(empty,'backward'),end);
+  assert.equal(next(text.indexOf('{x}')+2),end-1);
+ });
+}

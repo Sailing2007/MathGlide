@@ -96,6 +96,15 @@ function jump(s,key,cycle=false){
  }
  const t=scope(text,active,lang)?.tree;
  if(!t)return;
+ if(key==='l'||key==='backward'){
+  const field=t.fields.findLast(f=>f.from<=active&&active<=f.to);
+  const cells=field?.cells;
+  if(cells){
+   const index=cells.findIndex(c=>c.end<=active&&active<=c.to);
+   const cell=index<0?undefined:cells[index+(key==='l'?1:-1)];
+   if(cell)return move(key,key==='l'?'下一格':'上一格',cell.end);
+  }
+ }
  if(key==='backward'){
   const target=stops(t,text,active).reverse;
   if(target!==undefined&&target<active)return move(key,'退回结构位置',target);

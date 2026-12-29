@@ -6,7 +6,7 @@ const patterns=new Map(['fr','rt'].map(name=>[name,plan('$'+name+'$',name.length
 function address(text,tree,lo,hi,op){
  if(tree.layout||tree.atoms.some(a=>a.opaque||/^(begin|sum|prod|int|lim|le|ge|pm)$/.test(a.kind)))return;
  const field=tree.fields.findLast(f=>f.from<=lo&&hi<=f.to);
- if(!field||!['formula','num','den','radicand','top','bottom'].includes(field.role))return;
+ if(!field||!['formula','num','den','radicand','top','bottom','body'].includes(field.role))return;
  // A command may not select half a control word, a bare script or half a pair.
  const start=field.items.findIndex(a=>a.from===lo);
  const last=field.items.findIndex(a=>a.to===hi);

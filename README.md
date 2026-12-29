@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.1** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.2** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -62,6 +62,13 @@ Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a la
 | Toggle slash fractions for this window | **Ctrl+Shift+/**, then **Alt+/** for a literal slash |
 
 On macOS, Ctrl means Control. With VSCode Neovim in Insert mode, use **Ctrl+Alt** (Control+Option on Mac) with M, J, R, L and O.
+
+### Keep editing
+
+- Press **Ctrl+.** after `\left(x+y\right)` to get `\left[x+y\right]`. Press it again to switch back. Plain parentheses and square brackets work too.
+- In `\sqrt[3]{x}`, press **Ctrl+L** after 3 to reach the end of x. Type `+y` and press **Ctrl+L** to leave the root.
+- At the end of a cell in `matrix`, `pmatrix`, `bmatrix` or `cases`, press **Ctrl+L** to reach the end of the next cell. **Ctrl+Shift+L** goes back. Inside a fraction, movement stays local first.
+- Type `(a_1+b_1)+@2 3` and press **Tab** to get `(a_1+b_1)+(a_2+b_2)+(a_3+b_3)`. The parentheses define the group to copy.
 
 ## Settings
 
