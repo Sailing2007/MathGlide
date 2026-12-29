@@ -132,3 +132,36 @@ for(const entry of usageCatalog(catalogItems,true)){
         }
     }
 }
+
+// Compare the visible guide and every recovered cell with native Tab order.
+// Run the generators here, never during an editor selection change.
+const strict=require('node:assert/strict');
+const {guides,shorthand,shape}=require('../src/reforge/status.cjs');
+const {layoutAt}=require('../src/reforge/layout.cjs');
+const guideMap=guides(parsed);
+const displayMode=require('../out/core/context').scanContext('$$\n\n$$',3).mode;
+const expansion=before=>matchFirstSnippet(parsed,{before,mode:displayMode})?.replacement;
+let guided=0,layouts=0;
+for(const entry of catalogItems){
+    if(entry.redirect)continue;
+    const hit=expansion(entry.label);
+    if(!hit||hit.tabstops.length<2)continue;
+    const hint=shorthand(' &= '+entry.label,undefined,guideMap);
+    strict(hint.includes('【'),entry.label);
+    guided++;
+}
+for(let n=1;n<=9;n++){
+    const codes=['mat','pmat','det','align','chain','cases','gather','af'].map(k=>k+n);
+    for(let m=1;m<=9;m++)if(m!==n)codes.push('mat'+n+'x'+m,'pmat'+n+'x'+m);
+    for(const code of codes){
+        const hit=expansion(code);
+        strict(hit&&shape(code),code);
+        const text='$$\n'+hit.insert+'\n$$';
+        const stops=hit.tabstops.slice(0,-1).map(s=>3+s.from);
+        const layout=layoutAt(text,stops[0]);
+        strict.deepEqual(layout?.holes,stops,code);
+        strict.deepEqual(layout.env.cells.map(c=>c.end),stops,code);
+        layouts++;
+    }
+}
+console.log('Parameter guides',guided,'generated layouts',layouts);

@@ -6,8 +6,11 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false){
  if(!editor||editor.selections.length!==1)return;
  const doc=editor.document,{version,languageId}=doc,text=doc.getText();
  const [anchor,active]=[editor.selection.anchor,editor.selection.active].map(p=>doc.offsetAt(p));
- const plan=(source,end)=>op==='tab'&&item?item(source,end,languageId):
-  prepare(source,anchor,end,languageId,op,ticket?.editor===editor&&ticket.doc===doc&&ticket.version===version&&ticket.at===end);
+ const plan=(source,end)=>{
+  if(op==='tab'&&item)return item(source,end,languageId);
+  const basic=prepare(source,anchor,end,languageId,op,ticket?.editor===editor&&ticket.doc===doc&&ticket.version===version&&ticket.at===end);
+  return basic&&library?.resolve?library.resolve(basic,source,anchor,end,op):basic;
+ };
  const change=op==='menu'?rewrite(text,anchor,active,languageId,item):
   (library?.custom?undefined:plan(text,active))??library?.expand(text,anchor,active,op);
  if(!change)return;

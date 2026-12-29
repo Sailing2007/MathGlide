@@ -1,6 +1,7 @@
 'use strict';
 // R01, R04–07, R10–12. Source ranges authorize wrapping, not re-expansion.
-const {read}=require('./read.cjs');
+const {layoutAt}=require('./layout.cjs');
+const {read,domain}=require('./read.cjs');
 const {plan}=require('./notation.cjs');
 const patterns=new Map(['fr','rt'].map(name=>[name,plan('$'+name+'$',name.length+1).parts]));
 function address(text,tree,lo,hi,op){
@@ -37,6 +38,20 @@ function prepare(text,anchor,active,lang,op,fresh=false){
  if(fresh&&lo===to&&text.slice(lo-1,lo+1)==='$$'){
   const probe=read(text.slice(0,lo)+'x'+text.slice(lo),lo,lang);
   if(probe?.from===lo&&probe.to===lo+1)return {from:lo,to,parts:patterns.get(op).slice()};
+ }
+ const layout=layoutAt(text,to,lang);
+ if(layout){
+  const {cell}=layout;
+  if(!cell||lo<cell.lo||to>cell.end||!domain(text,to,lang))return;
+  const from=cell.empty?lo:cell.lo+text.slice(cell.lo,cell.end).search(/\S/);
+  if(lo<from||cell.empty&&lo!==to)return;
+  if(cell.empty)return {from:lo,to,parts:patterns.get(op).slice()};
+  const local=text.slice(from,cell.end);
+  if(local.includes('\\begin')||local.includes('$'))return;
+  const shift=from-1;
+  const change=prepare('$'+local+'$',anchor-shift,active-shift,lang,op);
+  if(change)return {...change,from:change.from+shift,to:change.to+shift};
+  return;
  }
  const tree=read(text,to,lang);
  if(!tree||lo<tree.from||to>tree.to)return;

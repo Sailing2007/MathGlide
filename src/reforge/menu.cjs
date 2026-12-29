@@ -19,7 +19,7 @@ function create(v,bar,beforeInvoke){
   const text=doc.getText(),anchor=doc.offsetAt(sel.anchor),active=doc.offsetAt(sel.active);
   const prev=back&&back.editor===editor&&back.version===doc.version&&same(sel,back.to)?back:undefined;
   const items=choices(text,anchor,active,doc.languageId,prev);
-  if(items.length||prev||key==='backward'||key==='l')return {prev,editor,doc,text,anchor,active,sel,version:doc.version,lang:doc.languageId,epoch,items};
+  if(items.length||prev||key)return {prev,editor,doc,text,anchor,active,sel,version:doc.version,lang:doc.languageId,epoch,items};
  }
  async function apply(s,item){
   if(!s||!s.items.includes(item)||s.used||!valid(s))return 'stale';

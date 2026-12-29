@@ -565,3 +565,41 @@ test('nested templates carry only exact, untouched, sequential stops',()=>{
  assert(!linear(child));
  assert.equal(join(parent,child,'$Lrt &= R$',2,4),undefined);
 });
+
+const {layoutAt}=require('../../src/reforge/layout.cjs');
+for(const lang of ['markdown','quarto','latex']){
+ test('resume a nested layout from after the display in '+lang,()=>{
+  const {jump}=require('../../src/reforge/actions.cjs');
+  const text='$$\r\n\\begin{aligned}\r\nA &= \\begin{vmatrix}a & \\frac{x}{} \\\\[2pt]\r\n & d\\end{vmatrix} \\\\\r\n&= z\r\n\\end{aligned}\r\n$$';
+  const run=(active,key)=>jump({text,anchor:active,active,lang,items:[]},key)?.b;
+  const den=text.indexOf('{}')+1,empty=text.indexOf(' & d'),after=text.indexOf('vmatrix} \\')+8;
+  assert.equal(run(text.length,'backward'),text.indexOf('z')+1);
+  assert.equal(run(text.length,'p'),empty);
+  assert.equal(run(text.length,'o'),den);
+  assert.equal(run(den,'o'),empty);
+  assert.equal(run(empty,'o'),den);
+  assert.equal(run(after,'backward'),text.indexOf('d\\end')+1);
+  assert.equal(run(after,'l'),text.indexOf('z')+1);
+ });
+ test('cell-local construction excludes neighbours in '+lang,()=>{
+  const grid=s=>'$$\\begin{aligned}\\unknown{x} &= '+s+' \\\\ &= (\\nabla \\end{aligned}$$';
+  assert.equal(apply(grid('x+y|'),'fr',lang),grid('x+\\frac{y}{□}'));
+  assert.equal(apply(grid('x+y|'),'rt',lang),grid('\\sqrt{x+y}'));
+  assert.equal(apply(grid('\\text{a|}'),'fr',lang),undefined);
+  assert.equal(apply(grid('\\unknown{x|}'),'rt',lang),undefined);
+  assert.equal(apply(grid('x|+y'),'fr',lang),undefined);
+  assert.equal(apply('$$\\begin{pmatrix}«x & y»\\end{pmatrix}$$','rt',lang),undefined);
+ });
+}
+test('alignment separators inside groups and control symbols remain literal',()=>{
+ const text='$$\\begin{cases}\\text{a & b} & x\\&y \\\\ \\sqrt{} & \\text{\\frac{}{}}\\end{cases}$$';
+ const grid=layoutAt(text,text.indexOf('x'));
+ assert.equal(grid.env.cells.length,4);
+ assert.deepEqual(grid.holes,[text.indexOf('sqrt{}')+5]);
+ assert.equal(layoutAt(text,text.indexOf('a &')),undefined);
+});
+test('unsafe or incomplete layouts never yield positions',()=>{
+ for(const s of ['$$\\begin{matrix}x&{y\\end{matrix}$$','$$\\begin{cases}x&y\\end{matrix}$$',
+  '$$\\begin{matrix}x & % a & b\n y\\end{matrix}$$','\x60$\\begin{matrix}x&y\\end{matrix}$\x60',
+  '$$\\begin{matrix}x&y$$'])assert.equal(layoutAt(s,s.indexOf('x&')>=0?s.indexOf('x&'):s.indexOf('x ')),undefined,s);
+});

@@ -69,6 +69,16 @@ $$
 
 Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. Use `**` for a dot product and `xx` for a cross product. Codes stay literal until you confirm them.
 
+### Return to a matrix or piecewise function
+
+In display math, type `mat2x3` and press **Tab** for two rows and three columns. Use `pmat2` for a square matrix in parentheses, `det2` for a determinant, `cases2` for a piecewise function and `align2` for two equations. Type `mat2` or `cases2` on the right of an equation and press **Tab** to nest it.
+
+After reopening a file or pressing Esc to end a snippet, you can keep filling the original LaTeX.
+
+- At a cell boundary, **Tab / Shift+Tab** moves forward or back. Tab expands a matching code first. The status bar identifies the row and column or the expression and condition in a case.
+- **Ctrl+L / Ctrl+Shift+L** moves through the structure. Press **Ctrl+Shift+L** after `\end{...}` to return to the last cell. This also works after the closing `$$` when the environment ends the display.
+- **Ctrl+O / Ctrl+Shift+O** jumps to the next or previous empty field, including blank cells in nested matrices and empty fraction arguments.
+
 ## Edit an existing formula
 
 Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a larger edit, press **Ctrl+J**. Use **Right** to widen the range, **Left** to step back and **Space** to combine actions. **Enter** applies the preview. **Esc** cancels it.

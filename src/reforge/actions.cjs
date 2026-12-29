@@ -1,4 +1,5 @@
 'use strict';
+const {layoutAt,position}=require('./layout.cjs');
 const old=require('./transforms.cjs');
 const {read}=require('./read.cjs');
 const {scanContext}=require('./context.cjs');
@@ -94,17 +95,37 @@ function jump(s,key,cycle=false){
      !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)
    return move('l','回到正文',b.outer_end);
  }
- const t=scope(text,active,lang)?.tree;
- if(!t)return;
- if(key==='l'||key==='backward'){
-  const field=t.fields.findLast(f=>f.from<=active&&active<=f.to);
-  const cells=field?.cells;
-  if(cells){
-   const index=cells.findIndex(c=>c.end<=active&&active<=c.to);
-   const cell=index<0?undefined:cells[index+(key==='l'?1:-1)];
-   if(cell)return move(key,key==='l'?'下一格':'上一格',cell.end);
+ const layout=layoutAt(text,active,lang,key);
+ if(layout){
+  const {env,cell,index,holes}=layout;
+  if(key==='o'||key==='p'){
+   const pos=key==='o'?holes.find(p=>p>active)??holes[0]:holes.findLast(p=>p<active)??holes.at(-1);
+   if(pos!==undefined&&pos!==active)return move(key,'空位',pos);
+   return;
+  }
+  if(key==='l'||key==='backward'){
+   const forward=key==='l';
+   if(active===env.start&&forward&&env.cells.length)return move(key,'进入首格',env.cells[0].end);
+   if(active>=env.after&&!forward&&env.cells.length)return move(key,'进入末格',env.cells.at(-1).end);
+   if(cell){
+    if(active<cell.end&&!cell.empty){
+     // Resolve a fraction or a root in this cell without reading its siblings.
+     const offset=cell.lo-1,local='$'+text.slice(cell.lo,cell.end)+'$',p=active-offset;
+     if(p>=1&&!local.includes('\\begin{')){
+      const tree=read(local,p,lang);
+      const target=tree&&(forward?choices(local,p,p,lang).find(x=>x.key==='l')?.b:stops(tree,local,p).reverse);
+      if(target!==undefined&&target!==p)return move(key,'格内移动',target+offset);
+     }
+     if(forward)return move(key,'当前格末尾',cell.end);
+    }
+    const next=env.cells[index+(forward?1:-1)];
+    if(next)return move(key,position(env,next),next.end);
+    return move(key,'退出当前环境',forward?env.after:env.start);
+   }
   }
  }
+ const t=scope(text,active,lang)?.tree;
+ if(!t)return;
  if(key==='backward'){
   const target=stops(t,text,active).reverse;
   if(target!==undefined&&target<active)return move(key,'退回结构位置',target);

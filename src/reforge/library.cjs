@@ -4,17 +4,18 @@
 const v=require('vscode');
 const {getConfig}=require('../config.ts');
 const {SnippetRepository}=require('../snippetRepository.ts');
-const {matchFirstSnippet}=require('../core/snippets.ts');
+const {guides,guide,shape}=require('./status.cjs');
+const {matchFirstSnippet,canMatchAnySnippetTrigger}=require('../core/snippets.ts');
 const {createFunctionAdapter,normalizeReplacementEol}=require('../editor/edits.ts');
 const {parameterPath}=require('../core/parameters.ts');
 const {formulaInput}=require('../editor/notation.ts');
-const {fields,join,linear}=require('./fields.cjs');
+const {fields,join,linear,locate}=require('./fields.cjs');
 const {toVscodeSnippet}=require('../core/vscodeSnippet.ts');
 const {scanContext}=require('./context.cjs');
 const {showCatalog}=require('../editor/picker.ts');
 const {catalog}=require('../core/catalog.ts');
 
-function create(ctx,status){
+function create(ctx,status,refresh){
  const log=v.window.createOutputChannel('MathGlide');
  const repo=new SnippetRepository(log);
  let active;
@@ -28,23 +29,36 @@ function create(ctx,status){
    if(repo.isCurrent(bundle)){
     state.bundle=bundle;
     if(!custom){
+     state.guides=guides(bundle.snippets);
+     const lines=bundle.snippets.filter(s=>s.options.mode.text);
+     state.line=before=>canMatchAnySnippetTrigger(lines,{before,automatic:false});
      // Only a complete, distinctive built-in code can take a native field Tab.
      const names=new Set(bundle.snippets.filter(s=>s.options.mode.inMath()).map(s=>s.description.split(' | ')[0]));
      state.nested=(text,at)=>{
-      const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
-      return !!code&&(names.has(code)||code==='fr'||code==='rt');
+      const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}[1-9]?(?:x[1-9])?|af[1-9]|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
+      return !!code&&(names.has(code)||!!shape(code)||code==='fr'||code==='rt');
      };
      state.frame=line=>parameterPath(line,repo.templates).at(-1);
+     if(active===state)refresh();
     }
    }
    for(const error of bundle.errors)log.appendLine(error);
   }).catch(err=>log.appendLine(String(err)));
   let parent;
   state.resetFields=()=>{parent=undefined;};
+  state.fieldHint=(text,from,to)=>{
+   const match=locate(parent,text,from,to);
+   if(!match||from===to&&match.cut===match.insert.length)return '';
+   return match.tabstops[match.current].hint||'';
+  };
   state.prepareFields=(change,text,nested)=>{
    if(!change.template&&!change.parts.includes(null))return;
    if(custom){change.snippet=toVscodeSnippet(change.template);return;}
    const child=change.template??fields(change.parts);
+   const code=text.slice(change.from,change.to);
+   if(state.guides?.has(code)||['fr','rt','sum','int'].includes(code)){
+    child.tabstops=child.tabstops.map(s=>({...s,hint:guide(code,s.index[0],state.guides)}));
+   }
    const carried=nested&&join(parent,child,text,change.from,change.to);
    const template=carried||child;
    if(carried){
@@ -55,7 +69,20 @@ function create(ctx,status){
    change.snippet=toVscodeSnippet(template);
    change.remember=()=>{
     parent=linear(template)?{from:change.from,trailing:text.length-change.to,template}:undefined;
+    if(active===state)refresh();
    };
+  };
+  state.resolve=(basic,source,anchor,end,op)=>{
+   // The shared index grammar understands k0, oo and the running index.
+   // Accept it only for the same call. Keep explicit fractions and holes.
+   if(/^(?:tab|write)$/.test(op)){
+    const input=source.slice(basic.from,basic.to);
+    if(/^sum (?:[a-z]\d+ |.*\boo\b)/.test(input)&&!/[/?]/.test(input)){
+     const named=state.expand(source,anchor,end,op);
+     if(named?.from===basic.from&&named.to===basic.to)return named;
+    }
+   }
+   return basic;
   };
   state.expand=(text,anchor,at,op)=>{
    if(!['tab','write'].includes(op)||text.length>250000||!state.bundle||!repo.isCurrent(state.bundle)||
@@ -63,7 +90,7 @@ function create(ctx,status){
    const start=Math.min(anchor,at),end=Math.max(anchor,at);
    const c=scanContext(text,end,{language:doc.languageId==='latex'?'latex':'markdown'});
    const math=c.mathBounds?.closed&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
-   if(c.inlineCode||c.codeBlock||c.comment||(!math&&(c.kind!=='text'||!proseTrigger(text,end))))return;
+   if(c.inlineCode||c.codeBlock||c.comment||(!math&&(c.kind!=='text'||!proseTrigger(text,end,state.line))))return;
    if(math&&start<c.mathBounds.inner_start)return;
    const floor=math?c.mathBounds.inner_start:0;
    try{
@@ -121,9 +148,10 @@ function create(ctx,status){
  }
  return load;
 }
-function proseTrigger(text,end){
+function proseTrigger(text,end,line){
  const before=text.slice(text.lastIndexOf('\n',end-1)+1,end);
  return /(?:^|[^A-Za-z0-9_\\])im$/.test(before)||
-  /^[ \t]*(?:dm|(?:align|chain|cases|gather|af)[1-9])$/.test(before)&&!/[^\r\n]/.test(text[end]||'');
+  (!/[^\r\n]/.test(text[end]||'')&&(/^[ \t]*dm$/.test(before)||
+   !!line&&/^[ \t]*[a-zA-Z0-9]+$/.test(before)&&line(before)));
 }
 module.exports={create,proseTrigger};

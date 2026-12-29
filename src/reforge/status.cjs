@@ -1,22 +1,52 @@
 'use strict';
 // R15. Never put hint text or preview decorations in the document.
 const {forms}=require('./notation.cjs');
+const {position}=require('./layout.cjs');
 const {read}=require('./read.cjs');
 const {parameterLabels}=require('../snippets/parameterLabels.ts');
 const labels={
  fr:['分子','分母'],rt:['根号内'],sum:['下限','上限','求和项'],
  int:['下限','上限','被积式'],pm:['第 1 格','第 2 格','第 3 格','第 4 格']
 };
-function guide(name,index){
- const list=Object.hasOwn(labels,name)?labels[name]:parameterLabels.get(name);
- if(!list||index>=list.length)return '';
+// Only inspect static built-ins. Function replacements are command-only.
+function guides(snippets){
+ const map=new Map();
+ for(const s of snippets){
+  if(!s.options.mode.inMath()||typeof s.replacement==='function')continue;
+  const name=s.description.split(' | ')[0];
+  const count=new Set(s.replacement.applyInsert().tabstops.map(t=>t.index[0])).size-1;
+  if(count<1)continue;
+  const list=parameterLabels.get(name);
+  map.set(name,list??Array.from({length:count},(_,i)=>count===1?'内容':'第 '+(i+1)+' 项'));
+ }
+ return map;
+}
+function shape(name,index=0){
+ const m=/^(mat|pmat|det|cases|align|chain|gather|af)([1-9])(?:x([1-9]))?$/.exec(name);
+ if(!m)return '';
+ const [,kind,r,c]=m,rows=Number(r),cols=Number(c||r);
+ if(c&&(!['mat','pmat'].includes(kind)||rows===cols))return '';
+ if(['mat','pmat','det'].includes(kind))
+  return name+'  '+rows+' × '+cols+'  【第 '+(1+Math.floor(index/cols))+' 行 第 '+(1+index%cols)+' 列】';
+ const roles={align:'左侧 右侧',chain:'起始式 逐行填右侧',cases:'表达式 条件',af:'手动对齐',gather:'居中公式'};
+ const row=kind==='cases'?1+Math.floor(index/2):1;
+ return name+'  '+rows+' 行  第 '+row+' 行  '+roles[kind].split(' ').map((s,i)=>i===index%2?'【'+s+'】':s).join(' ');
+}
+function guide(name,index,map=parameterLabels){
+ const list=Object.hasOwn(labels,name)?labels[name]:map.get(name);
+ if(!list)return shape(name,index);
+ if(index>=list.length)return '';
+ if(list.length>5)return name+'  【'+list[index]+'】 共 '+list.length+' 项';
  return name+'  '+list.map((s,i)=>i===index?'【'+s+'】':s).join(' ');
 }
-function shorthand(head,frame){
+function shorthand(head,frame,map=parameterLabels){
  head=head.split(/[\n&]/).at(-1);
  if(head.length>512)return '';
- const code=/(?<![a-zA-Z0-9_\\])([a-zA-Z]+)$/.exec(head)?.[1];
- if(code&&parameterLabels.has(code)&&!forms.has(code))return guide(code,0);
+ const code=/(?<![a-zA-Z0-9_\\])([a-zA-Z][a-zA-Z0-9]*)$/.exec(head)?.[1];
+ if(code&&!forms.has(code)){
+  const direct=guide(code,0,map);
+  if(direct)return direct;
+ }
  if(frame&&head.includes(' ')){
   const current=frame(head);
   if(current&&!forms.has(current.code))return guide(current.code,current.index);
@@ -42,11 +72,22 @@ function shorthand(head,frame){
  const last=stack.at(-1);
  return last?guide(last.name,last.slot):'';
 }
-function hint(text,at,b,frame){
+function hint(text,at,b,state={},layout){
  if(!b||!b.closed||b.inner_start>at||b.inner_end<at||b.inner_end-b.inner_start>8192)return '';
  const source=text.slice(b.inner_start,b.inner_end),p=at-b.inner_start;
- const short=shorthand(source.slice(0,p),frame);
+ const short=shorthand(source.slice(0,p),state.frame,state.guides);
  if(short)return short;
+ const fieldHint=state.fieldHint?.(text,at,at);
+ if(fieldHint)return fieldHint;
+ if(layout?.cell){
+  const {cell,env}=layout;
+  const local=text.slice(cell.lo,cell.end);
+  const inner=at>=cell.lo&&at<=cell.end&&!local.includes('\\begin')?inside(local,at-cell.lo):'';
+  return inner||position(env,cell);
+ }
+ return inside(source,p);
+}
+function inside(source,p){
  if(!source.includes('\\')||source.length>1500)return '';
  const tree=read('$'+source+'$',p+1);
  const field=tree?.fields.findLast(f=>f.from<=p+1&&p+1<=f.to);
@@ -80,4 +121,4 @@ function create(v,ctx){
   }
  };
 }
-module.exports={create,hint,shorthand,labels};
+module.exports={create,hint,shorthand,labels,guides,guide,shape};

@@ -20,7 +20,7 @@ async function connect(){
 const names={Tab:['Tab',9],Escape:['Escape',27],Enter:['Enter',13],ArrowRight:['ArrowRight',39],ArrowLeft:['ArrowLeft',37],ArrowDown:['ArrowDown',40],Backspace:['Backspace',8]};
 const punctuation={';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
 async function key(send,token){
- if(['vim','combined','aligned-vim'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
+ if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
  const parts=token.split(':'),letter=parts.pop();
  const shifted='!@#$%^&*()_+{}',normal='1234567890-=[]';
  const shift=shifted.includes(letter)||/^[A-Z]$/.test(letter)||parts.includes('shift');
@@ -69,7 +69,7 @@ exports.run=async()=>{
    await cmd('workbench.action.focusActiveEditorGroup');await wait(seq===1?1100:160);
    const pos=doc.positionAt(start.indexOf('|'));e.selection=new v.Selection(pos,pos);
    await wait(160);
-   if(['vim','combined','aligned-vim'].includes(mode)&&name!=='normal'){
+   if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&name!=='normal'){
     await cmd('vscode-neovim.lua','vim.cmd.startinsert()');await wait(200);
     e.selection=new v.Selection(pos,pos);await wait(130);
     assert.equal(state(e),start);
@@ -83,7 +83,9 @@ exports.run=async()=>{
    const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick('edit');});
    for(const token of keys){
     tick(token);
-    if(token.suggest){
+    if(token.leave){
+     await cmd('leaveSnippet');await wait(120);
+    }else if(token.suggest){
      await cmd('editor.action.triggerSuggest');
      await wait(350);
      const view=await send('Runtime.evaluate',{expression:"!!document.querySelector('.suggest-widget.visible')?.offsetWidth",returnByValue:true});
@@ -109,6 +111,41 @@ exports.run=async()=>{
   }
   if(mode==='catalog'){
    await require('./catalog.cjs')(v,rows);
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='layouts'||mode==='layouts-vim'){
+   const display=s=>'$$\n'+s+'\n$$';
+   const grid=(body,env='bmatrix')=>'\\begin{'+env+'}\n'+body+'\n\\end{'+env+'}';
+   const matrix=s=>display(grid(s)),cases=s=>display(grid(s,'cases')),align=s=>display(grid(s,'aligned'));
+   const br=' \\\\\n';
+   await trial('matrix',display('|'),[...'mat2',{hint:'2 × 2'},'Tab','a','Tab','b','Tab','c','Tab','d','Tab'],display(grid('a & b'+br+'c & d')+'|'));
+   await trial('nested-grid',display('|'),[...'align2','Tab','A','Tab',...'mat2','Tab','a','Tab','b','Tab','c','Tab','d','Tab','Tab','B','Tab',';','m','Tab','Tab'],
+    display(grid('A &= '+grid('a & b'+br+'c & d')+br+'B &= \\mu','aligned')+'|'));
+   await trial('nested-cases',display('|'),[...'align1','Tab','f','Tab',...'cases2','Tab',...'fr','Tab','a','Tab','b','Tab','Tab','x','Tab','y','Tab','z','Tab','Tab'],
+    display(grid('f &= '+grid('\\frac{a}{b} & x'+br+'y & z','cases'),'aligned')+'|'));
+   await trial('reopen',display(grid('a & b'+br+'c & d')+'|'),['ctrl:shift:l',{hint:'第 2 行 第 2 列'},'+','x','ctrl:shift:l','+','y','ctrl:l','ctrl:l'],
+    display(grid('a & b'+br+'c+y & d+x')+'|'));
+   await trial('enter',display('|'+grid('a & b'+br+'c & d')),['ctrl:l','+','t','ctrl:l','+','u','ctrl:l'],matrix('a+t & b+u'+br+'c| & d'));
+   await trial('reopen-cases',cases('a| & x>0'+br+' & \\text{otherwise}'),['ctrl:o',{hint:'第 2 行 表达式'},...'rt x','Tab','ctrl:l'],cases('a & x>0'+br+'\\sqrt{x} & \\text{otherwise}|'));
+   await trial('align-holes',align('A| &= '+br+'&= '),['ctrl:o',';','m','Tab','ctrl:o',';','a','Tab'],align('A &= \\mu'+br+'&= \\alpha|'));
+   await trial('reopen-nested',align('A| &= '+grid(' & b'+br+'c & ')+br+'&= '),['ctrl:o','x','ctrl:o','y','ctrl:o','z'],align('A &= '+grid('x & b'+br+'c & y')+br+'&= z|'));
+   await trial('after-display',matrix('x & y'+br+'z & w')+'|',['ctrl:shift:l','+','t','shift:Tab','+','u'],matrix('x & y'+br+'z+u| & w+t'));
+   await trial('exit-fill',matrix('x & '+br+'z & \\frac{a}{}')+'|',['ctrl:shift:o','b','ctrl:o','y'],matrix('x & y|'+br+'z & \\frac{a}{b}'));
+   await trial('escape-and-continue',display('|'),[...'cases2','Tab','x','Tab','a','Tab',mode==='layouts-vim'?{leave:true}:'Escape','y','Tab','b','Tab'],display(grid('x & a'+br+'y & b','cases')+'|'));
+   await trial('resume-tab',matrix('a| & b'+br+'c & d'),['Tab','+','x','Tab','+','y','shift:Tab','+','z'],matrix('a & b+x+z|'+br+'c+y & d'));
+   await trial('resume-empty',cases('a| & x'+br+' & '),['Tab','Tab','y','Tab','z','Tab'],display(grid('a & x'+br+'y & z','cases')+'|'));
+   await trial('fraction-in-grid',display('|'),[...'mat2','Tab','a','ctrl:/','b','Tab','Tab','c','Tab','d','Tab','e','Tab'],display(grid('\\frac{a}{b} & c'+br+'d & e')+'|'));
+   await trial('hint-frac',matrix('a & \\frac{b}{|}'+br+'c & d'),[{hint:'【分母】'},'x','ctrl:l','ctrl:l'],matrix('a & \\frac{b}{x}'+br+'c| & d'));
+   await trial('sum-example',align('A &= |'),[...'sum k0 oo ajk','Tab'],align('A &= \\sum_{k=0}^{\\infty} a_{k}|'));
+   await trial('local-fraction',matrix('a & x|'+br+'\\dots & d'),['ctrl:/','y','Tab','ctrl:l'],matrix('a & \\frac{x}{y}'+br+'\\dots| & d'));
+   await trial('local-script',cases('x| & x>0'+br+'y & z'),[...'jik2','Tab','ctrl:l'],cases('x_{i}^{2} & x>0|'+br+'y & z'));
+   await trial('unfinished-row',align('\\iint_{S} (\\nabla \\times F| &= '+br+'&= z'),['ctrl:l',...'flux',{hint:'【区域】'},'Tab',{hint:'【区域】'},'S','Tab',{hint:'【向量场】'},'F','Tab',{hint:'【微分量】'},'A','Tab','ctrl:l'],
+    align('\\iint_{S} (\\nabla \\times F &= \\iint_{S} F \\cdot \\mathrm{d}\\boldsymbol{A}'+br+'&= z|'));
+   for(const name of ['iint','iiint','oint','oiint','oiiint','flux','cflux','lint','vlint','cint']){
+    await trial('guide-'+name,align('A &= |'),[...name,{hint:name+'  【区域】'}],align('A &= '+name+'|'));
+   }
+   await trial('tex-align','\\begin{align*}\na| &= '+br+'&= b\n\\end{align*}',['ctrl:l','x','ctrl:l','+','y','ctrl:l'],'\\begin{align*}\na &= x'+br+'&= b+y\n\\end{align*}|',55,'tex');
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
@@ -197,6 +234,10 @@ exports.run=async()=>{
     [...'iint','Tab','S','Tab','Escape','ArrowRight','ArrowLeft','(',...'nabla','Tab','*','*','Tab'],
     '$$\n\\begin{aligned}\n\\iint_{S} (\\nabla \\cdot |\\mathrm{d}A &= z\n\\end{aligned}\n$$');
 
+   await trial('heading','|',['h','2','Tab',...'Title'],'## Title|');
+   await trial('line-code','|',[...'code','Tab'],'\x60\x60\x60«python»\n\n\x60\x60\x60\n');
+   await trial('no-line-expansion','continued code|',['ctrl:;'],'continued code|');
+   await trial('no-prefix-clobber','h2|text',['ctrl:;'],'h2|text');
    await trial('inline-trigger','Given |',[...'im','Tab',...'xjik2','Tab','ArrowRight','.'],'Given $x_{i}^{2}$.|');
    await trial('display-trigger','|',[...'dm','Tab',...'frac 1 n','Tab'],'$$\n\\frac{1}{n}|\n$$');
    await trial('legacy-probability','$|$',[...'prob A B','Tab','ArrowRight','.'],'$\\Pr\\left(A\\mid B\\right)$.|');
@@ -288,7 +329,7 @@ exports.run=async()=>{
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
-  if(['vim','combined','aligned-vim'].includes(mode))await trial('normal','|abc',['l'],'a|bc');
+  if(['vim','combined','aligned-vim','layouts-vim'].includes(mode))await trial('normal','|abc',['l'],'a|bc');
   await trial('text','Hi |',[...'abc.'],'Hi abc.|');
   const inline=['ctrl:m',...'xjik2','Tab','ArrowRight','.'];
   const frac=['ctrl:/','y','Tab','ArrowRight','.'];

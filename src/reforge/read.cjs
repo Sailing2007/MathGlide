@@ -1,6 +1,6 @@
 'use strict';
 const {scanContext}=require('./context.cjs');
-const layouts=/^(?:align\*?|aligned|pmatrix|bmatrix|matrix|cases)$/;
+const {names:layouts}=require('./layout.cjs');
 const roles=new Map([['frac',['num','den']],['tfrac',['num','den']],['dfrac',['num','den']],
  ['sqrt',['radicand']],['binom',['top','bottom']],['vec',['vector']],['hat',['accent']],['overline',['bar']]]);
 const symbols=new Set(('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau phi psi chi omega Delta Gamma Omega Sigma Phi Pi Theta partial nabla infty sum prod int lim sin cos tan log ln exp cdot times pm le ge').split(' '));
@@ -118,23 +118,12 @@ function read(text,at,lang='markdown'){
   const f={from:i,role,owner,items:[],relation:false};
   fields.push(f);
   let pending=false;
-  // Only separators in this sequence count. Nested environments collect
-  // their own cells, and alignment marks are not matrix columns.
-  let cell=i;
-  if(layout&&/^(?:[pb]?matrix|cases)$/.test(layout))f.cells=[];
-  function finishCell(){
-   if(!f.cells)return;
-   let at=i;
-   while(at>cell&&/\s/.test(text[at-1]))at--;
-   f.cells.push({from:cell,end:at===cell?i:at,to:i});
-  }
   while(i<end){
    space();
    if(i>=end||(close&&starts(close))||text[i]==='}'||starts('\\end{'))break;
    if(layout&&(text[i]==='&'||starts('\\\\'))){
     if(starts('\\\\['))fail();
-    finishCell();
-    i+=text[i]==='&'?1:2;cell=i;pending=false;continue;
+    i+=text[i]==='&'?1:2;pending=false;continue;
    }
    if(starts('\\,')){i+=2;continue;}
    if('+-=,./<>:'.includes(text[i])){
@@ -144,7 +133,6 @@ function read(text,at,lang='markdown'){
    f.items.push(atom(level));pending=false;
   }
   if(pending)fail();
-  finishCell();
   f.to=i;
   return f;
  }

@@ -1,6 +1,12 @@
 // Names follow the template's Tab order. Linked fields have a single name.
 export const parameterLabels=new Map<string,string[]>();
 for(const [codes,labels] of [
+	["grad lap","函数"],["divg curl unitv","向量场"],["sb","下标"],["sp","上标"],
+	["ft lt","函数 变量"],["mfrac","分子 分母"],["gets","变量 值"],
+	["qty","数值 单位"],["sci","系数 指数"],["ion","元素 电荷"],["isot","质量数 原子序数 元素"],
+	["unit","单位"],["txt","正文"],["op","算子"],["argmin argmax","变量"],
+	["dmat pdmat","对角项一 对角项二 对角项三"],["ivec pivec rvec prvec","分量一 分量二 分量三"],
+	["smx","向量 指标 下限 上限 求和指标"],
 	["seq iseq","首项 末指标 分隔符"],["frac","分子 分母"],["prob","事件"],["ev dif part","变量"],["set","元素"],["norm","向量"],["sqrt","被开方数"],
 	["sum","下限 上限 通项"],["prod","下限 上限 因子"],
 	["bwd bvee bopl bten coprod bsqu","下限 上限 运算项"],
