@@ -10,12 +10,8 @@ writeFileSync(new URL('test.code-workspace', workspace), JSON.stringify({
 	folders: [{ path: 'first' }, { path: 'second' }],
 }));
 
-// Legacy integration suites exercise the compatibility controller.
-const profile=new URL('./.vscode-test/classic/',import.meta.url);
-mkdirSync(new URL('User/',profile),{recursive:true});
-writeFileSync(new URL('User/settings.json',profile),JSON.stringify({'ultraSnips.engine':'classic'}));
 const common = {
-	launchArgs: ['--user-data-dir='+decodeURIComponent(profile.pathname),'--disable-extensions', '--skip-welcome', '--skip-release-notes'],
+	launchArgs: ['--user-data-dir='+decodeURIComponent(new URL('./.vscode-test/profile/', import.meta.url).pathname),'--disable-extensions', '--skip-welcome', '--skip-release-notes'],
 	mocha: { timeout: 10_000 },
 };
 
@@ -23,13 +19,12 @@ export default defineConfig([
 	{
 		...common,
 		label: 'editor',
-		files: 'out/test/!(add-source-file|multi-root|lifecycle).test.js',
+		files: 'out/test/@(core|snippet-loading|virtual-source).test.js',
 	},
 	{
 		...common,
 		label: 'configuration',
-		files: ['out/test/add-source-file.test.js', 'out/test/multi-root.test.js'],
+		files: ['out/test/multi-root.test.js'],
 		workspaceFolder: '.vscode-test/configuration-workspace/test.code-workspace',
 	},
-	{ ...common, label: 'lifecycle', files: 'out/test/lifecycle.test.js' },
 ]);

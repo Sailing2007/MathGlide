@@ -94,8 +94,7 @@ exports.activate=ctx=>{
    if(op==='slash'&&!fast)return typeSlash();
    let continuation;
    if(op==='tab'&&fraction.offered){
-    const offered=fraction.take();
-    continuation=typeof offered==='function'?offered:await offered;
+    continuation=fraction.take();
     if(!continuation)return false;
    }else fraction.reset();
    const editor=v.window.activeTextEditor;
@@ -110,7 +109,7 @@ exports.activate=ctx=>{
     if(editor!==v.window.activeTextEditor||document.version!==version||!selection.isEqual(editor.selection)||
        editor.selections.length!==1||state!==load(document))return false;
    }
-   const commit=stage(v,op,ticket,continuation,()=>true,useLibrary?state:undefined);clear();
+   const commit=stage(v,op,ticket,continuation,continuation?.valid,useLibrary?state:undefined);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
    if(!commit&&op==='slash')return typeSlash();

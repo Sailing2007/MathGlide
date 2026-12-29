@@ -6,9 +6,6 @@ const { spawn } = require('node:child_process');
 const manifest = require('../package.json');
 
 async function main() {
-	const markdown = process.argv.includes('--markdown');
-	const visual = process.argv.includes('--visual'); const neovim = visual || process.argv.includes('--neovim');
-	const classic = markdown || neovim || process.argv.includes('--classic');
 	const restricted = process.argv.includes('--restricted');
 	const root = path.resolve(__dirname, '..');
 	const artifact = process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? path.join(root, `${manifest.name}-${manifest.version}.vsix`);
@@ -29,8 +26,7 @@ async function main() {
 		await fs.writeFile(path.join(userData, 'User', 'settings.json'), JSON.stringify({
 			'security.workspace.trust.enabled': true,
 			'security.workspace.trust.startupPrompt': 'never',
-			'workbench.startupEditor': 'none', ...(classic ? {'ultraSnips.engine':'classic'} : {}), ...(visual?{'editor.wordWrap':'wordWrapColumn','editor.wordWrapColumn':24,'editor.wrappingIndent':'none'}:{}),
-			...(neovim ? {'vscode-neovim.neovimClean': true, 'extensions.experimental.affinity': {'asvetliakov.vscode-neovim': 1}} : {}),
+			'workbench.startupEditor': 'none',
 			...(restricted ? {
 				'ultraSnips.snippets.source': trap,
 				'ultraSnips.snippets.variablesSource': trap,
@@ -42,14 +38,7 @@ async function main() {
 		const vscodeExecutablePath = process.env.VSCODE_EXECUTABLE || '/Applications/Visual Studio Code.app/Contents/MacOS/Code';
 		const common = [`--user-data-dir=${userData}`, `--extensions-dir=${installed}`, '--skip-welcome', '--skip-release-notes', '--disable-updates'];
 		require('node:child_process').execFileSync('code', [...common, '--install-extension', path.resolve(artifact)], {stdio:'inherit'});
-		if (neovim || markdown) {
-			const dir=path.join(os.homedir(),'.vscode','extensions');
-			const name=(await fs.readdir(dir)).find(n=>n.startsWith(markdown?'yzhang.markdown-all-in-one-':'asvetliakov.vscode-neovim-'));
-			assert.ok(name, 'Install the requested companion extension locally for this test');
-			await fs.cp(path.join(dir,name),path.join(installed,name),{recursive:true});
-			await fs.unlink(path.join(installed,'extensions.json'));
-		}
-		const extensionTestsPath = path.join(__dirname, !classic?'reforge/smoke.cjs':visual?'fixtures/visual.cjs':markdown?'fixtures/markdown-list.cjs':neovim?'fixtures/format-neovim.cjs':'fixtures/vsix-smoke.cjs');
+		const extensionTestsPath = path.join(__dirname, 'reforge/smoke.cjs');
 		const env = { ...process.env, LATEX_SUITE_TEST_ID: `${manifest.publisher}.${manifest.name}`, LATEX_SUITE_INSTALLED_DIR: installed, LATEX_SUITE_RESTRICTED: restricted ? '1' : '0' };
 		{
 			// test-electron.runTests always adds --disable-workspace-trust. Launch

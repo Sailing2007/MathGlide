@@ -1,13 +1,9 @@
-import {focusPath,focusPlan,focusScope} from "../../core/focus";
 import {layers,editLayer,supplyBounds,parentheses} from "../../core/layers";
 import {changeForm,outward,withReplay} from "../../core/outward";
-import {draftTarget,expandDraft,reverseInput} from "../../core/reverseInput";
 import {nextReference,predictNext,seriesContinuation,patternTemplates,siblingPattern,rowPattern} from "../../core/patternInput";
-import {contextualSuggestions} from "../../core/contextSuggestions";
 import {nearbyTerms} from "../../core/nearby";
 import {parameterRoles} from "../../snippets/parameterRoles";
 import {parameterLabels} from "../../snippets/parameterLabels";
-import {concisePlan,parameterGuide} from "../../core/parameterGuide";
 import {expressionInput} from "../../core/expressionInput";
 import {fieldTrail,scriptInput,parameterTemplates,parseParameters,parameterPath,withGroups} from "../../core/parameters";
 import {notation} from "../../snippets/notation";
@@ -40,34 +36,6 @@ suite("Short math codes",()=>{
   for(const raw of ["a_{1}+a_{3}+","a_{1}+b_{2}+","a_{1}b_{3}+a_{2}b_{2}+","a_{1},a_{2}+","a_{1}i+a_{2}i+"]){
    assert.equal(seriesContinuation(raw),undefined,raw);
   }
- });
- test("focus climbs only enclosing layers, retains cross-layer links and composes atomically",()=>{
-  const p=parseParameters("int01 {sqrt frac ?1 ?} ?1",templates,notation)!;
-  const path=focusPath(p,p.tabstops[0].from);
-  assert.deepEqual(path.map(s=>p.insert.slice(s.from,s.to)),["\\frac{}{}","\\sqrt{\\frac{}{}}",p.insert]);
-  const read=(s:string)=>focusPlan(p,path,s,templates,notation);
-  assert.equal(read(".. -")?.plan.insert,"\\int_{0}^{1} \\frac{}{}\\mathrm{d}");
-  const q=read("= |> sqrt")!;
-  assert.equal(q.plan.insert,"\\int_{0}^{1} \\sqrt{\\sqrt{\\binom{}{}}}\\mathrm{d}");
-  assert.deepEqual(q.plan.tabstops.map(s=>s.index[0]),[0,1,0,2]);
-  const kept=focusPath(q.plan,q.plan.tabstops[0].from,q.focus);
-  assert.deepEqual(kept[0],q.focus);
-  assert.equal(focusPlan(q.plan,kept,"-|>=",templates,notation)?.plan.insert,p.insert);
-  for(const op of ["-", ".. =", "...... sqrt", "sqrt|>typo", "|>", "sqrt\n"]){assert.equal(read(op),undefined,op);}
-  const latex="z+\\sqrt{\\frac{x}{y}}+w";
-  const span=focusScope(latex,{from:0,to:latex.length},latex.indexOf("y"))!;
-  assert.equal(latex.slice(span.from,span.to),"\\sqrt{\\frac{x}{y}}");
-  assert.equal(outward("frac 1 t|>=|>sqrt",templates,notation)?.insert,"\\sqrt{\\binom{1}{t}}");
- });
- test("follow the edited layer when VS Code makes a sibling mirror primary",()=>{
-  const p=outward("frac aj?1 bj?1|>sqrt|>sqrt",templates,notation)!;
-  const path=focusPath(p,p.tabstops[1].from);
-  const q=focusPlan(p,path,"sqrt",templates,notation)!;
-  const retained=focusPath(q.plan,q.plan.tabstops[0].from,q.focus);
-  assert.deepEqual(retained[0],q.focus);
-  const r=focusPlan(q.plan,retained,"-",templates,notation)!;
-  assert.equal(r.plan.insert,p.insert);
-  assert.deepEqual(r.plan.tabstops,p.tabstops);
  });
  test("late bounds and edits through a cross-layer mirror",()=>{
   const read=(s:string)=>outward(s,templates,withGroups(templates,notation));
@@ -286,25 +254,6 @@ suite("Short math codes",()=>{
   assert.deepEqual(path("int01 frac 1 "),[["int",2],["frac",1]]);
   assert.deepEqual(path("int01 frac 1 t "),[["int",3]]);
  });
- test("reverse only compact spellings that preserve all source",()=>{
-  for(const code of ["frac 1 T-frac 1 Tjm,i","sqrt {pd f x+pd g y}","int01 {frac 1 Tjm,i} t","frac {sqrt x} {pd g t}","sum1n {frac 1 aji}","cpd G T p","frac xjikS xjikL","sqrt 3 x","Tjm,i","sum k {} ajk"]){
-   const native=expandDraft(code,templates)!;
-   assert.ok(native,code);
-   const draft=reverseInput(native,templates);
-   assert.ok(draft,native);
-   assert.equal(expandDraft(draft,templates),native);
-  }
-  const integral=reverseInput("\\int_{0}^{1} \\frac{1}{T_{m,i}}\\mathrm{d}t",templates)!;
-  assert.equal(expandDraft(integral.replace("m,i","m,j"),templates),"\\int_{0}^{1} \\frac{1}{T_{m,j}}\\mathrm{d}t");
-  const text="\\frac{\\sqrt{x}}{n}";
-  assert.equal(draftTarget(text,{from:0,to:text.length},{from:12,to:12},templates)?.draft,"sqrt x");
-  for(const text of ["\\frac {x}{y}","\\text{a}","\\frac{x}{}","x_i","\\unknown{x}","\\frac{x}{y}%"]){
-   assert.equal(reverseInput(text,templates),undefined,text);
-  }
-  for(const code of ["frac x","x+frac a b","frac ?1 y","frac 1 {x","mat2 a b c d"]){
-   assert.equal(expandDraft(code,templates),undefined,code);
-  }
- });
  test("arity can delimit nonfinal child calls without extra braces",()=>{
   for(const [flat,grouped] of [
    ["int01 frac 1 t t","int01 {frac 1 t} t"],
@@ -393,11 +342,6 @@ suite("Short math codes",()=>{
   for(const s of ["pd . x","pd f x+frac . n","pd f x+z+pd . k","int01 f t+int . . {frac . n} ."]){
    assert.equal(expand(s),undefined,s);
   }
-  const hint=parameterGuide(parameterPath("int01 f t+int . . ? .",templates))!;
-  assert.deepEqual(hint.filled,["…","↳1","□"]);
-  assert.equal(hint.active,"t");
-  assert.equal(hint.holes,1);
-  assert.equal(parameterGuide(parameterPath("pd .",templates))?.active,"×");
  });
  test("series compile the first expression once and only expose requested punctuation",()=>{
   assert.equal(params("iseq Tk1")?.insert,"T^{1},T^{2},\\ldots,T^{n}");
@@ -448,30 +392,8 @@ suite("Short math codes",()=>{
   assert.deepEqual(joined.tabstops.map(t=>t.index[0]),[0,1,2]);
   assert.deepEqual(joined.layout?.owners?.map(o=>o.index),[0,0]);
  });
- test("a compact guide distinguishes prior blanks from future slots and follows the active term",()=>{
-  const guide=(s:string)=>parameterGuide(parameterPath(s,templates))!;
-  const nested=guide("mat2 {int01 {frac ? ");
-  assert.deepEqual(nested.next,[{code:"int",index:3},{code:"mat2",index:1}]);
-  assert.equal(nested.holes,1);
-  assert.equal(guide("mat2 {int01 {frac ? n-frac 1 ").holes,1);
-  assert.equal(guide("frac ? x=frac ? ").holes,2);
-  assert.equal(guide("frac ??").holes,1);
-  assert.equal(nested.remaining,4);
-  assert.equal(guide("mat2 {int01 {frac ? n} t} ? {sum1n aji} ").holes,2);
-  const s="log e frac xjikS kL=frac {\\Delta_{fus}Hjm,i k*} R(frac 1 T-frac 1 Tjm,i";
-  assert.equal(guide(s).active,"T_{m,i}");
-  assert.deepEqual(guide(s).filled,["1"]);
-  const ready=expressionInput(s+")",templates,withGroups(templates,notation))!;
-  assert.equal(concisePlan(ready.insert),"ln frac{x_i^S}{x_i^L}=frac{Δ_{fus}H_{m,i}^*}{R}(frac{1}{T}-frac{1}{T_{m,i}})");
-  assert.equal(concisePlan("x".repeat(513)),undefined);
-  assert.equal(concisePlan("\\text{a long literal text argument}"),undefined);
- });
  test("script inheritance uses only a known sibling with the same script",()=>{
   const s="mat2 xj1kS kL j2 kL";
-  const guide=parameterGuide(parameterPath(s,templates))!;
-  assert.deepEqual(guide.filled,["…","x_1^L","x_2^S"]);
-  assert.equal(guide.active,"x_2^L");
-  assert.equal(guide.inherited,true);
   assert.equal(params(s)?.insert,"\\begin{bmatrix} x_{1}^{S} & x_{1}^{L} \\\\ x_{2}^{S} & x_{2}^{L} \\end{bmatrix}");
   assert.equal(params("cases2 xjikS k>0 kL {k\\le0}")?.insert,"\\begin{cases} x_{i}^{S} & k>0 \\\\ x_{i}^{L} & k\\le0 \\end{cases}");
   assert.equal(params("frac xjikS jm,i")?.insert,"\\frac{x_{i}^{S}}{x_{m,i}^{S}}");
@@ -589,38 +511,6 @@ suite("Short math codes",()=>{
   assert.equal(nested?.parent?.args[0],"k=1");
   assert.equal(params("\\sum_{j=1}^{n} binom n")?.insert,"\\binom{n}{j}");
   assert.equal(params("\\sum_{j=1}^{n} + binom n")?.insert,"\\binom{n}{k}");
- });
- test("suggestions follow the active role and nearby math only",()=>{
-  function choices(value:string,prior="",manual=true){
-   const source=prior+"$"+value+"$",p=source.length-1,ctx=parseContext(source);
-   const {start}=nearbyTerms(source,p,ctx.at);
-   return contextualSuggestions(source,ctx.at(p),source.slice(start,p),templates,ctx.at,manual)?.items;
-  }
-  assert.deepEqual(choices("int01 {frac 1 T} "),["T"]);
-  assert.deepEqual(choices("int01 {frac 1 T-frac 1 U} "),["T","U"]);
-  assert.equal(choices("int01 {frac ? n} "),undefined);
-  assert.equal(choices("int01 {frac 1} "),undefined);
-  assert.deepEqual(choices("int01 f(t,u) "),["t","u"]);
-  assert.deepEqual(choices("pd F(x_{i}) "),["x_{i}"]);
-  assert.deepEqual(choices("cpd G(T,p) T "),["p"]);
-  assert.deepEqual(choices("mpd f(u,v) v "),["u"]);
-  assert.deepEqual(choices("limnoo sum1n binom n "),["i"]);
-  assert.deepEqual(choices("sumk1n a"),["a_{k}"]);
-  assert.deepEqual(choices("\\prod_{j=1}^{n} b_","",false),["b_{j}"]);
-  assert.deepEqual(choices("limnoo a"),["a_{n}"]);
-  assert.deepEqual(choices("lim t ","$\\lim_{t\\to \\infty}$ $\\lim_{u\\to 0}$ "),["\\infty"]);
-  assert.deepEqual(choices("sum k1 ","$\\sum_{k=1}^{m}+\\sum_{i=1}^{n}$ "),["m"]);
-  const history="f(q) `$f(z)$` $f(t)+g(x)+\\text{f(y)}$ ";
-  assert.deepEqual(choices("pd f ","$f(t)+f(t)+f(u)$"),["t","u"]);
-  assert.deepEqual(choices("f(u)+pd f ","$f(t)+f(t)$"),["u","t"]);
-  assert.deepEqual(choices("cpd G T ","$G(T,p)$"),["p"]);
-  assert.deepEqual(choices("pd f ",history),["t"]);
-  assert.deepEqual(choices("int01 ",history),["g(x)","f(t)"]);
-  assert.equal(choices("pd f ","$f(t)$"+" ".repeat(4100)),undefined);
-  assert.equal(choices("pd f ","$f(t)$",false),undefined);
-  assert.equal(choices("int01 {\\text{hello}} "),undefined);
-  assert.equal(choices("sum1n a+b_"),undefined);
-  assert.equal(choices("limnoo a","",false),undefined);
  });
  test("parameter guides follow every template, preset, nested group and exit",()=>{
   const path=(s:string)=>parameterPath(s,templates).map(x=>x.code+"."+parameterLabels.get(x.code)?.[x.index]);

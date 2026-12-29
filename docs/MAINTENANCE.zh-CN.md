@@ -8,7 +8,7 @@
 
 打开 VS Code，照常写笔记。维护完成后保存文件，在命令面板运行 Developer: Reload Window，让新版本生效。扩展面板中搜索 `@id:zhengze.mathglide` 可以查看已安装版本。保持这个扩展的自动更新关闭。
 
-主线默认启用 Reforge。在命令面板运行 **MathGlide 切换新版与经典版并重载窗口** 可以回退。命令会更新应用设置并重载当前窗口，其他窗口重载后采用同一设置。两个引擎共用一个扩展 ID。日常写作直接用常用窗口，无需独立试用启动器。
+主线仅维护 Reforge。旧版本从 Git 历史查阅，不在主线保留第二套运行入口。
 
 ## 想发布时
 
@@ -17,13 +17,11 @@
 3. 打开 [Marketplace 管理页](https://marketplace.visualstudio.com/manage/publishers/zhengze)。在 MathGlide 旁点击 **… → Update**，选择上面的文件，点击 **Upload**。确认版本高于商店版，完成可能出现的人机验证。看到 Verifying 表示已提交。
 4. 不用重新打包、切换分支或转换成商店版。下一次安装开发版会替换 Current 中的文件。如果想保留这一版，先把它复制到别处。
 
-例如你从 1.3.32 用到 1.3.35，觉得 1.3.35 很好用，直接上传它。下一次开发到 1.3.36，商店仍停在 1.3.35。
-
 ## 自己动手改代码时
 
 只在 [正式仓库](https://github.com/Sailing2007/MathGlide) 工作。在 VS Code 打开项目根目录，选择“终端 → 新建终端”。新电脑需要先安装 Git、Node.js 24 和 VS Code 的 code 命令，再运行一次 `npm ci --ignore-scripts`。
 
-1. 改好源码后，运行 `npm version patch --no-git-tag-version`。它把版本末尾加一，每个开发版只做一次。
+1. 改好源码后，按用户可见的兼容性选择版本，每个安装版只升一次。运行 `npm version major --no-git-tag-version` 表示原有输入方式或接口不再兼容，例如 2.0.0 更换默认引擎并移除旧控制器。兼容的新功能用 `minor`，兼容的修复用 `patch`。不要改写已安装过的版本号。
 2. 点 VS Code 左侧“源代码管理”，检查改动，只暂存要公开的文件，包括 package.json 和 package-lock.json。写一句改动说明，点“提交”。这一步还在本机。
 3. 运行 `npm run dev:sync`。它会检查、打包、安装、替换 Current 中的原包，并推送已提交的 main 到公开 GitHub。此命令不访问商店发布接口。若仅最后的推送失败，检查网络和远端后用 `git push origin main` 重试，无需再加版本。
 4. 保存笔记并重载窗口。开始日常使用。

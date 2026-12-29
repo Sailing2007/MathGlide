@@ -3,49 +3,10 @@ import {migratedQuery} from "../snippets/forms";
 import {notation} from "../snippets/notation";
 import {parseParameters,type Templates} from "../core/parameters";
 import * as vscode from "vscode";
-import type {SnippetBundle} from "../snippetRepository";
-import {catalog,concept,folders,searchSections,uniqueConcepts,usageCatalog,usageRow,type Entry} from "../core/catalog";
+import {concept,folders,searchSections,uniqueConcepts,usageCatalog,usageRow,type Entry} from "../core/catalog";
 
 const en=!vscode.env.language.toLowerCase().startsWith("zh");
 const ui=(zh:string,translation:string)=>en?translation:zh;
-
-// Shared by the picker and passive hover. Cache only the installed library.
-const guides=new WeakMap<SnippetBundle,Map<string,Entry>>();
-export function parameterHover(doc:vscode.TextDocument,pos:vscode.Position,bundle:SnippetBundle){
-	const range=doc.getWordRangeAtPosition(pos,/\\?[A-Za-z][A-Za-z0-9]*/g);
-	if(!range){return;}
-	let index=guides.get(bundle);
-	if(!index){
-		index=new Map();
-		const commands=new Map<string,Entry|null>();
-		for(const item of usageCatalog(catalog(bundle.snippets),true)){
-			if(!item.examples?.some(e=>e.includes(" "))){continue;}
-			index.set(item.label,item);
-			for(const example of item.examples){
-				if(!example.includes(" ")){index.set(example,item);}
-			}
-			if(item.redirect){continue;}
-			const command=item.preview.match(/^\\[A-Za-z]+/)?.[0];
-			if(!command){continue;}
-			const prior=commands.get(command);
-			commands.set(command,prior===undefined?item:prior && concept(prior)===concept(item)?prior:null);
-		}
-		for(const [name,item] of commands){
-			const exact=index.get(name.slice(1));
-			if(exact || item){index.set(name,(exact??item)!);}
-		}
-		guides.set(bundle,index);
-	}
-	const item=index.get(doc.getText(range));
-	if(!item){return;}
-	const example=item.form?.examples[item.label]??item.examples?.find(s=>s.includes(" "));
-	if(!example){return;}
-	const text=new vscode.MarkdownString();
-	text.appendText("MathGlide · "+concept(item)+"  "+(en?english(item.signature??""):item.signature));
-	text.appendCodeblock(example,"plaintext");
-	text.appendText(ui("在公式中按 Tab 展开，输入缩写后按空格查看当前参数。","Press Tab in math to expand. Type a space after the shortcut to see parameters."));
-	return new vscode.Hover(text,range);
-}
 
 type Choice = vscode.QuickPickItem & {path?:string;copy?:string;preview?:string;sample?:string;more?:boolean;fallback?:boolean};
 export function showCatalog(entries:Entry[],templates:Templates,preference?:(code:string)=>number) {

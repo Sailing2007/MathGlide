@@ -12,7 +12,7 @@ import * as vscode from "vscode";
 import type { LatexSuiteConfig } from "../config";
 import type { CursorContext } from "../core/context";
 import { acceptsMath } from "../core/nearby";
-import { outerLevel,hintPosition } from "../core/notation";
+import { outerLevel } from "../core/notation";
 import { notation } from "../snippets/notation";
 
 export function notationEnabled(config:LatexSuiteConfig){
@@ -127,45 +127,4 @@ export function formulaInput(templates:Templates,source:string, context:CursorCo
 	result.start+=begin;
 	for(const mark of result.dots){mark.offset+=begin;}
 	return {...result,finish};
-}
-
-export class NotationHints {
-	private readonly palette=[1,2,3].map(n=>new vscode.ThemeColor("editorBracketHighlight.foreground"+n));
-	private readonly faintPalette=this.palette.map(color=>
-		`color-mix(in srgb, var(--vscode-${color.id.replaceAll(".","-")}) 42%, transparent)`);
-	private readonly colors=this.palette.map(color=>vscode.window.createTextEditorDecorationType({
-		color,fontWeight:"bold"
-	}));
-	private readonly hints:vscode.TextEditorDecorationType[]=[];
-	private shown=0;
-	private previous?:vscode.TextEditor;
-	dispose(){for(const d of [...this.colors,...this.hints]){d.dispose();}}
-	show(editor?:vscode.TextEditor,parsed?:ReturnType<typeof formulaInput>){
-		if(this.previous && (this.previous!==editor || !parsed?.dots.length)){
-			for(const d of [...this.colors,...this.hints]){this.previous.setDecorations(d,[]);}
-			this.previous=undefined;
-			this.shown=0;
-		}
-		if(!editor || !parsed?.dots.length){return;}
-		this.previous=editor;
-		const at=(n:number)=>editor.document.positionAt(n);
-		this.colors.forEach((style,n)=>editor.setDecorations(style,parsed.dots.filter(d=>d.depth%3===n)
-			.map(d=>new vscode.Range(at(d.offset),at(d.offset+1)))));
-		const open=parsed.dots.filter(d=>d.open).reverse();
-		const caret=editor.selection.active;
-		const cursor=editor.options.cursorStyle;
-		const block=cursor!==vscode.TextEditorCursorStyle.Line && cursor!==vscode.TextEditorCursorStyle.LineThin;
-		const {column,pad}=hintPosition(editor.document.lineAt(caret.line).text,caret.character,block);
-		const anchor=caret.with({character:column});
-		const range=new vscode.Range(anchor,anchor);
-		// VS Code groups injected text at the caret into the width of a
-		// block cursor. Anchor after its cell, in inside-out pairing order.
-		const marks=open.map(d=>({contentText:"}",color:this.faintPalette[d.depth%this.faintPalette.length]}));
-		if(pad && marks.length){marks.unshift({contentText:"\u00a0",color:this.faintPalette[0]});}
-		for(let n=0;n<Math.max(marks.length,this.shown);n++){
-			const style=this.hints[n]??=vscode.window.createTextEditorDecorationType({after:{}});
-			editor.setDecorations(style,marks[n]?[{range,renderOptions:{after:marks[n]}}]:[]);
-		}
-		this.shown=marks.length;
-	}
 }

@@ -5,8 +5,9 @@ const {prepare}=require('./core.cjs');
 // contiguous literal input at the original split. Tab is a separate request.
 // A new command, movement, rewrite, undo or editor switch ends the offer.
 function create(v,ctx,show=()=>{}){
- let pending;
+ let pending,generation=0;
  const reset=()=>{
+  generation++;
   if(pending?.visible)show(false);
   pending=undefined;
  };
@@ -55,15 +56,18 @@ function create(v,ctx,show=()=>{}){
       original.parts.filter(x=>x===null).length!==1)return;
    return {from:original.from,to:at,parts:original.parts.map(x=>x===null?tail:x)};
   }
-  function claim(){
-   const matches=pending===p&&p.result==='refused'&&v.window.activeTextEditor===editor&&
-    editor.document===doc&&!doc.isClosed&&doc.version===version&&doc.languageId===lang&&
-    editor.selections.length===1&&editor.selection.isEmpty&&doc.offsetAt(editor.selection.active)===at&&
-    doc.getText()===source.slice(0,split)+tail+source.slice(split);
-   if(pending===p)reset();
-   return matches?plan:undefined;
-  }
-  return p.result?claim():p.done.then(claim);
+  // Freeze the denominator on Tab, before awaiting insertSnippet. The
+  // transaction observes subsequent input from this exact boundary.
+  const matches=v.window.activeTextEditor===editor&&editor.document===doc&&!doc.isClosed&&
+   doc.version===version&&doc.languageId===lang&&editor.selections.length===1&&
+   editor.selection.isEmpty&&doc.offsetAt(editor.selection.active)===at&&
+   doc.getText()===source.slice(0,split)+tail+source.slice(split);
+  reset();
+  if(!matches)return;
+  const id=generation;
+  plan.valid=()=>id===generation;
+  if(!p.result)plan.ready=p.done;
+  return plan;
  }
  return {run,take,reset,get offered(){return !!pending?.tail;}};
 }

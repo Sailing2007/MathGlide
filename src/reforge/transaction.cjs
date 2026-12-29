@@ -65,7 +65,18 @@ function stage(v,op,ticket,item,valid=()=>true,library){
   if(!valid()||!live()||doc.version!==version||doc.getText()!==text||editor.selections.length!==1||
      doc.offsetAt(editor.selection.anchor)!==anchor||doc.offsetAt(editor.selection.active)!==active)return 'stale';
   const range=new v.Range(doc.positionAt(from),doc.positionAt(to));
-  const exit=watchExit();
+  let exit=watchExit();
+  if(op==='tab'&&item?.ready){
+   // The first edit may still succeed. Only an explicit refusal permits
+   // this Tab to replace the captured numerator and denominator.
+   let result;
+   try{result=await item.ready;}finally{exit?.dispose();}
+   if(result!=='refused'||!valid()||!live())return 'unknown';
+   if(doc.version!==version)return exit?exit.finish():'stale';
+   if(editor.selections.length!==1||doc.offsetAt(editor.selection.anchor)!==anchor||
+      doc.offsetAt(editor.selection.active)!==active||doc.getText()!==text)return 'stale';
+   exit=watchExit();
+  }
   let ok;
   try{
    if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range);

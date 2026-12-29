@@ -5,7 +5,7 @@ const v=require('vscode');
 const {getConfig}=require('../config.ts');
 const {SnippetRepository}=require('../snippetRepository.ts');
 const {matchFirstSnippet}=require('../core/snippets.ts');
-const {createFunctionAdapter}=require('../editor/edits.ts');
+const {createFunctionAdapter,normalizeReplacementEol}=require('../editor/edits.ts');
 const {formulaInput}=require('../editor/notation.ts');
 const {toVscodeSnippet}=require('../core/vscodeSnippet.ts');
 const {scanContext}=require('./context.cjs');
@@ -21,6 +21,7 @@ function create(ctx,status){
   const config=getConfig(doc);
   const custom=v.workspace.isTrusted&&!!(config.snippets.source.trim()||config.snippets.files.some(x=>x.trim()));
   const state=active={doc,config,custom};
+  if(!config.enabled||!config.snippets.enabled)return state;
   state.ready=repo.get(doc,config).then(bundle=>{
    if(repo.isCurrent(bundle))state.bundle=bundle;
    for(const error of bundle.errors)log.appendLine(error);
@@ -45,7 +46,8 @@ function create(ctx,status){
     if(!result)return;
     const from=use?parsed.start:match.replaceStart,to=use?parsed.finish:match.replaceEnd;
     if(from<floor||to>(math?c.mathBounds.inner_end:text.length))return;
-    return {from,to,parts:[result.insert],snippet:result.tabstops.length?toVscodeSnippet(result):undefined};
+    const normalized=normalizeReplacementEol(result,doc.eol);
+    return {from,to,parts:[normalized.insert],snippet:normalized.tabstops.length?toVscodeSnippet(normalized):undefined};
    }catch(error){log.appendLine(String(error));}
   };
   return state;
@@ -72,10 +74,10 @@ function create(ctx,status){
  for(const [name,command] of Object.entries(aliases))register(name,()=>v.commands.executeCommand('ultraSnips.reforge.'+command));
  for(const {command} of ctx.extension.packageJSON.contributes.commands){
   const name=command.slice('ultraSnips.'.length);
-  if(name.startsWith('reforge.')||name in aliases||['find','reloadSnippets','openSettings','toggleEnabled','switchEngine'].includes(name))continue;
+  if(name.startsWith('reforge.')||name in aliases||['find','reloadSnippets','openSettings','toggleEnabled'].includes(name))continue;
   register(name,()=>v.window.showInformationMessage(v.env.language.startsWith('zh')?
-   '此命令仅在经典版中可用。请运行 MathGlide 切换新版与经典版。':
-   'This command requires Classic. Run MathGlide: Switch Reforge / Classic and Reload Window.'));
+   'MathGlide 2 已停用该命令。请在命令面板搜索 MathGlide。':
+   'This command was retired in MathGlide 2. Search the Command Palette for MathGlide.'));
  }
  return load;
 }

@@ -31,7 +31,7 @@ async function main() {
 	const ctx = await esbuild.context({
 		absWorkingDir: __dirname,
 		entryPoints: [
-			path.join(__dirname, 'src/main.cjs')
+			path.join(__dirname, 'src/reforge/extension.cjs')
 		],
 		bundle: true,
 		metafile: true,

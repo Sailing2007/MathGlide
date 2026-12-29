@@ -258,7 +258,7 @@ for(const op of ['fr','slash'])for(const early of [true,false])test('bind denomi
  assert.equal(editor.count,0);
  const plan=await (waiting||fraction.take());
  assert(plan);assert(!fraction.take());
- assert.deepEqual(messages,[true,false]);
+ assert.deepEqual(messages,early?[]:[true,false]);
  const apply=stage(v,'tab',undefined,plan);
  assert.equal(await apply(),'applied');
  assert.equal(doc.text,'$q+\\frac{x_i}{y+1}$');
@@ -286,11 +286,27 @@ for(const action of ['throw','success','switch','move','undo','paste','symbol','
   }
   assert.equal(await fraction.take(),undefined);assert.equal(editor.count,0);
  });
-test('Tab cannot consume a later edit while awaiting refusal',async()=>{
- const {fraction,answer,append}=interrupted();
- append('y');const pending=fraction.take();append('z');answer(false);
- assert.equal(await pending,undefined);
-});
+for(const action of ['plus','prose','letter','cancel','success','throw','undo','switch','move']){
+ test('Tab before fraction response: '+action,async()=>{
+  const {v,editor,doc,fraction,handlers,answer,caret,append}=interrupted();
+  append('y');
+  const plan=fraction.take();
+  const pending=stage(v,'tab',undefined,plan,plan.valid)();
+  if(action==='prose'){caret(8);append('。');}
+  else if(action==='letter')append('z');
+  else if(action==='move')caret(5);
+  else {append('+',action==='undo'?1:undefined);append('z');}
+  if(action==='cancel')fraction.reset();
+  if(action==='switch')handlers.switch();
+  const before=doc.text;
+  assert.equal(editor.count,0);
+  answer(action==='success'?true:action==='throw'?'throw':false);
+  const ok=['plus','prose'].includes(action);
+  assert.equal(await pending==='applied',ok);
+  assert.equal(editor.count,Number(ok));
+  assert.equal(doc.text,ok?'$q+\\frac{x_i}{y}'+(action==='plus'?'+z$':'$。'):before);
+ });
+}
 test('cuts around Markdown code agree with full context, even after language changes',()=>{
  const scanner=createScanner(),markers=['`$unclosed`','`a` and `b`','``x``','\\`a`','`open',
   '```js\n$ { % \\begin{a}\n```','```math\n$x$\n```','```MATH\nx\n```',
@@ -349,10 +365,10 @@ test('explicit empty fraction keeps ordinary slashes literal',()=>{
 });
 test('a single controller owns each keybinding',()=>{
  const {contributes}=require('../../package.json');
- assert.equal(contributes.configuration.properties['ultraSnips.engine'].default,'reforge');
+ assert(!('ultraSnips.engine' in contributes.configuration.properties));
+ assert(!contributes.commands.some(c=>c.command==='ultraSnips.switchEngine'));
  for(const binding of contributes.keybindings){
-  const reforge=JSON.stringify(binding).includes('"ultraSnips.reforge.')||binding.command==='runCommands';
-  assert(binding.when.includes(reforge?'ultraSnips.reforge.':'!ultraSnips.reforge.ready'));
-  if(reforge)assert(!binding.when.includes('!ultraSnips.reforge.ready'));
+  assert(binding.command.startsWith('ultraSnips.reforge.')||binding.command==='runCommands');
+  assert(binding.when.includes('ultraSnips.reforge.ready')||binding.when.includes('inQuickOpen && ultraSnips.reforge.active'));
  }
 });

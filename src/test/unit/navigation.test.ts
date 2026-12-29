@@ -37,26 +37,7 @@ suite("sized delimiters", () => {
 	}
 });
 
-import { PairedBrackets } from "../../editor/pairedBrackets";
-suite("paired brackets inside placeholders", () => {
-	test("follows the pair across expansion, overtyping and deletion", () => {
-		const pairs = new PairedBrackets();
-		const change = (rangeOffset:number, rangeLength:number, text:string) => ({rangeOffset,rangeLength,text});
-		pairs.update([change(0,0,"{}")], "{}", true);
-		pairs.update([change(1,1,"}")], "{}", true, "{}");
-		pairs.update([change(1,0,"abc")], "{abc}", false);
-		assert.ok(pairs.hasClose(4));
-		pairs.update([change(0,1,"")], "abc}", true);
-		assert.ok(!pairs.hasClose(3));
-	});
-	test("ignores snippet braces and handles split pairing", () => {
-		const pairs = new PairedBrackets();
-		pairs.update([{rangeOffset:0,rangeLength:0,text:"{}"}], "{}", false);
-		assert.ok(!pairs.hasClose(1));
-		pairs.update([{rangeOffset:1,rangeLength:0,text:"("},{rangeOffset:1,rangeLength:0,text:")"}], "{()}", true);
-		assert.ok(pairs.hasClose(2));
-		assert.ok(!pairs.hasClose(3));
-	});
+suite("closer boundaries", () => {
 	test("never skips ahead to a later configured closer", () => {
 		const s = "$x)}$";
 		assert.equal(findTabOutTarget(s,2,scanContext(s,2).mathBounds!,new Set(["}"]),true),null);

@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "1.3.55",
+  "version": "2.0.0",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -189,11 +189,6 @@
         "title": "%ultraSnips.format%"
       },
       {
-        "command": "ultraSnips.switchEngine",
-        "title": "%ultraSnips.switchEngine%",
-        "category": "MathGlide"
-      },
-      {
         "command": "ultraSnips.reforge.inline",
         "category": "MathGlide",
         "title": "%ultraSnips.reforge.inline%",
@@ -261,89 +256,7 @@
       }
     ],
     "menus": {
-      "editor/context": [
-        {
-          "command": "ultraSnips.captureTemplate",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && editorHasSelection",
-          "group": "mathglide@2"
-        },
-        {
-          "command": "ultraSnips.replay",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode",
-          "group": "mathglide@3"
-        },
-        {
-          "command": "ultraSnips.insertTemplate",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && !editorHasSelection && !editorHasMultipleSelections",
-          "group": "mathglide@4"
-        },
-        {
-          "command": "ultraSnips.editNotation",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.snippets.compactInput && config.ultraSnips.structureReuse && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode",
-          "group": "mathglide@0"
-        },
-        {
-          "command": "ultraSnips.focus",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput",
-          "group": "mathglide@0"
-        },
-        {
-          "command": "ultraSnips.reshape",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput",
-          "group": "mathglide@0"
-        },
-        {
-          "command": "ultraSnips.revisit",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode",
-          "group": "mathglide@0"
-        },
-        {
-          "command": "ultraSnips.selectMatching",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode",
-          "group": "mathglide@1"
-        }
-      ],
       "commandPalette": [
-        {
-          "command": "ultraSnips.reuse",
-          "when": "false"
-        },
-        {
-          "command": "ultraSnips.captureTemplate",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && editorHasSelection"
-        },
-        {
-          "command": "ultraSnips.insertTemplate",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && !editorHasSelection && !editorHasMultipleSelections"
-        },
-        {
-          "command": "ultraSnips.replay",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode"
-        },
-        {
-          "command": "ultraSnips.clearTemplate",
-          "when": "ultraSnips.supportedDocument"
-        },
-        {
-          "command": "ultraSnips.editNotation",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.snippets.compactInput && config.ultraSnips.structureReuse && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode"
-        },
-        {
-          "command": "ultraSnips.focus",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput"
-        },
-        {
-          "command": "ultraSnips.reshape",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && config.ultraSnips.structureReuse && config.ultraSnips.snippets.compactInput"
-        },
-        {
-          "command": "ultraSnips.revisit",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode"
-        },
-        {
-          "command": "ultraSnips.selectMatching",
-          "when": "ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode"
-        },
         {
           "command": "ultraSnips.addSnippetFile",
           "when": "false"
@@ -354,7 +267,7 @@
         },
         {
           "command": "ultraSnips.expandSnippet",
-          "when": "ultraSnips.selectedNotation"
+          "when": "false"
         },
         {
           "command": "ultraSnips.expandSnippetByKey",
@@ -387,96 +300,62 @@
         {
           "command": "ultraSnips.nestedTab",
           "when": "false"
+        },
+        {
+          "command": "ultraSnips.reuse",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.captureTemplate",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.insertTemplate",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.replay",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.clearTemplate",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.editNotation",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.focus",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.reshape",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.revisit",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.selectMatching",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.nearby",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.clearSuggestionHistory",
+          "when": "false"
+        },
+        {
+          "command": "ultraSnips.format",
+          "when": "false"
         }
       ]
     },
     "keybindings": [
-      {
-        "command": "ultraSnips.focus",
-        "key": "ctrl+alt+;",
-        "mac": "ctrl+;",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && config.ultraSnips.snippets.enabled && config.ultraSnips.snippets.compactInput && !editorReadonly && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.expandSnippet",
-        "key": "tab",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && editorHasSelection && ultraSnips.selectedNotation && !inSnippetMode && !editorReadonly && !editorHasMultipleSelections && !editorTabMovesFocus && !inComposition && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.internal.commitSpace",
-        "key": "space",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && ultraSnips.canCommit && config.ultraSnips.doubleSpace && !inSnippetMode && !inComposition && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.reuse",
-        "key": "ctrl+alt+.",
-        "mac": "ctrl+.",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && editorHasSelection && ultraSnips.inMath && config.ultraSnips.enabled && config.ultraSnips.structureReuse && !editorReadonly && !inSnippetMode && !inComposition && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.nearby",
-        "key": "ctrl+alt+.",
-        "mac": "ctrl+.",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && ultraSnips.inMath && config.ultraSnips.enabled && !editorReadonly && (!editorHasSelection || (inSnippetMode && ultraSnips.liveParameter)) && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.returnToMath",
-        "key": "shift+tab",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && ultraSnips.canReturnToMath && !editorHasSelection && !editorHasMultipleSelections && (!inSnippetMode || !hasPrevTabstop) && !editorTabMovesFocus && !suggestWidgetVisible && !renameInputVisible && config.ultraSnips.enabled && config.ultraSnips.tabOut.enabled && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.tab",
-        "key": "tab",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && !editorTabMovesFocus && config.editor.tabCompletion == off && config.ultraSnips.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.tab",
-        "key": "tab",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && !editorTabMovesFocus && config.editor.tabCompletion == off && config.ultraSnips.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert) && markdown.extension.editor.cursor.inList && !markdown.extension.editor.cursor.inFencedCodeBlock && !markdown.extension.editor.cursor.inMathEnv)",
-        "args": {
-          "markdownList": true
-        }
-      },
-      {
-        "command": "ultraSnips.internal.listEnter",
-        "key": "enter",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && ultraSnips.listContinuation && config.ultraSnips.enabled && !editorHasSelection && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.internal.matrixNewline",
-        "key": "enter",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && ultraSnips.inMatrix && config.ultraSnips.enabled && config.ultraSnips.matrixShortcuts.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.internal.matrixExit",
-        "key": "shift+enter",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !renameInputVisible && ultraSnips.inMatrix && config.ultraSnips.enabled && config.ultraSnips.matrixShortcuts.enabled && ultraSnips.supportedDocument && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.nestedTab",
-        "key": "tab",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && (!editorHasMultipleSelections || (ultraSnips.mirrorOperation && config.ultraSnips.structureReuse)) && !editorTabMovesFocus && !renameInputVisible && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && inSnippetMode && hasNextTabstop && ultraSnips.supportedDocument && config.ultraSnips.enabled && config.ultraSnips.snippets.enabled && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.literalStar",
-        "key": "shift+8",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && !editorReadonly && editorHasSelection && !editorHasMultipleSelections && inSnippetMode && ultraSnips.supportedDocument && config.ultraSnips.enabled && config.ultraSnips.snippets.enabled && (!neovim.init || neovim.mode == insert))"
-      },
-      {
-        "command": "ultraSnips.tab",
-        "key": "tab",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && ultraSnips.visiting && config.ultraSnips.enabled && !inlineSuggestionVisible && !inlineEditIsVisible && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && !editorTabMovesFocus)"
-      },
-      {
-        "command": "ultraSnips.returnToMath",
-        "key": "shift+tab",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && ultraSnips.visiting && config.ultraSnips.enabled && !inlineSuggestionVisible && !inlineEditIsVisible && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && !editorTabMovesFocus)"
-      },
-      {
-        "command": "ultraSnips.internal.stopVisit",
-        "key": "escape",
-        "when": "!ultraSnips.reforge.ready && (editorTextFocus && ultraSnips.visiting && config.ultraSnips.enabled && !inlineSuggestionVisible && !inlineEditIsVisible && !editorReadonly && !editorHasMultipleSelections && !inSnippetMode && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && !findWidgetVisible)"
-      },
       {
         "key": "ctrl+m",
         "command": "runCommands",
@@ -680,7 +559,8 @@
           "maximum": 10,
           "scope": "resource",
           "order": 16,
-          "markdownDescription": "%ultraSnips.snippets.recursionLimitHelp%"
+          "markdownDescription": "%ultraSnips.snippets.recursionLimitHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.snippets.wordDelimiters": {
           "type": "string",
@@ -693,7 +573,8 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "%ultraSnips.doubleSpaceHelp%"
+          "markdownDescription": "%ultraSnips.doubleSpaceHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.structureReuse": {
           "type": "boolean",
@@ -705,7 +586,8 @@
           "type": "boolean",
           "default": true,
           "scope": "window",
-          "markdownDescription": "%ultraSnips.personalizedSuggestionsHelp%"
+          "markdownDescription": "%ultraSnips.personalizedSuggestionsHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.contextualParameters": {
           "type": "boolean",
@@ -733,7 +615,8 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "markdownDescription": "%ultraSnips.nearbyHintsHelp%"
+          "markdownDescription": "%ultraSnips.nearbyHintsHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.snippets.compactInput": {
           "type": "boolean",
@@ -747,7 +630,8 @@
           "default": true,
           "scope": "resource",
           "order": 18,
-          "markdownDescription": "%ultraSnips.snippets.removeTrailingWhitespaceHelp%"
+          "markdownDescription": "%ultraSnips.snippets.removeTrailingWhitespaceHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.forceMathLanguages": {
           "type": "array",
@@ -759,28 +643,32 @@
           ],
           "scope": "resource",
           "order": 20,
-          "markdownDescription": "%ultraSnips.forceMathLanguagesHelp%"
+          "markdownDescription": "%ultraSnips.forceMathLanguagesHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.autoFraction.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "order": 30,
-          "markdownDescription": "%ultraSnips.autoFraction.enabledHelp%"
+          "markdownDescription": "%ultraSnips.autoFraction.enabledHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.autoFraction.symbol": {
           "type": "string",
           "default": "\\frac",
           "scope": "resource",
           "order": 31,
-          "markdownDescription": "%ultraSnips.autoFraction.symbolHelp%"
+          "markdownDescription": "%ultraSnips.autoFraction.symbolHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.autoFraction.breakingCharacters": {
           "type": "string",
           "default": "+-=\\t",
           "scope": "resource",
           "order": 32,
-          "markdownDescription": "%ultraSnips.autoFraction.breakingCharactersHelp%"
+          "markdownDescription": "%ultraSnips.autoFraction.breakingCharactersHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.autoFraction.excludedRegions": {
           "type": "array",
@@ -807,14 +695,16 @@
           ],
           "scope": "resource",
           "order": 33,
-          "markdownDescription": "%ultraSnips.autoFraction.excludedRegionsHelp%"
+          "markdownDescription": "%ultraSnips.autoFraction.excludedRegionsHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.matrixShortcuts.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "order": 40,
-          "markdownDescription": "%ultraSnips.matrixShortcuts.enabledHelp%"
+          "markdownDescription": "%ultraSnips.matrixShortcuts.enabledHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.matrixShortcuts.environments": {
           "type": "array",
@@ -835,7 +725,8 @@
           ],
           "scope": "resource",
           "order": 41,
-          "markdownDescription": "%ultraSnips.matrixShortcuts.environmentsHelp%"
+          "markdownDescription": "%ultraSnips.matrixShortcuts.environmentsHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.matrixShortcuts.macros": {
           "type": "array",
@@ -847,14 +738,16 @@
           ],
           "scope": "resource",
           "order": 42,
-          "markdownDescription": "%ultraSnips.matrixShortcuts.macrosHelp%"
+          "markdownDescription": "%ultraSnips.matrixShortcuts.macrosHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.tabOut.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "order": 50,
-          "markdownDescription": "%ultraSnips.tabOut.enabledHelp%"
+          "markdownDescription": "%ultraSnips.tabOut.enabledHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.tabOut.closingSymbols": {
           "type": "array",
@@ -877,21 +770,24 @@
           ],
           "scope": "resource",
           "order": 51,
-          "markdownDescription": "%ultraSnips.tabOut.closingSymbolsHelp%"
+          "markdownDescription": "%ultraSnips.tabOut.closingSymbolsHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.tabOut.exitEquationOnlyAtEndOfLine": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "order": 52,
-          "markdownDescription": "%ultraSnips.tabOut.exitEquationOnlyAtEndOfLineHelp%"
+          "markdownDescription": "%ultraSnips.tabOut.exitEquationOnlyAtEndOfLineHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.bracketEnlargement.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "order": 60,
-          "markdownDescription": "%ultraSnips.bracketEnlargement.enabledHelp%"
+          "markdownDescription": "%ultraSnips.bracketEnlargement.enabledHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.bracketEnlargement.triggers": {
           "type": "array",
@@ -908,14 +804,16 @@
           ],
           "scope": "resource",
           "order": 61,
-          "markdownDescription": "%ultraSnips.bracketEnlargement.triggersHelp%"
+          "markdownDescription": "%ultraSnips.bracketEnlargement.triggersHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.bracketEnlargement.insertSpaces": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "order": 62,
-          "markdownDescription": "%ultraSnips.bracketEnlargement.insertSpacesHelp%"
+          "markdownDescription": "%ultraSnips.bracketEnlargement.insertSpacesHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.debug": {
           "type": "string",
@@ -932,7 +830,8 @@
             "No logging.",
             "Log each snippet expansion.",
             "Log each expansion with its math mode and enclosing scopes."
-          ]
+          ],
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.fileExtensions": {
           "type": "array",
@@ -948,36 +847,29 @@
           ],
           "scope": "resource",
           "order": 2,
-          "markdownDescription": "%ultraSnips.fileExtensionsHelp%"
+          "markdownDescription": "%ultraSnips.fileExtensionsHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.formatOnInsertLeave": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "%ultraSnips.formatOnInsertLeaveHelp%"
+          "description": "%ultraSnips.formatOnInsertLeaveHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.spaceAfterInlineMath": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "%ultraSnips.spaceAfterInlineMathHelp%"
+          "description": "%ultraSnips.spaceAfterInlineMathHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         },
         "ultraSnips.formatOnMathLeave": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "%ultraSnips.formatOnMathLeaveHelp%"
-        },
-        "ultraSnips.engine": {
-          "type": "string",
-          "enum": [
-            "reforge",
-            "classic"
-          ],
-          "default": "reforge",
-          "scope": "application",
-          "order": 0,
-          "markdownDescription": "%ultraSnips.engineHelp%"
+          "description": "%ultraSnips.formatOnMathLeaveHelp%",
+          "deprecationMessage": "%ultraSnips.retired%"
         }
       }
     },
@@ -1016,8 +908,7 @@
     "release:local": "npm run verify && npm run test:vsix && npm run test:trust",
     "dev:install": "node scripts/install.js",
     "dev:sync": "node scripts/install.js --sync",
-    "test:reforge": "node --test scripts/reforge/core.test.cjs",
-    "test:classic": "node scripts/test-vsix.js --classic"
+    "test:reforge": "node --test scripts/reforge/core.test.cjs"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
