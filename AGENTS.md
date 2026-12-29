@@ -10,12 +10,13 @@
 
 - 五小时额度剩 2% 时暂停，说明已做改动、验证进度和下一步，留给下一轮继续。长任务分段核对剩余额度。
 - 仓库只维护当前正式插件。旧实现从 Git 历史找回。不要保留并行引擎、旧版专属测试、研究原型、个人笔记、日志或安装包。当前原包只在本机 Current 中保留一份。
-- [唯一入口](src/reforge/extension.cjs)负责按键和上下文。共享词库和解析器由 [library.cjs](src/reforge/library.cjs) 调用。仅显式操作写入，参数提示、范围和短消息共用底栏，避免与诊断冲突。自定义词库替代内置触发器，受限工作区禁止执行自定义代码。
+- [唯一入口](src/reforge/extension.cjs)负责按键和上下文。共享词库和解析器由 [library.cjs](src/reforge/library.cjs) 调用。仅显式操作展开，参数提示、范围和短消息共用底栏，避免与诊断冲突。自定义词库替代内置触发器，受限工作区禁止执行自定义代码。
+- [中文间距](src/reforge/spacing.cjs)复用当前光标的行内公式边界，前后共用 ultraSnips.spaceAfterInlineMath。只补刚编辑公式前的汉字间距和退出后新输入汉字的间距。保护输入法组合、标点、撤销和已有文档，不做全文整理。与 Tab 重试共用提交，避免竞争。
 - [事务](src/reforge/transaction.cjs)按操作时的源码、选区、文档版本提交。分母先到时，Tab 立即确定边界。仅在宿主明确拒绝后，逐次核实单处追加、原操作数及光标，再计划一次。未知结果、撤销、替换、多选、切换编辑器不重放。详见[架构](docs/ARCHITECTURE.zh-CN.md)与[输入语言](docs/INPUT_LANGUAGE.zh-CN.md)。
-- 维护 [中](README.zh-CN.md)英文指南及 package.nls*.json。保留扩展 ID 和可用命令别名，停用设置须明确标记。勿把未迁移能力写入使用指南。
+- 维护 [中](README.zh-CN.md)英文指南及 package.nls*.json。保留扩展 ID 和可用命令别名，停用设置须明确标记。首页面向首次使用者，贡献指南面向外部开发者。只说明已验证的能力，不在公开指南中加入个人维护流程。
 
 ## 验证与交付
 
-- Node.js 24，首次 npm ci --ignore-scripts。npm run verify 检查新版、共享单测、检索、类型、lint 和打包。输入变动跑 npm run release:local 及 node scripts/reforge/desktop.cjs regression continuation stress。按需跑 library、lint、combined。核对源码和光标，说明未验证和偏差。
-- 本机与公开 main 默认同步，当前指令优先。依照[维护说明](docs/MAINTENANCE.zh-CN.md)按兼容性选 major、minor 或 patch，每次安装只升一次。核对差异和待推提交，仅提交本次文件及版本锁。干净工作区运行 npm run dev:sync，核对本机、原包和远端，提醒保存后重载。若仅推送失败，核对后只重试推送。纯文档可直接提交推送。
+- Node.js 24，首次 npm ci --ignore-scripts。npm run verify 检查新版、共享单测、检索、类型、lint 和打包。输入变动跑 npm run release:local 及 node scripts/reforge/desktop.cjs regression continuation stress spacing。按需跑 library、lint、combined。核对源码和光标，说明未验证和偏差。
+- 本机与公开 main 默认同步，当前指令优先。破坏兼容性用 major，兼容新增用 minor，修复用 patch。每次安装只执行一次 npm version <级别> --no-git-tag-version。核对差异和待推提交，仅提交本次文件及版本锁。干净工作区运行 npm run dev:sync，核对本机、原包和远端，提醒保存后重载。若仅推送失败，核对后只重试推送。纯文档可直接提交推送。
 - 商店只在维护者明确要求时发布。核对商店版本、已装版本和唯一 Current/mathglide.vsix，只上传试用一致且高于商店的原包，不临时重打包。CI 不发布。

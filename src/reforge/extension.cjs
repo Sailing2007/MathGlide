@@ -5,6 +5,7 @@ exports.activate=ctx=>{
  const status=create(v,ctx);
  const {create:library,proseTrigger}=require('./library.cjs');
  const load=library(ctx,status);
+ const spacing=require('./spacing.cjs').create(v,ctx);
  const fraction=require('./denominator.cjs').create(v,ctx,visible=>{
   status.preview(visible?'分母已输入 · Tab 确认分式 · 移动取消':'');
   void v.commands.executeCommand('setContext','ultraSnips.reforge.denominator',visible);
@@ -15,7 +16,7 @@ exports.activate=ctx=>{
  let enabled=false,prose=false,trigger=false,cache;
  function scope(){
   const e=v.window.activeTextEditor;
-  let next=false,canInsert=false,canExpand=false,help='';
+  let next=false,canInsert=false,canExpand=false,help='',bounds,spacingText;
   if(cache?.editor!==e){status.clear();clearScan();}
   if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
      e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
@@ -26,6 +27,8 @@ exports.activate=ctx=>{
     const text=d.getText();
     if(text.length<=250000){
      const c=scanContext(text,d.offsetAt(p),{language:d.languageId==='latex'?'latex':'markdown'});
+     bounds=c.mathBounds;
+     if(config.spaceAfterInlineMath)spacingText=text;
      canInsert=c.kind==='text'&&!c.mathBounds&&!c.comment&&!c.inlineCode&&!c.codeBlock;
      next=!!c.mathBounds?.closed&&!c.comment&&!c.codeBlock&&!c.inlineCode&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
      canExpand=canInsert&&config.snippets.enabled&&proseTrigger(text,d.offsetAt(p));
@@ -33,6 +36,7 @@ exports.activate=ctx=>{
     }
    }
   }
+  spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText);
   status.guide(help);
   if(trigger!==canExpand){trigger=canExpand;void v.commands.executeCommand('setContext','ultraSnips.reforge.proseTrigger',trigger);}
   if(canInsert!==prose){prose=canInsert;void v.commands.executeCommand('setContext','ultraSnips.reforge.prose',canInsert);}
@@ -40,7 +44,7 @@ exports.activate=ctx=>{
  }
  scope();
  ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(scope),
-  v.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('ultraSnips')){cache=undefined;fraction.reset();scope();}}),
+  v.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('ultraSnips')){cache=undefined;fraction.reset();spacing.reset();scope();}}),
   v.window.onDidChangeTextEditorSelection(e=>{if(e.textEditor===v.window.activeTextEditor)scope();}),
   // Content events can still carry the previous caret. Avoid toggling the
   // key context at that stale position while a selection update is pending.
@@ -89,8 +93,10 @@ exports.activate=ctx=>{
  }));
  const typeSlash=()=>v.commands.executeCommand('type',{text:'/'});
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.literal',typeSlash));
+ let request=0;
  for(const op of ['write','fr','rt','alter','slash','tab']){
   ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.'+op,async()=>{
+   const id=++request;
    if(op==='slash'&&!fast)return typeSlash();
    let continuation;
    if(op==='tab'&&fraction.offered){
@@ -109,13 +115,13 @@ exports.activate=ctx=>{
     if(editor!==v.window.activeTextEditor||document.version!==version||!selection.isEqual(editor.selection)||
        editor.selections.length!==1||state!==load(document))return false;
    }
-   const commit=stage(v,op,ticket,continuation,continuation?.valid,useLibrary?state:undefined);clear();
+   const commit=stage(v,op,ticket,continuation,continuation?.valid,useLibrary?state:undefined,spacing);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
    if(!commit&&op==='slash')return typeSlash();
    if(!commit&&op==='tab')return v.commands.executeCommand('tab');
    const result=!commit?'unsupported':op==='fr'||op==='slash'?await fraction.run(op,commit):await commit();
-   if(result==='refused'&&fraction.offered){
+   if(result==='refused'&&(fraction.offered||id!==request)){
     return false;
    }
    if(result!=='applied')status.message(result==='unknown'?

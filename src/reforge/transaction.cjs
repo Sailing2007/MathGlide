@@ -1,7 +1,7 @@
 'use strict';
 // R02–03, R11. A plan is tied to the original editor and selection. Unknown outcomes never authorize a second edit.
 const {prepare,rewrite}=require('./core.cjs');
-function stage(v,op,ticket,item,valid=()=>true,library){
+function stage(v,op,ticket,item,valid=()=>true,library,spacing){
  const editor=v.window.activeTextEditor;
  if(!editor||editor.selections.length!==1)return;
  const doc=editor.document,{version,languageId}=doc,text=doc.getText();
@@ -34,9 +34,36 @@ function stage(v,op,ticket,item,valid=()=>true,library){
     else invalid=true;
    })
   ];
+  if(v.window.onDidChangeTextEditorSelection){
+   let last=to;
+   subs.push(v.window.onDidChangeTextEditorSelection(e=>{
+    if(e.textEditor!==editor||invalid)return;
+    const [sel]=e.selections;
+    if(e.selections.length!==1||!sel.isEmpty){invalid=true;return;}
+    const pos=doc.offsetAt(sel.active);
+    // Batched notifications can lag behind several appends. Allow only
+    // forward positions within the journal, then verify the final caret.
+    if(pos<last||pos>to+math.length+1+prose.length)invalid=true;
+    last=pos;
+   }));
+  }
+  if(v.workspace.onDidChangeConfiguration)subs.push(v.workspace.onDidChangeConfiguration(e=>{
+   if(e.affectsConfiguration('ultraSnips',doc))invalid=true;
+  }));
+  const release=spacing?.hold(editor);
   return {
-   dispose(){for(const sub of subs)sub.dispose();},
+   dispose(){for(const sub of subs)sub.dispose();release?.();},
    async finish(){
+    // Only a rejected edit pays this cost. Keep observing the original
+    // boundary through the burst, including the move across the closing $.
+    // Never spend the single retry while the document keeps changing.
+    for(let n=0;n<4;n++){
+     if(invalid||!live()||!valid())return 'unknown';
+     const before=revision;
+     await new Promise(resolve=>setTimeout(resolve,24));
+     if(before===revision)break;
+     if(n===3)return 'unknown';
+    }
     if(invalid||!(math||prose)||!valid()||!live()||doc.version!==revision||editor.selections.length!==1)return 'unknown';
     const pos=doc.offsetAt(editor.selection.active);
     if(doc.offsetAt(editor.selection.anchor)!==pos||
@@ -50,9 +77,17 @@ function stage(v,op,ticket,item,valid=()=>true,library){
        fresh.parts.join('')!==insert)return 'unknown';
     const range=new v.Range(doc.positionAt(from),doc.positionAt(to));
     try{
-     const accepted=await editor.edit(b=>b.replace(range,insert));
+     const at=to+math.length+1;
+     const {left,right}=spacing?.gaps(editor,at,prose)??{};
+     const prefix=left===undefined?current.slice(0,from):current.slice(0,left)+' '+current.slice(left,from);
+     const suffix=right?current.slice(to,at)+' '+current.slice(at):current.slice(to);
+     const accepted=await editor.edit(b=>{
+      b.replace(range,insert);
+      if(left!==undefined)b.insert(doc.positionAt(left),' ');
+      if(right)b.insert(doc.positionAt(at),' ');
+     });
      if(accepted&&live()&&doc.version===revision+1&&
-        doc.getText()===current.slice(0,from)+insert+current.slice(to))return 'applied';
+        doc.getText()===prefix+insert+suffix)return 'applied';
     }catch{}
     return 'unknown';
    }
@@ -65,30 +100,30 @@ function stage(v,op,ticket,item,valid=()=>true,library){
   if(!valid()||!live()||doc.version!==version||doc.getText()!==text||editor.selections.length!==1||
      doc.offsetAt(editor.selection.anchor)!==anchor||doc.offsetAt(editor.selection.active)!==active)return 'stale';
   const range=new v.Range(doc.positionAt(from),doc.positionAt(to));
-  let exit=watchExit();
-  if(op==='tab'&&item?.ready){
-   // The first edit may still succeed. Only an explicit refusal permits
-   // this Tab to replace the captured numerator and denominator.
-   let result;
-   try{result=await item.ready;}finally{exit?.dispose();}
-   if(result!=='refused'||!valid()||!live())return 'unknown';
-   if(doc.version!==version)return exit?exit.finish():'stale';
-   if(editor.selections.length!==1||doc.offsetAt(editor.selection.anchor)!==anchor||
-      doc.offsetAt(editor.selection.active)!==active||doc.getText()!==text)return 'stale';
-   exit=watchExit();
-  }
+  const exit=watchExit();
   let ok;
   try{
-   if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range);
-   else if(!change.target&&(parts.includes(null)||anchor!==active)){
-    const snippet=new v.SnippetString();
-    for(const part of parts)part===null?snippet.appendTabstop():snippet.appendText(part);
-    snippet.appendTabstop(0);
-    ok=await editor.insertSnippet(snippet,range);
-   }else ok=await editor.edit(b=>b.replace(range,insert));
-  }catch{ok=undefined;}finally{exit?.dispose();}
-  if(ok===false&&(op==='fr'||op==='slash'))return 'refused';
-  if(ok===false&&exit)return exit.finish();
+   if(op==='tab'&&item?.ready){
+    // The first edit may still succeed. Only an explicit refusal permits
+    // this Tab to replace the captured numerator and denominator.
+    const result=await item.ready;
+    if(result!=='refused'||!valid()||!live())return 'unknown';
+    if(doc.version!==version)return exit?await exit.finish():'stale';
+    if(editor.selections.length!==1||doc.offsetAt(editor.selection.anchor)!==anchor||
+       doc.offsetAt(editor.selection.active)!==active||doc.getText()!==text)return 'stale';
+   }
+   try{
+    if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range);
+    else if(!change.target&&(parts.includes(null)||anchor!==active)){
+     const snippet=new v.SnippetString();
+     for(const part of parts)part===null?snippet.appendTabstop():snippet.appendText(part);
+     snippet.appendTabstop(0);
+     ok=await editor.insertSnippet(snippet,range);
+    }else ok=await editor.edit(b=>b.replace(range,insert));
+   }catch{ok=undefined;}
+   if(ok===false&&(op==='fr'||op==='slash'))return 'refused';
+   if(ok===false&&exit)return await exit.finish();
+  }finally{exit?.dispose();}
   if(!live())return 'unknown';
   const actual=doc.getText();
   if(actual===after&&doc.version===version+1&&ok){

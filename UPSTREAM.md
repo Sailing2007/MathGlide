@@ -5,9 +5,8 @@ This extension ports typing and snippet behavior from
 licensed under the MIT License (see `src/upstream/LICENSE.md`).
 
 The bundled snippet variables and macro catalogue come from version 1.13.1,
-commit `ee9f3ee05e98e8144a56f74e8f218eda47bcccea`. Snippet matching, context
-detection, auto-fraction, matrix shortcuts, tab-out, and bracket enlargement are
-adapted for VS Code, which handles editing, placeholders, and undo.
+commit `ee9f3ee05e98e8144a56f74e8f218eda47bcccea`. MathGlide adapts snippet matching and
+context detection for VS Code. VS Code handles editing, placeholders and undo.
 
 ## Differences from upstream
 
@@ -20,8 +19,6 @@ them, not all.
   argument; an object without `arguments` matches every argument.
 - `dm` keeps this port's behavior. Upstream 1.13.2 changed how leading newlines
   and blockquotes are handled; that change is not included.
-- File types are configurable with `ultraSnips.fileExtensions` (default `.tex`,
-  `.md`, and `.qmd`), including files with other VS Code language IDs.
 - `im` omits the empty groups that Obsidian inserts to avoid preview flicker.
 - Concealment, previews, file watching, Vim support, and Obsidian-specific
   features such as Excalidraw do not apply to VS Code and are not ported.

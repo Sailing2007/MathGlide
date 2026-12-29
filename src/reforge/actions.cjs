@@ -84,11 +84,20 @@ function choices(text,anchor,active,lang='markdown',back){
 function move(key,title,p){return {key,title,a:p,b:p,kind:'移动'};}
 function jump(s,key,cycle=false){
  const {text,active,anchor,lang,items,prev}=s;
- if(active!==anchor)return;
+ if(active!==anchor||text.length>250000)return;
+ if(key==='backward'&&prev?.key==='l'&&prev.anchor<active)
+  return move(key,'退回结构位置',prev.anchor);
+ if(key==='l'&&!cycle){
+  const c=scanContext(text,active,{language:lang==='latex'?'latex':'markdown'});
+  const b=c.mathBounds;
+  if(c.kind==='inlineMath'&&b?.closed&&active===b.inner_end&&b.inner_start<active&&
+     !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)
+   return move('l','回到正文',b.outer_end);
+ }
  const t=scope(text,active,lang)?.tree;
  if(!t)return;
  if(key==='backward'){
-  const target=prev?.key==='l'&&prev.anchor<active?prev.anchor:stops(t,text,active).reverse;
+  const target=stops(t,text,active).reverse;
   if(target!==undefined&&target<active)return move(key,'退回结构位置',target);
   return;
  }

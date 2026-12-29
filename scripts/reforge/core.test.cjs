@@ -372,3 +372,117 @@ test('a single controller owns each keybinding',()=>{
   assert(binding.when.includes('ultraSnips.reforge.ready')||binding.when.includes('inQuickOpen && ultraSnips.reforge.active'));
  }
 });
+for(const outcome of ['append','move-back','undo','switch','multi','replace']){
+ test('only retry after a stable continuation: '+outcome,async()=>{
+  const {v,editor,doc}=setup();
+  doc.text='$fr a b$';
+  const handlers={};
+  const listen=name=>cb=>{
+   handlers[name]=cb;
+   return {dispose(){delete handlers[name];}};
+  };
+  v.window.onDidChangeActiveTextEditor=listen('switch');
+  v.window.onDidChangeTextEditorSelection=listen('select');
+  v.workspace={onDidChangeTextDocument:listen('change')};
+  const caret=pos=>{
+   editor.selection={active:pos,anchor:pos,isEmpty:true};
+   editor.selections=[editor.selection];
+   handlers.select?.({textEditor:editor,selections:editor.selections});
+  };
+  caret(7);
+  const type=(text,reason,length=0)=>{
+   const at=editor.selection.active-length;
+   doc.text=doc.text.slice(0,at)+text+doc.text.slice(at+length);
+   doc.version++;
+   handlers.change?.({document:doc,reason,contentChanges:[{rangeOffset:at,rangeLength:length,text}]});
+   caret(at+text.length);
+  };
+  editor.edit=async fn=>{
+   if(editor.count++===0){type('+');return false;}
+   fn({replace:(_,s)=>{doc.text='$'+s+doc.text.slice(7);doc.version++;}});
+   return true;
+  };
+  const pending=stage(v,'tab')();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(editor.count,1);
+  if(outcome==='switch')handlers.switch();
+  if(outcome==='multi')handlers.select({textEditor:editor,selections:[editor.selection,editor.selection]});
+  if(outcome==='move-back'){caret(1);caret(8);}
+  type('z',outcome==='undo'?1:undefined,outcome==='replace'?1:0);
+  caret(editor.selection.active+1);
+  type('。');
+  const before=doc.text;
+  const ok=outcome==='append';
+  assert.equal(await pending,ok?'applied':'unknown');
+  assert.equal(doc.text,ok?'$\\frac{a}{b}+z$。':before);
+  assert.equal(editor.count,ok?2:1);
+  assert.deepEqual(handlers,{});
+ });
+}
+test('delayed denominator caret updates must move forward and reach the exact end',async()=>{
+ const {handlers,editor,doc,fraction,answer,done,caret}=interrupted();
+ for(const text of 'y+1'){
+  const at=doc.text.length-1;
+  doc.text=doc.text.slice(0,at)+text+'$';doc.version++;
+  handlers.change({document:doc,contentChanges:[{text,rangeLength:0,rangeOffset:at}]});
+ }
+ caret(7);caret(8);caret(9);
+ answer(false);await done;
+ assert(fraction.take());
+ assert.equal(editor.count,0);
+});
+test('advance exits only confirmed inline math and preserves the return point',()=>{
+ const {jump}=require('../../src/reforge/actions.cjs');
+ for(const [raw,want] of [['$x|$',3],['\\(x|\\)',5],['$$x|$$',undefined],['`$x|$`',undefined],['$x|',undefined]]){
+  const active=raw.indexOf('|'),text=raw.replace('|','');
+  const s={text,active,anchor:active,lang:'markdown',items:[]};
+  assert.equal(jump(s,'l')?.b,want);
+  if(want)assert.equal(jump({...s,active:want,anchor:want,prev:{key:'l',anchor:active}},'backward').b,active);
+ }
+});
+test('a refused Tab and Chinese on both sides share one retry',async()=>{
+ const {v,editor,doc}=setup();
+ const changes=new Set();
+ const noop=()=>({dispose(){}});
+ v.window.onDidChangeActiveTextEditor=noop;
+ v.workspace={onDidChangeTextDocument:cb=>{changes.add(cb);return {dispose:()=>changes.delete(cb)};}};
+ v.Range=class{constructor(a,b){this.a=a;this.b=b;}};
+ const ctx={subscriptions:[]};
+ const spacing=require('../../src/reforge/spacing.cjs').create(v,ctx);
+ doc.text='故$fr a $';
+ function caret(at){
+  editor.selection={active:at,anchor:at,isEmpty:true};editor.selections=[editor.selection];
+  const {mathBounds}=require('../../src/reforge/context.cjs').scanContext(doc.text,at,{language:'markdown'});
+  spacing.track(editor,at,mathBounds,doc.text);
+ }
+ function type(at,text){
+  doc.text=doc.text.slice(0,at)+text+doc.text.slice(at);doc.version++;
+  for(const cb of changes)cb({document:doc,contentChanges:[{rangeOffset:at,rangeLength:0,text}]});
+  caret(at+text.length);
+ }
+ type(7,'b');
+ editor.edit=async fn=>{
+  if(++editor.count===1){caret(9);type(9,'成立');return false;}
+  const edits=[];
+  fn({replace:(r,t)=>edits.push([r.a,r.b,t]),insert:(at,t)=>edits.push([at,at,t])});
+  for(const [a,b,t] of edits.sort((x,y)=>y[0]-x[0]))doc.text=doc.text.slice(0,a)+t+doc.text.slice(b);
+  doc.version++;
+  return true;
+ };
+ const run=stage(v,'tab',undefined,undefined,undefined,undefined,spacing);
+ assert.equal(await run(),'applied');
+ assert.equal(doc.text,'故 $\\frac{a}{b}$ 成立');
+ assert.equal(editor.count,2);
+ for(const sub of ctx.subscriptions)sub.dispose();
+});
+for(const op of ['fr','slash'])test('refusal before queued denominator delta: '+op,async()=>{
+ const {v,doc,answer,append,fraction,done}=interrupted(op);
+ answer(false);
+ await new Promise(resolve=>setImmediate(resolve));
+ append('y');
+ const plan=fraction.take();
+ assert(plan);
+ assert.equal(await stage(v,'tab',undefined,plan,plan.valid)(),'applied');
+ assert.equal(await done,'refused');
+ assert.equal(doc.text,'$q+\\frac{x_i}{y}$');
+});

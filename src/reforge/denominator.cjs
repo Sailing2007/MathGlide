@@ -14,8 +14,13 @@ function create(v,ctx,show=()=>{}){
  ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(reset),
   v.window.onDidChangeTextEditorSelection(e=>{
    const p=pending;
-   if(p&&e.textEditor===p.editor&&(e.selections.length!==1||!e.selections[0].isEmpty||
-      p.doc.offsetAt(e.selections[0].active)!==p.split+p.tail.length))reset();
+   if(!p||e.textEditor!==p.editor)return;
+   if(e.selections.length!==1||!e.selections[0].isEmpty)return reset();
+   // Several document events may arrive before their forward caret updates.
+   // Tab still requires the exact final selection and source.
+   const at=p.doc.offsetAt(e.selections[0].active);
+   if(at<p.last||at>p.split+p.tail.length)return reset();
+   p.last=at;
   }),
   v.workspace.onDidChangeTextDocument(e=>{
    const p=pending;
@@ -31,9 +36,13 @@ function create(v,ctx,show=()=>{}){
   if(!editor.selection.isEmpty)return commit();
   const doc=editor.document,split=doc.offsetAt(editor.selection.active),source=doc.getText();
   if(source[split]!=='$'||source[split+1]==='$'||source[split-1]==='$')return commit();
-  const p=pending={editor,doc,source,split,op,lang:doc.languageId,tail:'',version:doc.version};
-  p.done=commit().then(result=>{
+  const p=pending={editor,doc,source,split,last:split,op,lang:doc.languageId,tail:'',version:doc.version};
+  p.done=commit().then(async result=>{
    p.result=result;
+   // The version refusal and the document delta travel separately. Keep
+   // the original split for one delivery window, never infer a missing key.
+   if(result==='refused'&&pending===p&&!p.tail)
+    await new Promise(resolve=>setTimeout(resolve,24));
    if(pending===p){
     if(result!=='refused'||!p.tail)reset();
     else {p.visible=true;show(true);}

@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 
 export interface LatexSuiteConfig {
+	spaceAfterInlineMath:boolean;
 	structureReuse:boolean;
 	contextualParameters:boolean;
 	parameterHints: "auto"|"statusBar"|"off";
@@ -22,6 +23,7 @@ export function getConfig(document: vscode.TextDocument): LatexSuiteConfig {
 	const config = vscode.workspace.getConfiguration("ultraSnips", document);
 	return {
 		enabled: config.get("enabled", true),
+		spaceAfterInlineMath:config.get("spaceAfterInlineMath",true),
 		structureReuse:config.get("structureReuse",true),
 		contextualParameters:config.get("contextualParameters",true),
 		parameterHints:config.get("parameterHints","auto"),

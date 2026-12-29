@@ -1,45 +1,78 @@
 # MathGlide
 
-**English** · [简体中文](https://github.com/Sailing2007/MathGlide/blob/main/README.zh-CN.md)
+[![Verify](https://github.com/Sailing2007/MathGlide/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Sailing2007/MathGlide/actions/workflows/verify.yml)
+[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [简体中文](https://github.com/Sailing2007/MathGlide/blob/main/README.zh-CN.md)
 
-[Marketplace](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [Source](https://github.com/Sailing2007/MathGlide) · [Report an issue](https://github.com/Sailing2007/MathGlide/issues) · [Contribute](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md) · [MIT license](https://github.com/Sailing2007/MathGlide/blob/main/LICENSE)
+Write and edit LaTeX in **Markdown, Quarto and LaTeX** files in VS Code.
 
-## MathGlide 2
+Type `sum i=1 n aji/bji` inside a formula and press <kbd>Tab</kbd>.
 
-Write standard LaTeX in Markdown, Quarto and LaTeX files in desktop VS Code. Expand shorthand on demand and edit formulas you typed, pasted or reopened.
+```latex
+\sum_{i=1}^{n} \frac{a_{i}}{b_{i}}
+```
 
-### Write and revise a formula
+Keep typing at the end of the sum. You can also reopen the file, select a term and wrap it in a square root. MathGlide reads the LaTeX in your document, so the same edits work on handwritten and pasted formulas.
 
-1. In Markdown, press **Ctrl+M** or type `im` and press Tab. On a blank line, `dm` and Tab starts a display equation.
-2. Type `xjik2` and press **Tab** to get `x_{i}^{2}`. Press **Ctrl+/**, type `y+1`, press **Tab**, then type `+z`. Press **Right** and type a period. The result is `$\frac{x_{i}^{2}}{y+1}+z$.`.
-3. For a single expansion use `fr xjik2 rt yjj` and Tab. Try `prob A B`, `sqrt 3 x` or `x jij k2` with Tab to use the shared vocabulary. Run **MathGlide: Find snippet** from the Command Palette to search it.
+## Install
 
-| Task | Keys |
-| --- | --- |
-| Empty fraction | `//` then Tab, or `fr` then Tab |
-| Move between snippet fields or expand inside one | Tab / Shift+Tab, or Ctrl+; to expand |
-| Wrap in a square root, unwrap it or change a fraction to a binomial | Ctrl+R, then Ctrl+. to unwrap or transform |
-| Preview an edit to existing LaTeX | Ctrl+J, Left / Right to adjust range, Space to compose, Enter to apply, Esc to cancel |
-| Move forward or find an empty argument | Ctrl+L or Ctrl+O. Add Shift to go back |
-| Toggle slash fractions for this window | Ctrl+Shift+/. Use Alt+/ for a literal slash while enabled |
+Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-With VSCode Neovim in Insert mode use **Ctrl+Alt** (Control+Option on Mac) with M, J, R, L and O. The status bar shows parameter roles and previews. If a fraction cannot be inserted before the denominator arrives, Tab confirms the pending fraction and Esc cancels it. Check the source if the editor reports that the document changed.
+This guide covers **2.1** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
-### Common inputs
+## Write your first equation
 
-Inside math, type a row from the left column and press Tab. Spaces separate arguments. You can fill missing arguments after expansion.
+Open a Markdown file and type `Let ` with a trailing space.
+
+1. Type `im` and press <kbd>Tab</kbd> to put the cursor between two dollar signs.
+2. Type `fr xjik2 rt yjj` and press <kbd>Tab</kbd>. Here `fr` takes two arguments. The second is itself a square root, `rt yjj`.
+3. Type `+z`, press <kbd>Right</kbd> to leave math and type a period.
+
+```markdown
+Let $\frac{x_{i}^{2}}{\sqrt{y_{j}}}+z$.
+```
+
+Prefer to build a fraction as you go? Type `x`, press **Ctrl+/**, type `y+1` and press **Tab**. Continue with `+z` to get `\frac{x}{y+1}+z`. A plain slash stays literal by default.
+
+## Shorthand
+
+Use spaces to separate arguments. Press **Tab** to expand.
 
 | Input | LaTeX |
 | --- | --- |
+| `xjik2` | `x_{i}^{2}` |
 | `;;a+b=g` | `\alpha+\beta=\gamma` |
-| `fr xjik2 rt yjj` | `\frac{x_{i}^{2}}{\sqrt{y_{j}}}` |
 | `sqrt 3 x` | `\sqrt[3]{x}` |
 | `prob A B` | `\Pr\left(A\mid B\right)` |
+| `int 0 1 dt/1+t^2` | `\int_{0}^{1} \frac{dt}{1+t^2}` |
+| `pm a b c d` | `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` |
 
-Search Settings for `@ext:zhengze.mathglide`. Set `ultraSnips.parameterHints` to `off` to hide parameter hints. Custom snippet collections replace bundled triggers in trusted workspaces. Review sources first because snippets can execute JavaScript.
+Run **MathGlide: Find snippet** from the Command Palette to search by name. For an empty fraction, use `//` and **Tab**. Move between fields with **Tab** and **Shift+Tab**, or expand shorthand inside a field with **Ctrl+;**.
 
-### Installation and upgrades
+## Edit an existing formula
 
-The main branch uses Reforge under the same extension ID, `zhengze.mathglide`. See [Contributing](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md) for local builds. Save your files and run **Developer: Reload Window** after installing. The Marketplace release may lag behind main.
+Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a larger edit, press **Ctrl+J**. Use **Right** to widen the range, **Left** to step back and **Space** to combine actions. **Enter** applies the preview. **Esc** cancels it.
 
-When upgrading from 1.x, use Tab for explicit expansion. Slash is literal by default. Automatic formatting, matrix-specific navigation and edit replay are unavailable. Review custom keybindings that depend on earlier context keys in Keyboard Shortcuts. Existing documents need no conversion.
+| Action | Keys |
+| --- | --- |
+| Start inline or display math | **Ctrl+M** or `im` + **Tab**, `dm` + **Tab** on a blank line |
+| Advance through a formula or leave inline math at its end | **Ctrl+L** |
+| Find the next empty argument | **Ctrl+O** |
+| Move in reverse | Add **Shift** to either movement |
+| Unwrap a square root or switch between a fraction and a binomial | **Ctrl+.** |
+| Toggle slash fractions for this window | **Ctrl+Shift+/**, then **Alt+/** for a literal slash |
+
+On macOS, Ctrl means Control. With VSCode Neovim in Insert mode, use **Ctrl+Alt** (Control+Option on Mac) with M, J, R, L and O.
+
+## Settings
+
+Search Settings for `@ext:zhengze.mathglide`.
+
+- `ultraSnips.parameterHints` shows the current argument in the status bar. Set it to `off` to hide hints.
+- `ultraSnips.spaceAfterInlineMath` separates adjacent Han characters and inline math in Markdown and Quarto. It also handles Chinese text entered after leaving the formula.
+- `ultraSnips.snippets.files` sets a custom collection in place of bundled triggers. Review these files before trusting them. They can run JavaScript. Restricted Mode uses the bundled collection.
+
+## Contributing
+
+[Report a bug](https://github.com/Sailing2007/MathGlide/issues/new) with the starting text, cursor position and keys you pressed. See the [contributing guide](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md) to run the extension and tests.
+
+[MIT](https://github.com/Sailing2007/MathGlide/blob/main/LICENSE) · Adapted from [Obsidian LaTeX Suite](https://github.com/artisticat1/obsidian-latex-suite). See [upstream credits](https://github.com/Sailing2007/MathGlide/blob/main/UPSTREAM.md) and [third-party notices](https://github.com/Sailing2007/MathGlide/blob/main/THIRD_PARTY_NOTICES.md).

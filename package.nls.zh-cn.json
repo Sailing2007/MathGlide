@@ -63,7 +63,7 @@
   "ultraSnips.debugHelp": "在 MathGlide 输出面板记录片段匹配信息。",
   "ultraSnips.fileExtensionsHelp": "启用输入快捷方式的文件扩展名。忽略大小写和开头的点。空列表禁用全部类型。未命名的 Markdown 和 LaTeX 文档分别使用 .md 和 .tex。",
   "ultraSnips.formatOnInsertLeaveHelp": "在可信工作区使用 VSCode Neovim 时，离开插入模式后整理当前编辑的公式。",
-  "ultraSnips.spaceAfterInlineMathHelp": "开启离开公式整理时，Tab 退出 Markdown 或 Quarto 的行内 $…$ 后，遇到已有或紧接着输入的汉字、字母、数字时补一个空格。标点、空白和行尾不补。",
+  "ultraSnips.spaceAfterInlineMathHelp": "在 Markdown 和 Quarto 中，自动分隔汉字和刚编辑的行内公式。退出后再输入汉字也会补空格。",
   "ultraSnips.formatOnMathLeaveHelp": "光标离开刚编辑过的数学公式时自动整理。无需 Neovim。",
   "ultraSnips.reforge.inline": "插入行内公式",
   "ultraSnips.reforge.write": "展开数学短写",

@@ -1,45 +1,79 @@
 # MathGlide
 
-[English](https://github.com/Sailing2007/MathGlide#readme) · **简体中文**
+[![验证](https://github.com/Sailing2007/MathGlide/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Sailing2007/MathGlide/actions/workflows/verify.yml)
+[VS Code 扩展商店](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [English](README.md)
 
-[商店](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [源码](https://github.com/Sailing2007/MathGlide/tree/main/src) · [反馈](https://github.com/Sailing2007/MathGlide/issues) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
+在 VS Code 的 **Markdown、Quarto 和 LaTeX** 文件中输入、修改数学公式。
 
-## MathGlide 2
+在公式里写 `sum i=1 n aji/bji`，按一次 <kbd>Tab</kbd>。
 
-在桌面 VS Code 的 Markdown、Quarto 和 LaTeX 文件里写数学。短写经确认后变成可直接修改的标准 LaTeX。结构操作也能用于手写、粘贴或重新打开的公式。
+```latex
+\sum_{i=1}^{n} \frac{a_{i}}{b_{i}}
+```
 
-### 写一段，再接着改
+光标停在求和项后，可以接着推导。明天再打开文件，仍能选中一项加根号、改分母或找空参数。MathGlide 直接读取文档里的 LaTeX，手写和粘贴的公式也能改。
 
-1. 在 Markdown 正文按 **Control + M** 或输入 `im` 后按 Tab。空行输入 `dm` 后按 Tab 可进入独立公式。
-2. 写 `xjik2`，按 **Tab** 得到 `x_{i}^{2}`。按 **Control + /**，写 `y+1`，Tab 后接着写 `+z`。按 → 回正文，输入句号，得到 `$\frac{x_{i}^{2}}{y+1}+z$。`。
-3. 已知完整结构时，直接输入 `fr xjik2 rt yjj` 再按 Tab。也可以试试 `prob A B`、`sqrt 3 x` 和 `x jij k2`。在命令面板搜索 **MathGlide 查询公式缩写** 可以查看词库。
+## 安装
 
-| 想做什么 | 实际按键 |
+在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
+
+本页介绍 `main` 分支的 **2.1** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+
+## 写出第一句话
+
+打开 Markdown 文件，输入“已知”。
+
+1. 输入 `im`，按 <kbd>Tab</kbd>，光标进入两个美元符号之间。
+2. 输入 `fr xjik2 rt yjj`，按 <kbd>Tab</kbd>。`fr` 接受两个参数，第二个参数 `rt yjj` 本身是根式。
+3. 输入 `+z`，按 <kbd>→</kbd> 回到正文，再输入“成立。”。
+
+```markdown
+已知 $\frac{x_{i}^{2}}{\sqrt{y_{j}}}+z$ 成立。
+```
+
+也可以边想边写。在公式里写 `x`，按 **Ctrl+/**，写 `y+1`，按 **Tab**，再接着写 `+z`，就得到 `\frac{x}{y+1}+z`。直接输入的斜线默认保留原样。
+
+## 常用短写
+
+用空格分隔参数，按 **Tab** 展开。
+
+| 输入 | LaTeX 源码 |
 | --- | --- |
-| 建立空分式 | `//` 或 `fr` 后按 Tab |
-| 片段内前进、回访、展开 | Tab、Shift + Tab、Control + 分号 |
-| 包根号、拆根号或切换分式与二项式 | Control + R 包根号，Control + 句号拆除或改型 |
-| 修改已有公式 | Control + J 预览，左右调范围，空格继续组合，回车提交，Esc 取消 |
-| 前进或找空参数 | Control + L、Control + O，加 Shift 反向 |
-| 当前窗口切换斜线建分式 | Control + Shift + /，开启后用 Option + / 输入字面斜线 |
-
-使用 VSCode Neovim 时，进入 Insert 模式，M、J、R、L、O 用 **Control + Option 加字母**。参数与范围提示只看底栏。若建分式时分母字符先到，底栏会提示按 Tab 确认，Esc 取消。遇到编辑器提示文档已变化时，请先检查原文。
-
-### 常用输入
-
-在公式内输入下列短写，再按 Tab。空格分隔参数，缺少参数时可继续填写。
-
-| 输入 | 结果 |
-| --- | --- |
+| `xjik2` | `x_{i}^{2}` |
 | `;;a+b=g` | `\alpha+\beta=\gamma` |
-| `fr xjik2 rt yjj` | `\frac{x_{i}^{2}}{\sqrt{y_{j}}}` |
 | `sqrt 3 x` | `\sqrt[3]{x}` |
 | `prob A B` | `\Pr\left(A\mid B\right)` |
+| `int 0 1 dt/1+t^2` | `\int_{0}^{1} \frac{dt}{1+t^2}` |
+| `pm a b c d` | `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` |
 
-在设置中搜索 `@ext:zhengze.mathglide`。`ultraSnips.parameterHints` 设为 `off` 可关闭参数提示。自定义片段会替代内置触发器，仅在受信任工作区加载。片段可执行 JavaScript，请先检查来源。
+忘了缩写时，打开命令面板，运行 **MathGlide 查询公式缩写**。想从空分式开始，输入 `//` 后按 **Tab**。用 **Tab** 和 **Shift+Tab** 在参数间移动，在参数内按 **Ctrl+;** 展开短写。
 
-### 安装与升级
+## 修改已有公式
 
-主线使用 Reforge，扩展 ID 仍为 `zhengze.mathglide`。从源码安装请参阅[维护说明](docs/MAINTENANCE.zh-CN.md)。安装后保存文件，运行 **Developer: Reload Window**。商店版本可能落后于仓库。
+在 `$a+b=c$` 中选中 `a+b`，按 **Ctrl+R**，得到 `$\sqrt{a+b}=c$`。需要组合多步操作时，按 **Ctrl+J** 打开预览。按 **→** 扩大范围，**←** 退回，**空格** 继续组合，**Enter** 一次提交，**Esc** 取消。
 
-从 1.x 升级后，请用 Tab 显式展开。默认保留字面斜线。自动排版、矩阵专用跳位和操作重放当前不可用。若自定义键位依赖旧的上下文条件，请在键盘快捷方式中搜索 MathGlide 核对。文档无需转换。
+| 操作 | 按键 |
+| --- | --- |
+| 插入行内公式 | **Ctrl+M** 或 `im` 后按 **Tab** |
+| 插入独立公式 | 在空行输入 `dm` 后按 **Tab** |
+| 向前移动，到行内公式末尾时回到正文 | **Ctrl+L** |
+| 找下一处空参数 | **Ctrl+O** |
+| 反向移动 | 上述两种移动加 **Shift** |
+| 拆根号，或切换分式与二项式 | **Ctrl+.** |
+| 在当前窗口切换斜线建分式 | **Ctrl+Shift+/**，开启后用 **Alt+/** 输入斜线 |
+
+macOS 的 Ctrl 指 Control 键。使用 VSCode Neovim 时，在 Insert 模式下用 **Ctrl+Alt**（Mac 上为 Control+Option）配合 M、J、R、L、O。
+
+## 设置
+
+在设置中搜索 `@ext:zhengze.mathglide`。
+
+- `ultraSnips.parameterHints` 在底栏显示当前参数。设为 `off` 可关闭提示。
+- `ultraSnips.spaceAfterInlineMath` 控制 Markdown 和 Quarto 中的中文间距。写完 `中文$x$` 会得到 `中文 $x$`。退出公式后再输入汉字也会补一格。标点、行尾和已有空格不会多补。
+- `ultraSnips.snippets.files` 指定自定义词库，替代内置触发器。片段可执行 JavaScript，请先核查来源。受限工作区使用内置词库。
+
+## 参与贡献
+
+[反馈问题](https://github.com/Sailing2007/MathGlide/issues/new)时，请附上起始文本、光标位置和按键顺序。开发环境和测试方法见[贡献指南](CONTRIBUTING.md)。
+
+[MIT 许可证](LICENSE) · 基于 [Obsidian LaTeX Suite](https://github.com/artisticat1/obsidian-latex-suite) 的部分功能开发。详见[上游说明](UPSTREAM.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。

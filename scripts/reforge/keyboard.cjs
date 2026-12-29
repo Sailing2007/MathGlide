@@ -83,13 +83,58 @@ exports.run=async()=>{
    const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick('edit');});
    for(const token of keys){
     tick(token);
-    if(typeof token==='number')await wait(token);else {await key(send,token);if(pace)await wait(pace);}
+    if(typeof token==='number')await wait(token);
+    else {
+     if(typeof token==='object'){
+      if(token.preedit)await send('Input.imeSetComposition',{text:token.preedit,selectionStart:token.preedit.length,selectionEnd:token.preedit.length});
+      else await send('Input.insertText',{text:token.text});
+     }else await key(send,token);
+     if(pace)await wait(pace);
+    }
    }
    await wait(440);
    sub.dispose();const actual=state(e);
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='spacing'){
+   const han={text:'成立'},ime=[{preedit:'ch'},{preedit:'chengli'},han];
+   await trial('both-ime','中文|',['ctrl:m','x','ArrowRight',...ime],'中文 $x$ 成立|',10);
+   await trial('mixed-next','故|',['ctrl:m','x','ArrowRight',han,{text:'，又'},'ctrl:m','y','ArrowRight',han],'故 $x$ 成立，又 $y$ 成立|');
+   await trial('manual-close','中文|',[...'$x$',180,han],'中文 $x$ 成立|');
+   await trial('shortcut','中文|',['ctrl:m','x','ArrowRight'],'中文 $x$|');
+   await trial('delayed-both','中文|',['ctrl:m','x','ArrowRight',250,...ime],'中文 $x$ 成立|');
+   await trial('shorthand-both','中文|',[...'im','Tab',...'fr x y','Tab','ctrl:l',han],'中文 $\\frac{x}{y}$ 成立|');
+   await trial('fast-both','中文|',['ctrl:m',...'fr x y','Tab','ArrowRight',han],'中文 $\\frac{x}{y}$ 成立|',10);
+   await trial('manual-punct','中文|',[...'$x$',{text:'。'}],'中文 $x$。|');
+   await trial('leading-undo','中文$x|',['$',180,'cmd:z'],'中文$x|');
+   await trial('no-reformat','中文$x|$',['ArrowRight'],'中文$x$|');
+   await trial('not-closed','中文|',[...'$x'],'中文$x|');
+   await trial('no-double','中文 |',['ctrl:m','x','ArrowRight',han],'中文 $x$ 成立|');
+   await trial('no-display','中文|',[...'$$x$$'],'中文$$x$$|');
+   await trial('no-code','`中文|`',[...'$x$'],'`中文$x$|`');
+   await trial('direct','$x|$',['ArrowRight',han],'$x$ 成立|');
+   await trial('delayed','若 $x|$',['ArrowRight',350,...ime],'若 $x$ 成立|');
+   await trial('continue','设 |',['ctrl:m',...'fr x y','Tab','ArrowRight',...ime,{text:'，则'},'ctrl:m','z','ArrowRight',{text:'。'}],'设 $\\frac{x}{y}$ 成立，则 $z$。|');
+   await trial('advance','$x|$',['ctrl:l',han],'$x$ 成立|');
+   await trial('return-inline','$x|$',['ctrl:l','ctrl:shift:l','+','y','ctrl:l',han],'$x+y$ 成立|');
+   await trial('paren','\\(x|\\)',['ctrl:l',han],'\\(x\\) 成立|');
+   await trial('quarto','$x|$',['ArrowRight',han],'$x$ 成立|',40,'qmd');
+   await trial('latex','$x|$',['ArrowRight',han],'$x$成立|',40,'tex');
+   await trial('display','$$x|$$',['ArrowRight','ArrowRight',han],'$$x$$成立|');
+   await trial('code','`$x|$`',['ArrowRight',han],'`$x$成立|`');
+   await trial('punctuation','$x|$',['ArrowRight',{text:'，'},han],'$x$，成立|');
+   await trial('manual','$x|$',['ArrowRight',' ',han],'$x$ 成立|');
+   await trial('undo','$x|$',['ArrowRight',han,150,'cmd:z'],'$x$|');
+   await trial('no-exit','$x$|',[han],'$x$成立|');
+   await trial('just-exit','$x|$',['ArrowRight'],'$x$|');
+   for(const pace of [10,5])await trial('rapid-'+pace,'故 $q+x_i|$',['ctrl:/',...'y+1','Tab','+','z','ArrowRight',han],'故 $q+\\frac{x_i}{y+1}+z$ 成立|',pace);
+   await v.workspace.getConfiguration('ultraSnips').update('spaceAfterInlineMath',false,v.ConfigurationTarget.Global);
+   await trial('both-disabled','中文|',['ctrl:m','x','ArrowRight',han],'中文$x$成立|');
+   await trial('disabled','$x|$',['ArrowRight',han],'$x$成立|');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
   }
   if(mode==='library'){
    await trial('inline-trigger','Given |',[...'im','Tab',...'xjik2','Tab','ArrowRight','.'],'Given $x_{i}^{2}$.|');
@@ -201,7 +246,7 @@ exports.run=async()=>{
   await trial('toggle','$a|$',['ctrl:shift:/',150,'/','b','Tab','ArrowRight','.'],'$\\frac{a}{b}$.|');
   await trial('text fast','x|',['/','b'],'x/b|');
   await trial('exit fast','$a|$',['ctrl:shift:/',150,'/','b'],'$a/b|$');
-  await trial('ime','题|',['ctrl:m','x','ArrowRight','.'],'题数$x$.|');
+  await trial('ime','题|',['ctrl:m','x','ArrowRight','.'],'题数 $x$.|');
   await trial('cancelled','$\\sqrt{a+b}|$',['ctrl:j',260,'ArrowDown',100,'Escape'],'$\\sqrt{a+b}|$');
   await trial('menu-change','$\\sqrt{a+b}|$',['ctrl:j',270,'ArrowDown','ArrowDown',120,'Enter'],'$a+b|$');
   await trial('undo','$\\sqrt{a+b}|$',['ctrl:.',160,'cmd:z'],'$\\sqrt{a+b}|$');
@@ -223,5 +268,6 @@ exports.run=async()=>{
    await trial('repeat-'+speed,'$|$',[...'xj1/yj1+@2','Tab','ArrowRight','.'],'$\\frac{x_{1}}{y_{1}}+\\frac{x_{2}}{y_{2}}$.|',speed);
   }
   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
- }finally{wire.close();}
+ }catch(error){fs.writeFileSync(path.join(tmp,'failure.txt'),String(error.stack||error));throw error;}
+ finally{wire.close();}
 };
