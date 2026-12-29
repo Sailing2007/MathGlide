@@ -43,10 +43,10 @@ For input changes, macOS contributors with VS Code and its `code` command can al
 
 ```sh
 npm run release:local
-node scripts/reforge/desktop.cjs regression continuation stress spacing
+node scripts/reforge/desktop.cjs catalog aligned regression continuation stress spacing
 ```
 
-These checks open VS Code windows. Keep the test window focused. The keyboard driver simulates workbench events, so include any observations from a physical keyboard or IME in your pull request.
+`catalog` compares math codes with the installed expansion command inside an unfinished alignment. `aligned` types a complete derivation and checks field navigation, undo and status bar hints. These checks open VS Code windows. Keep the test window focused. The keyboard driver simulates workbench events, so include any observations from a physical keyboard or IME in your pull request.
 
 ## Submit a pull request
 

@@ -46,7 +46,28 @@ Use spaces to separate arguments. Press **Tab** to expand.
 | `int 0 1 dt/1+t^2` | `\int_{0}^{1} \frac{dt}{1+t^2}` |
 | `pm a b c d` | `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` |
 
-Run **MathGlide: Find snippet** from the Command Palette to search by name. For an empty fraction, use `//` and **Tab**. Move between fields with **Tab** and **Shift+Tab**, or expand shorthand inside a field with **Ctrl+;**.
+Run **MathGlide: Find snippet** from the Command Palette to search by name. For an empty fraction, use `//` and **Tab**. Move between fields with **Tab** and **Shift+Tab**. Tab also expands common codes inside fields. Press **Ctrl+;** to request expansion explicitly, including when the suggestion list is visible.
+
+### Write a derivation across rows
+
+Start on a blank line. Type each group below and press **Tab** after each one.
+
+```text
+chain2   iint   S   (nabla   xx   F)   A   ;m   y
+```
+
+`chain2` starts a two-line derivation. The status bar shows the region, integrand and differential for `iint`. Pressing Tab after `A` moves directly to the right of the first equals sign. Fill the two remaining fields to leave the display.
+
+```latex
+$$
+\begin{aligned}
+\iint_{S} (\nabla \times F)\mathrm{d}A &= \mu \\
+&= y
+\end{aligned}
+$$
+```
+
+Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. Use `**` for a dot product and `xx` for a cross product. Codes stay literal until you confirm them.
 
 ## Edit an existing formula
 

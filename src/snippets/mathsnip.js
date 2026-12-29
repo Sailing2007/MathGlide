@@ -169,7 +169,7 @@ for (const [code, suffix, desc] of [
     keyword(code, tail, desc);
 }
 
-// Automatic numeric subscript is limited to ONE standalone symbol.
+// Explicit commit also accepts all digits typed before Tab.
 // mat4, mat2x3, pd2, chi2, xnn, and normal control words stay untouched.
 const indexedOperators="sum prod bwd bvee bopl bten coprod bsqu";
 const indexedBase = `(${latinBase}|${greekBase})`;
@@ -177,6 +177,8 @@ const separatedIndex=compactEnabled?"(?<!"+boundary+"(?:"+indexedOperators.repla
 const separatedScript=compactEnabled?String.raw`(?<!(?:[A-Za-z0-9}\])'] |[A-Za-z0-9]\{)[jk])`:"";
 rule(new RegExp(indexedBase + separatedIndex + separatedScript + "([0-9])$"), m => m[1].trimEnd() + "_{" + m[2] + "}",
     "mrA", "x1 | Automatic single-symbol subscript / 单符号数字下标", 55);
+rule(new RegExp(indexedBase + separatedIndex + separatedScript + "([0-9]{2,})$"), m => m[1].trimEnd() + "_{" + m[2] + "}",
+    "mr", "x12 | Multi-digit subscript / 多位数字下标", 55);
 rule(new RegExp(indexedBase + String.raw`_\{([0-9]+)\}([0-9])$`), m => m[1].trimEnd() + "_{" + m[2] + m[3] + "}",
     "mrA", "x12 | Continue numeric subscript / 连续数字下标", 56);
 

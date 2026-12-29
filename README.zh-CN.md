@@ -46,7 +46,28 @@
 | `int 0 1 dt/1+t^2` | `\int_{0}^{1} \frac{dt}{1+t^2}` |
 | `pm a b c d` | `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` |
 
-忘了缩写时，打开命令面板，运行 **MathGlide 查询公式缩写**。想从空分式开始，输入 `//` 后按 **Tab**。用 **Tab** 和 **Shift+Tab** 在参数间移动，在参数内按 **Ctrl+;** 展开短写。
+忘了缩写时，打开命令面板，运行 **MathGlide 查询公式缩写**。想从空分式开始，输入 `//` 后按 **Tab**。用 **Tab** 和 **Shift+Tab** 在参数间移动。参数里的常用短写也可以按 **Tab** 展开。想明确展开当前短写，或补全列表挡住了 Tab，用 **Ctrl+;**。
+
+### 连写多行推导
+
+在空行输入下面每组字符，每组后按一次 **Tab**。
+
+```text
+chain2   iint   S   (nabla   xx   F)   A   ;m   y
+```
+
+`chain2` 建立两行推导。`iint` 的底栏提示依次列出区域、被积函数和微分量。填完 `A` 后，Tab 直接进入第一行等号右侧。再填两项，光标就会移到公式外。
+
+```latex
+$$
+\begin{aligned}
+\iint_{S} (\nabla \times F)\mathrm{d}A &= \mu \\
+&= y
+\end{aligned}
+$$
+```
+
+`nabla` 只写算子，`grad` 带可替换的函数，`curl` 带叉乘和向量场。单独写点乘用 `**`，叉乘用 `xx`。这些短写都等按键确认，输入过程中保留原文。
 
 ## 修改已有公式
 

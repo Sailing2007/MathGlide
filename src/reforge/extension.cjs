@@ -13,16 +13,16 @@ exports.activate=ctx=>{
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.cancelFraction',fraction.reset));
  const api=require('./menu.cjs').activate(ctx,status,fraction.reset);
  void v.commands.executeCommand('setContext','ultraSnips.reforge.ready',true);
- let enabled=false,prose=false,trigger=false,cache;
+ let enabled=false,prose=false,trigger=false,nested=false,cache;
  function scope(){
   const e=v.window.activeTextEditor;
-  let next=false,canInsert=false,canExpand=false,help='',bounds,spacingText;
+  let next=false,canInsert=false,canExpand=false,canNest=false,help='',bounds,spacingText;
   if(cache?.editor!==e){status.clear();clearScan();}
   if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
      e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
   cache=e?{editor:e,version:e.document.version,lang:e.document.languageId,sel:e.selections.length===1?e.selection:null}:undefined;
   if(e&&e.selections.length===1&&e.selection.isEmpty&&['markdown','quarto','latex'].includes(e.document.languageId)){
-   const d=e.document,p=e.selection.active,{config}=load(d);
+   const d=e.document,p=e.selection.active,state=load(d),{config}=state;
    if(config.enabled&&d.lineCount<=12000&&d.offsetAt(p)<=250000&&d.offsetAt(d.lineAt(d.lineCount-1).range.end)<=250000){
     const text=d.getText();
     if(text.length<=250000){
@@ -32,12 +32,16 @@ exports.activate=ctx=>{
      canInsert=c.kind==='text'&&!c.mathBounds&&!c.comment&&!c.inlineCode&&!c.codeBlock;
      next=!!c.mathBounds?.closed&&!c.comment&&!c.codeBlock&&!c.inlineCode&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
      canExpand=canInsert&&config.snippets.enabled&&proseTrigger(text,d.offsetAt(p));
-     if(next&&config.parameterHints!=='off')help=hint(text,d.offsetAt(p),c.mathBounds);
+     if(next&&config.snippets.enabled&&!state.custom){
+      canNest=!!state.nested?.(text,d.offsetAt(p));
+      if(config.parameterHints!=='off')help=hint(text,d.offsetAt(p),c.mathBounds,state.frame);
+     }
     }
    }
   }
   spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText);
   status.guide(help);
+  if(nested!==canNest){nested=canNest;void v.commands.executeCommand('setContext','ultraSnips.reforge.nestedTrigger',nested);}
   if(trigger!==canExpand){trigger=canExpand;void v.commands.executeCommand('setContext','ultraSnips.reforge.proseTrigger',trigger);}
   if(canInsert!==prose){prose=canInsert;void v.commands.executeCommand('setContext','ultraSnips.reforge.prose',canInsert);}
   if(next!==enabled){enabled=next;void v.commands.executeCommand('setContext','ultraSnips.reforge.math',next);}
@@ -95,7 +99,7 @@ exports.activate=ctx=>{
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.literal',typeSlash));
  let request=0;
  for(const op of ['write','fr','rt','alter','slash','tab']){
-  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.'+op,async()=>{
+  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.'+op,async(args)=>{
    const id=++request;
    if(op==='slash'&&!fast)return typeSlash();
    let continuation;
@@ -107,19 +111,22 @@ exports.activate=ctx=>{
    if(!editor||!['markdown','quarto','latex'].includes(editor.document.languageId))return false;
    const state=load(editor.document);
    if(!state.config.enabled)return false;
+   const nestedTab=op==='tab'&&args?.nested;
+   const fallback=()=>v.commands.executeCommand(nestedTab?'jumpToNextSnippetPlaceholder':'tab');
+   if(nestedTab&&(!editor.selection.isEmpty||!state.nested?.(editor.document.getText(),editor.document.offsetAt(editor.selection.active))))return fallback();
    const useLibrary=!continuation&&(op==='tab'||op==='write');
-   if(useLibrary&&!state.config.snippets.enabled)return op==='tab'?v.commands.executeCommand('tab'):false;
+   if(useLibrary&&!state.config.snippets.enabled)return op==='tab'?fallback():false;
    if(useLibrary&&!state.bundle){
     const {document,selection}=editor,version=document.version;
     await state.ready;
     if(editor!==v.window.activeTextEditor||document.version!==version||!selection.isEqual(editor.selection)||
        editor.selections.length!==1||state!==load(document))return false;
    }
-   const commit=stage(v,op,ticket,continuation,continuation?.valid,useLibrary?state:undefined,spacing);clear();
+   const commit=stage(v,op,ticket,continuation,continuation?.valid,useLibrary?state:undefined,spacing,args?.nested===true);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
    if(!commit&&op==='slash')return typeSlash();
-   if(!commit&&op==='tab')return v.commands.executeCommand('tab');
+   if(!commit&&op==='tab')return fallback();
    const result=!commit?'unsupported':op==='fr'||op==='slash'?await fraction.run(op,commit):await commit();
    if(result==='refused'&&(fraction.offered||id!==request)){
     return false;

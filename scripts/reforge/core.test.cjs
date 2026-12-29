@@ -527,3 +527,41 @@ for(const env of ['matrix','pmatrix','bmatrix','cases']){
   assert.equal(next(text.indexOf('{x}')+2),end-1);
  });
 }
+
+test('named calls are local in an unfinished alignment',()=>{
+ for(const [open,close,lang] of [
+  ['$$\n\\begin{aligned}\n','\n\\end{aligned}\n$$','markdown'],
+  ['$$\n\\begin{aligned}\n','\n\\end{aligned}\n$$','quarto'],
+  ['\\begin{align*}\n','\n\\end{align*}','latex']
+ ]){
+  const wrap=body=>open+'\\iint_{S} ('+body+'\\mathrm{d}A &=  \\\\\n &= '+close;
+  assert.equal(apply(wrap('fr a b|'),'tab',lang),wrap('\\frac{a}{b}'));
+  assert.equal(apply(wrap('rt x|'),'write',lang),wrap('\\sqrt{x}'));
+  assert.equal(apply(wrap('fr a b|more'),'tab',lang),undefined);
+  assert.equal(apply(wrap('\\text{fr a b|}'),'tab',lang),undefined);
+  assert.equal(apply(wrap('\\custom{fr a b|}'),'tab',lang),undefined);
+ }
+});
+test('status follows the current cell and ignores control words',()=>{
+ for(const key of ['iint','iiint','oiint','oiiint']){
+  assert.equal(status.shorthand('\\begin{aligned}\n &= '+key).split('  ')[1].split(' ')[0],'【区域】');
+  assert.equal(status.shorthand('\\'+key),'');
+  assert.equal(status.shorthand('x'+key),'');
+ }
+ assert.match(status.shorthand(' &= int 0 '),/【上限】/);
+});
+test('nested templates carry only exact, untouched, sequential stops',()=>{
+ const {join,linear,fields}=require('../../src/reforge/fields.cjs');
+ const template=fields(['L',null,' &= ',null,'R']);
+ const parent={template,from:1,trailing:1};
+ const child=fields(['\\sqrt{',null,'}']);
+ const merged=join(parent,child,'$Lrt &= R$',2,4);
+ assert.equal(merged.insert,'\\sqrt{} &= R');
+ assert.deepEqual(merged.tabstops.map(s=>s.from),[6,7,11,12]);
+ for(const source of ['$Zrt &= R$','$Lrt &+ R$','$Lrt &= xR$','$Lrt &= R$!']){
+  assert.equal(join(parent,child,source,2,4),undefined);
+ }
+ child.tabstops[0].link=1;
+ assert(!linear(child));
+ assert.equal(join(parent,child,'$Lrt &= R$',2,4),undefined);
+});

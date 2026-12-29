@@ -20,7 +20,7 @@ async function connect(){
 const names={Tab:['Tab',9],Escape:['Escape',27],Enter:['Enter',13],ArrowRight:['ArrowRight',39],ArrowLeft:['ArrowLeft',37],ArrowDown:['ArrowDown',40],Backspace:['Backspace',8]};
 const punctuation={';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
 async function key(send,token){
- if(['vim','combined'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
+ if(['vim','combined','aligned-vim'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
  const parts=token.split(':'),letter=parts.pop();
  const shifted='!@#$%^&*()_+{}',normal='1234567890-=[]';
  const shift=shifted.includes(letter)||/^[A-Z]$/.test(letter)||parts.includes('shift');
@@ -69,7 +69,7 @@ exports.run=async()=>{
    await cmd('workbench.action.focusActiveEditorGroup');await wait(seq===1?1100:160);
    const pos=doc.positionAt(start.indexOf('|'));e.selection=new v.Selection(pos,pos);
    await wait(160);
-   if(['vim','combined'].includes(mode)&&name!=='normal'){
+   if(['vim','combined','aligned-vim'].includes(mode)&&name!=='normal'){
     await cmd('vscode-neovim.lua','vim.cmd.startinsert()');await wait(200);
     e.selection=new v.Selection(pos,pos);await wait(130);
     assert.equal(state(e),start);
@@ -83,7 +83,16 @@ exports.run=async()=>{
    const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick('edit');});
    for(const token of keys){
     tick(token);
-    if(typeof token==='number')await wait(token);
+    if(token.suggest){
+     await cmd('editor.action.triggerSuggest');
+     await wait(350);
+     const view=await send('Runtime.evaluate',{expression:"!!document.querySelector('.suggest-widget.visible')?.offsetWidth",returnByValue:true});
+     rows.push({name:name+' list visible',ok:view.result.value,actual:view.result.value,focused});
+    }else if(token.hint){
+     await wait(180);
+     const view=await send('Runtime.evaluate',{expression:`Array.from(document.querySelectorAll('.part.statusbar .statusbar-item')).some(x=>x.offsetWidth&&x.textContent.includes('MathGlide')&&x.textContent.includes(${JSON.stringify(token.hint)}))`,returnByValue:true});
+     rows.push({name:name+' '+token.hint,ok:view.result.value,actual:view.result.value,focused});
+    }else if(typeof token==='number')await wait(token);
     else {
      if(typeof token==='object'){
       if(token.preedit)await send('Input.imeSetComposition',{text:token.preedit,selectionStart:token.preedit.length,selectionEnd:token.preedit.length});
@@ -97,6 +106,46 @@ exports.run=async()=>{
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='catalog'){
+   await require('./catalog.cjs')(v,rows);
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='aligned'||mode==='aligned-vim'){
+   const block=body=>'$$\n\\begin{aligned}\n'+body+' &=  \\\\\n &= \n\\end{aligned}\n$$';
+   const start='\\iint_{S} (',end='\\mathrm{d}A';
+   const chain=[...'chain2','Tab',...'iint','Tab','S','Tab','(',...'nabla','Tab','x','x','Tab','F',')','Tab','A','Tab',';','m','Tab'];
+   const derived=block(start+'\\nabla \\times F)'+end).replace('&=  ','&= \\mu ').replace('\n &=','\n&=');
+   await trial('from-blank','|',[...chain,'Tab','y','Tab'],derived.replace('&= \n','&= y\n')+'|');
+   await trial('grad-return',block('|'),[...'iint','Tab','S','Tab',...'grad','ctrl:;','g','Tab','B','Tab'],block('\\iint_{S} \\nabla g\\mathrm{d}B|'));
+   await trial('from-display','$$\n|\n$$',chain,derived.replace('\\mu','\\mu|'));
+   await trial('aligned-greek','$$\n|\n$$',[...'align2','Tab','x','Tab',';','m','Tab','Tab','y','Tab',';','a','Tab','Tab'],'$$\n\\begin{aligned}\nx &= \\mu \\\\\ny &= \\alpha\n\\end{aligned}|\n$$');
+   await trial('fast-symbols',block('|'),[...'iint','Tab','S','Tab',...'nabla','Tab','*','*','Tab','F','Tab','A','Tab'],block('\\iint_{S} \\nabla \\cdot F'+end+'|'),20);
+   await trial('triple',block('|'),[...'iiint',{hint:'iiint  【区域】'},'Tab'],block('\\iiint_{«V»} \\mathrm{d}V'));
+   await trial('escaped',block('|'),[...'\\;m','ctrl:;'],block('\\;m|'));
+   await trial('postfix',block('|'),[...'x12','Tab'],block('x_{12}|'));
+   await trial('nested-undo',block(start+'|'+end),['*','*','Tab',140,'cmd:z'],block(start+'**|'+end));
+   await trial('raw-macro',block('|'),[...'\\nabla','ctrl:;'],block('\\nabla|'));
+   await trial('protected',block('\\text{|}'),[...';m','ctrl:;'],block('\\text{;m|}'));
+   await trial('literal',block('|'),[...'**;m'],block('**;m|'));
+   await trial('nested-tab',block('|'),[...'iint',{hint:'iint  【区域】'},'Tab','S','Tab','(',...'nabla','Tab','x','x','Tab','F',')','Tab','A','Tab'],block(start+'\\nabla \\times F)'+end+'|'));
+   await trial('nested-grad',block('|'),[...'iint','Tab','S','Tab','(',...'grad','Tab'],block(start+'\\nabla «f»'+end));
+   await trial('filled',block('|'),[...'iint S ',{hint:'【被积函数】'},...'f ',{hint:'【微分量】'},'A','Tab'],block('\\iint_{S} f\\mathrm{d}A|'));
+   await trial('double-integral',block('|'),[...'iint','Tab'],block('\\iint_{«D»} '+end));
+   for(const [code,out] of [['grad','\\nabla «f»'],['nabla','\\nabla |'],['curl','\\nabla\\times «\\mathbf{F}»']]){
+    await trial(code,block(start+'|'+end),[...code,'ctrl:;'],block(start+out+end));
+   }
+   for(const [code,out] of [['**','\\cdot '],['xx','\\times ']]){
+    await trial(code,block(start+'\\nabla |'+end),[...code,'Tab'],block(start+'\\nabla '+out+'|'+end));
+   }
+   const row=key=>block(start+'\\nabla ** '+end).replace('&=  ','&= '+key+' ');
+   for(const key of ['Tab','ctrl:;'])await trial('mu-'+key,row('|'),[';','m',key],row('\\mu|'));
+   await trial('nested',block('|'),[...'iint','Tab','S','Tab','(',...'nabla','ctrl:;','*','*','ctrl:;','F',')','Tab','A','Tab'],block(start+'\\nabla \\cdot F)'+end+'|'));
+   await trial('tex-align','\\begin{align}\nx &= |\n\\end{align}',[...';m','Tab'],'\\begin{align}\nx &= \\mu|\n\\end{align}',55,'tex');
+   await trial('compact',block(start+'|'+end),[...'fr a b','Tab'],block(start+'\\frac{a}{b}|'+end));
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
   }
   if(mode==='spacing'){
    const han={text:'成立'},ime=[{preedit:'ch'},{preedit:'chengli'},han];
@@ -137,6 +186,17 @@ exports.run=async()=>{
    return;
   }
   if(mode==='library'){
+   const suggestions=v.languages.registerCompletionItemProvider('markdown',{
+    provideCompletionItems:()=>[new v.CompletionItem('gradientSuggestion')]
+   });
+   try{
+    await trial('explicit-with-suggestions','$$\n\\begin{aligned}\n(grad| &= x\n\\end{aligned}\n$$',
+     [{suggest:true},'ctrl:;'],'$$\n\\begin{aligned}\n(\\nabla «f» &= x\n\\end{aligned}\n$$');
+   }finally{suggestions.dispose();}
+   await trial('reenter-row','$$\n\\begin{aligned}\n| &= z\n\\end{aligned}\n$$',
+    [...'iint','Tab','S','Tab','Escape','ArrowRight','ArrowLeft','(',...'nabla','Tab','*','*','Tab'],
+    '$$\n\\begin{aligned}\n\\iint_{S} (\\nabla \\cdot |\\mathrm{d}A &= z\n\\end{aligned}\n$$');
+
    await trial('inline-trigger','Given |',[...'im','Tab',...'xjik2','Tab','ArrowRight','.'],'Given $x_{i}^{2}$.|');
    await trial('display-trigger','|',[...'dm','Tab',...'frac 1 n','Tab'],'$$\n\\frac{1}{n}|\n$$');
    await trial('legacy-probability','$|$',[...'prob A B','Tab','ArrowRight','.'],'$\\Pr\\left(A\\mid B\\right)$.|');
@@ -228,7 +288,7 @@ exports.run=async()=>{
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
-  if(['vim','combined'].includes(mode))await trial('normal','|abc',['l'],'a|bc');
+  if(['vim','combined','aligned-vim'].includes(mode))await trial('normal','|abc',['l'],'a|bc');
   await trial('text','Hi |',[...'abc.'],'Hi abc.|');
   const inline=['ctrl:m',...'xjik2','Tab','ArrowRight','.'];
   const frac=['ctrl:/','y','Tab','ArrowRight','.'];

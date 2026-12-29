@@ -1,6 +1,6 @@
 'use strict';
 const {scanContext}=require('./context.cjs');
-const {read}=require('./read.cjs');
+const {read,domain}=require('./read.cjs');
 const reuse=require('./copies.cjs');
 const greek=new Map(Object.entries({
  a:'alpha',b:'beta',g:'gamma',d:'delta',e:'epsilon',z:'zeta',h:'eta',q:'theta',i:'iota',
@@ -69,8 +69,21 @@ function plan(text,at,lang='markdown'){
  const b=ctx.mathBounds;
  if(!b?.closed||at>b.inner_end||at<b.inner_start||b.inner_end-b.inner_start>8192||
     ctx.mode.textEnv||ctx.mode.snippetlessEnv||ctx.comment||ctx.inlineCode||ctx.codeBlock)return;
- if(!/^[}\])$\n]/.test(text[at]||'')&&at!==b.inner_end&&!text.startsWith('\\right',at))return;
  const head=text.slice(b.inner_start,at);
+ // A pending sibling, open parenthesis or later row cannot invalidate a
+ // self-contained named call. Never take an operand from the surrounding text.
+ if((at===b.inner_end||/^[\s&}\])$\\]/.test(text[at]))&&
+    !ctx.macros.length&&!head.includes('@')){
+  const line=head.split(/[\n&{}]/).at(-1);
+  const call=/(?:^|[=(\[+,\-])\s*((?:fr|rt|sum|int|pm)(?: .*)?)$/.exec(line);
+  if(call&&call[1].length<=512&&domain(text,at,lang)){
+   const parts=parse(call[1]);
+   if(parts&&read('$'+parts.join('')+'$',1)){
+    return {from:at-call[1].length,to:at,parts};
+   }
+  }
+ }
+ if(!/^[}\])$\n]/.test(text[at]||'')&&at!==b.inner_end&&!text.startsWith('\\right',at))return;
  if(/[+,]@/.test(head)){
   // Materialize a compact first term before resolving the explicit copies.
   const marker=head.search(/[+,]@/);

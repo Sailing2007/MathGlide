@@ -6,7 +6,9 @@ const {getConfig}=require('../config.ts');
 const {SnippetRepository}=require('../snippetRepository.ts');
 const {matchFirstSnippet}=require('../core/snippets.ts');
 const {createFunctionAdapter,normalizeReplacementEol}=require('../editor/edits.ts');
+const {parameterPath}=require('../core/parameters.ts');
 const {formulaInput}=require('../editor/notation.ts');
+const {fields,join,linear}=require('./fields.cjs');
 const {toVscodeSnippet}=require('../core/vscodeSnippet.ts');
 const {scanContext}=require('./context.cjs');
 const {showCatalog}=require('../editor/picker.ts');
@@ -23,9 +25,38 @@ function create(ctx,status){
   const state=active={doc,config,custom};
   if(!config.enabled||!config.snippets.enabled)return state;
   state.ready=repo.get(doc,config).then(bundle=>{
-   if(repo.isCurrent(bundle))state.bundle=bundle;
+   if(repo.isCurrent(bundle)){
+    state.bundle=bundle;
+    if(!custom){
+     // Only a complete, distinctive built-in code can take a native field Tab.
+     const names=new Set(bundle.snippets.filter(s=>s.options.mode.inMath()).map(s=>s.description.split(' | ')[0]));
+     state.nested=(text,at)=>{
+      const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
+      return !!code&&(names.has(code)||code==='fr'||code==='rt');
+     };
+     state.frame=line=>parameterPath(line,repo.templates).at(-1);
+    }
+   }
    for(const error of bundle.errors)log.appendLine(error);
   }).catch(err=>log.appendLine(String(err)));
+  let parent;
+  state.resetFields=()=>{parent=undefined;};
+  state.prepareFields=(change,text,nested)=>{
+   if(!change.template&&!change.parts.includes(null))return;
+   if(custom){change.snippet=toVscodeSnippet(change.template);return;}
+   const child=change.template??fields(change.parts);
+   const carried=nested&&join(parent,child,text,change.from,change.to);
+   const template=carried||child;
+   if(carried){
+    change.to+=carried.insert.length-child.insert.length;
+    change.parts=[carried.insert];
+    change.keepWhitespace=true;
+   }
+   change.snippet=toVscodeSnippet(template);
+   change.remember=()=>{
+    parent=linear(template)?{from:change.from,trailing:text.length-change.to,template}:undefined;
+   };
+  };
   state.expand=(text,anchor,at,op)=>{
    if(!['tab','write'].includes(op)||text.length>250000||!state.bundle||!repo.isCurrent(state.bundle)||
       !config.enabled||!config.snippets.enabled||!['markdown','latex','quarto'].includes(doc.languageId))return;
@@ -38,7 +69,7 @@ function create(ctx,status){
    try{
     const parsed=math?formulaInput(repo.templates,text,c,config,false,start===end?undefined:start,undefined,true):undefined;
     const match=start===end?matchFirstSnippet(state.bundle.snippets,{
-     before:text.slice(0,end),after:text.slice(end),mode:c.mode,scopes:c.latexStack,automatic:false,
+     before:text.slice(0,end),after:text.slice(end),mode:c.mode,scopes:c.latexStack,automatic:math&&!custom?undefined:false,
      wordDelimiters:config.snippets.wordDelimiters,adapter:createFunctionAdapter(doc,text,start,end)
     }):null;
     const use=parsed&&(!match||parsed.start<match.replaceStart);
@@ -46,8 +77,16 @@ function create(ctx,status){
     if(!result)return;
     const from=use?parsed.start:match.replaceStart,to=use?parsed.finish:match.replaceEnd;
     if(from<floor||to>(math?c.mathBounds.inner_end:text.length))return;
+    if(!use&&!custom&&match.snippet.options.automatic&&
+       (text[from-1]==='\\'||text[from]===';'&&text[from-1]===';'))return;
+    // A control word needs a separator before letters, never a second
+    // space before an existing gap or an alignment boundary.
+    if(!use&&!custom&&match.snippet.options.automatic&&!result.tabstops.length&&
+       (/^\s/.test(text.slice(to,to+1))||text[from]===';'&&!/[a-zA-Z]/.test(text[to]||''))){
+     return {from,to,parts:[result.insert.trimEnd()]};
+    }
     const normalized=normalizeReplacementEol(result,doc.eol);
-    return {from,to,parts:[normalized.insert],snippet:normalized.tabstops.length?toVscodeSnippet(normalized):undefined};
+    return {from,to,parts:[normalized.insert],template:normalized.tabstops.length?normalized:undefined};
    }catch(error){log.appendLine(String(error));}
   };
   return state;
@@ -56,6 +95,7 @@ function create(ctx,status){
  ctx.subscriptions.push(log,repo,
   v.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('ultraSnips'))invalidate();}),
   v.workspace.onDidGrantWorkspaceTrust(invalidate),
+  v.workspace.onDidChangeTextDocument(e=>{if(e.reason&&active?.doc===e.document)active.resetFields?.();}),
   v.workspace.onDidCloseTextDocument(doc=>{if(active?.doc===doc)invalidate();}));
  const register=(id,run)=>ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.'+id,run));
  register('find',async()=>{
@@ -83,6 +123,7 @@ function create(ctx,status){
 }
 function proseTrigger(text,end){
  const before=text.slice(text.lastIndexOf('\n',end-1)+1,end);
- return /(?:^|[^A-Za-z0-9_\\])im$/.test(before)||/^[ \t]*dm$/.test(before);
+ return /(?:^|[^A-Za-z0-9_\\])im$/.test(before)||
+  /^[ \t]*(?:dm|(?:align|chain|cases|gather|af)[1-9])$/.test(before)&&!/[^\r\n]/.test(text[end]||'');
 }
 module.exports={create,proseTrigger};

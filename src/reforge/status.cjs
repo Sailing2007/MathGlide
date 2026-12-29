@@ -2,19 +2,27 @@
 // R15. Never put hint text or preview decorations in the document.
 const {forms}=require('./notation.cjs');
 const {read}=require('./read.cjs');
+const {parameterLabels}=require('../snippets/parameterLabels.ts');
 const labels={
  fr:['分子','分母'],rt:['根号内'],sum:['下限','上限','求和项'],
  int:['下限','上限','被积式'],pm:['第 1 格','第 2 格','第 3 格','第 4 格']
 };
 function guide(name,index){
- const list=labels[name];
- if(!list||!forms.has(name)||index>=list.length)return '';
+ const list=Object.hasOwn(labels,name)?labels[name]:parameterLabels.get(name);
+ if(!list||index>=list.length)return '';
  return name+'  '+list.map((s,i)=>i===index?'【'+s+'】':s).join(' ');
 }
-function shorthand(head){
+function shorthand(head,frame){
+ head=head.split(/[\n&]/).at(-1);
  if(head.length>512)return '';
+ const code=/(?<![a-zA-Z0-9_\\])([a-zA-Z]+)$/.exec(head)?.[1];
+ if(code&&parameterLabels.has(code)&&!forms.has(code))return guide(code,0);
+ if(frame&&head.includes(' ')){
+  const current=frame(head);
+  if(current&&!forms.has(current.code))return guide(current.code,current.index);
+ }
  const raw=head.split(/[{}\n&]/).at(-1).trimStart();
- const first=/(?:^|[+=,\-])(fr|rt|sum|int|pm)(?= |$)/.exec(raw);
+ const first=/(?:^|[+=(,\-]) *(fr|rt|sum|int|pm)(?= |$)/.exec(raw);
  if(!first)return '';
  const words=raw.slice(first.index+first[0].length-first[1].length).split(' ');
  if(words.length>64)return '';
@@ -34,10 +42,10 @@ function shorthand(head){
  const last=stack.at(-1);
  return last?guide(last.name,last.slot):'';
 }
-function hint(text,at,b){
+function hint(text,at,b,frame){
  if(!b||!b.closed||b.inner_start>at||b.inner_end<at||b.inner_end-b.inner_start>8192)return '';
  const source=text.slice(b.inner_start,b.inner_end),p=at-b.inner_start;
- const short=shorthand(source.slice(0,p));
+ const short=shorthand(source.slice(0,p),frame);
  if(short)return short;
  if(!source.includes('\\')||source.length>1500)return '';
  const tree=read('$'+source+'$',p+1);

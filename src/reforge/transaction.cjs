@@ -1,7 +1,7 @@
 'use strict';
 // R02–03, R11. A plan is tied to the original editor and selection. Unknown outcomes never authorize a second edit.
 const {prepare,rewrite}=require('./core.cjs');
-function stage(v,op,ticket,item,valid=()=>true,library,spacing){
+function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false){
  const editor=v.window.activeTextEditor;
  if(!editor||editor.selections.length!==1)return;
  const doc=editor.document,{version,languageId}=doc,text=doc.getText();
@@ -11,6 +11,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing){
  const change=op==='menu'?rewrite(text,anchor,active,languageId,item):
   (library?.custom?undefined:plan(text,active))??library?.expand(text,anchor,active,op);
  if(!change)return;
+ library?.prepareFields?.(change,text,nested&&anchor===active&&active===change.to);
  const {from,to,parts}=change;
  const insert=parts.join(''),after=text.slice(0,from)+insert+text.slice(to);
  const live=()=>v.window.activeTextEditor===editor&&editor.document===doc&&!doc.isClosed&&doc.languageId===languageId;
@@ -113,7 +114,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing){
        doc.offsetAt(editor.selection.active)!==active||doc.getText()!==text)return 'stale';
    }
    try{
-    if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range);
+    if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range,{keepWhitespace:!!change.keepWhitespace});
     else if(!change.target&&(parts.includes(null)||anchor!==active)){
      const snippet=new v.SnippetString();
      for(const part of parts)part===null?snippet.appendTabstop():snippet.appendText(part);
@@ -127,6 +128,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing){
   if(!live())return 'unknown';
   const actual=doc.getText();
   if(actual===after&&doc.version===version+1&&ok){
+   change.remember?.();
    if(!change.target)return 'applied';
    if(!valid()||editor.selections.length!==1)return 'changed';
    // Never restore the old caret over a more recent user selection.

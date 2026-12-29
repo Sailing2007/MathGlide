@@ -154,4 +154,4 @@ function read(text,at,lang='markdown'){
   return {...scope,fields,atoms,holes,closers};
  }catch(e){if(!(e instanceof SyntaxError))throw e;}
 }
-module.exports={read};
+module.exports={read,domain};
