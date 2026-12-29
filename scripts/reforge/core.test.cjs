@@ -2,8 +2,8 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {prepare}=require('../../src/reforge/core.cjs'),{stage}=require('../../src/reforge/transaction.cjs');
 function apply(marked,op,lang='markdown',fresh=false,reverse=false){
- const a=marked.search(/[|«]/),b=marked.includes('»')?marked.indexOf('»')-1:a;
- const text=marked.replace(/[|«»]/g,'');
+ const a=marked.includes('▏')?marked.indexOf('▏'):marked.search(/[|«]/),b=marked.includes('»')?marked.indexOf('»')-1:a;
+ const text=marked.replace(marked.includes('▏')?'▏':/[|«»]/g,'');
  const p=prepare(text,reverse?b:a,reverse?a:b,lang,op,fresh);
  return p&&text.slice(0,p.from)+p.parts.map(s=>s??'□').join('')+text.slice(p.to);
 }
@@ -602,4 +602,54 @@ test('unsafe or incomplete layouts never yield positions',()=>{
  for(const s of ['$$\\begin{matrix}x&{y\\end{matrix}$$','$$\\begin{cases}x&y\\end{matrix}$$',
   '$$\\begin{matrix}x & % a & b\n y\\end{matrix}$$','\x60$\\begin{matrix}x&y\\end{matrix}$\x60',
   '$$\\begin{matrix}x&y$$'])assert.equal(layoutAt(s,s.indexOf('x&')>=0?s.indexOf('x&'):s.indexOf('x ')),undefined,s);
+});
+
+for(const relation of ['<','>','\\le ','\\geq ','\\approx ','\\ne ']){
+ test('fraction starts after '+relation,()=>{
+  assert.equal(apply('$a'+relation+'b|$','fr'),'$a'+relation+'\\frac{b}{□}$');
+ });
+}
+for(const [left,right] of [['\\langle ','\\rangle'],['\\lVert ','\\rVert'],['\\lfloor ','\\rfloor'],['|','|']]){
+ test('fraction preserves paired delimiters '+left,()=>{
+  const source='\\left'+left+'x\\right'+right;
+  assert.equal(apply('$'+source+'▏$','fr'),'$\\frac{'+source+'}{□}$');
+  assert.equal(apply('$'+source+'▏$','alter'),undefined);
+ });
+}
+
+const {plan:automatic}=require('../../src/reforge/symbols.cjs');
+for(const raw of [';m','\x60$;m$\x60','$\\;m$','$\\text{;m}$','$\\operatorname{;m}$',
+ '$\\ce{;m}$','$\\pu{;m}$','$\\label{;m}$','$fr ;m x$','$sum i ;m x$','$$x % ;m\n$$','$;m']){
+ test('no automatic edit in '+raw,()=>{
+  const to=raw.indexOf(';m')+2;
+  assert.deepEqual(automatic(raw,'markdown',new Map([[';m','\\mu ']]),[{code:';m',to}]),[]);
+ });
+}
+for(const invalid of ['\\left|x\\right)','\\langlefoo\\rangle','\\lfloor x\\rfloored','\\left\\lceil x\\right\\rfloor']){
+ test('do not capture malformed pair '+invalid,()=>{
+  assert.equal(apply('$'+invalid+'▏$','fr'),undefined);
+ });
+}
+
+test('automatic vectors leave macros, ordinary names and unevaluated arguments alone',()=>{
+ const map=new Map([['vv','\\boldsymbol{}']]);
+ for(const raw of ['vv','\\Bvv','abvv','fr Bvv','xxvv',';mvv','_Bvv']){
+  assert.deepEqual(automatic('$'+raw+'$','markdown',map,[{code:'vv',to:1+raw.length}]),[],raw);
+ }
+});
+
+test('refused slash confirmation waits for the queued punctuation after exit',async()=>{
+ const {v,doc,editor,append,caret,answer,fraction,done}=interrupted('slash');
+ append('y');answer(false);await done;
+ const plan=fraction.take(),write=editor.edit;
+ let attempts=0;
+ editor.edit=async fn=>{
+  if(attempts++)return write(fn);
+  caret(8);
+  setTimeout(()=>append('.'),32);
+  return false;
+ };
+ assert.equal(await stage(v,'tab',undefined,plan,plan.valid)(),'applied');
+ assert.equal(attempts,2);
+ assert.equal(doc.text,'$q+\\frac{x_i}{y}$.');
 });

@@ -69,7 +69,7 @@ catalogGroup = "写作与排版/公式入口";
 // 01 | Entry — no automatic expansion in ordinary prose.
 // A formula entry must not keep an active placeholder session. The upstream
 // port uses a single final cursor ($0) inside the formula; tab-out handles exit.
-rule(new RegExp(boundary + "im$"), "$$0$", "tr", "im | Inline Math / 行内公式", 30);
+rule(new RegExp(boundary + "mk$"), "$$0$", "tr", "mk | Inline Math / 行内公式", 30);
 rule(/(?:^|(?<=\n))([ \t]*)dm$/, match => match[1] + "$$\n" + match[1] + "$0\n" + match[1] + "$$",
     "tr", "dm | Display Math / 空行独立公式", 30);
 snippets.at(-1).lineBlock=true;
@@ -763,7 +763,7 @@ const vocabulary = {
     prod:"∏ Π π pi 大pi 大派 大π 大Π 派 求积符号 求积号 连乘号 求积 连乘 累乘 连乘积 乘积 product bigpi qiuji liancheng",
     det:"行列式 矩阵求det 矩阵行列式 矩阵的行列式 求行列式 行列式符号 determinant hanglieshi",
     vv:"向量 矢量 加粗 黑体 粗体向量 bold vector xiangliang", unitv:"单位向量 单位矢量 基向量", inner:"向量内积 数量积 点乘 dot", abs:"card 集合基数 cardinality 绝对值 模长 大小 absolute value", norm:"范数 长度 双竖线 两个竖线 两条竖线 双竖杠 双模",
-    im:"行内数学 内联 行间文字 inline math", dm:"块级公式 行间公式 独立公式 display math",
+    mk:"行内数学 内联 行间文字 inline math", dm:"块级公式 行间公式 独立公式 display math",
     alignN:"多行 对齐 等号 方程组 aligned", casesN:"分段函数 分类讨论 大括号 cases",
     matN:"方阵 方括号 矩阵 bmatrix", pmatN:"圆括号 方阵 pmatrix", detN:"行列式 determinant vmatrix",
     series:"无穷求和 无限求和 级数求和 sigma级数", binom:"组合数 二项式系数 从n选k n选k choose combination",
@@ -847,7 +847,7 @@ const families = [
     "lineint vlineint circulation", "circulation flux cflux", "dvec vlineint flux", "fourier laplace", "kdelta ddelta levicivita tensor",
     "jac grad det", "unit qty sci", "deg cel unit", "angstrom unit", "ion isotope equil", "thinspace negthinspace thickspace",
     "op roman txt", "box overbrace underbrace", "x1 x12 sb", "alignN afN", "supp cl intr", "oslash otimes bigotimes",
-    "boxtimes otimes circledast", "hplanck bra ket", "alignN chainN gatherN casesN", "im dm alignN", "quad qquad thinspace medspace",
+    "boxtimes otimes circledast", "hplanck bra ket", "alignN chainN gatherN casesN", "mk dm alignN", "quad qquad thinspace medspace",
 ].map(family=>family.split(" "));
 const byTopic = new Map(Object.entries(topics).flatMap(([topic, codes]) => codes.split(" ").map(code => [code,topic])));
 for (const item of snippets) {
@@ -1030,7 +1030,7 @@ const cues = {
     curl:"倒三角叉乘 旋转场", divg:"倒三角点乘 源汇", grad:"最大上升方向 最陡 导数向量", jac:"换元 偏导行列式",
     lap:"倒三角平方 二阶偏导和", nabla:"向下三角 空心倒三角 倒空心三角 向量微分算子",
     det:"矩阵前det 取行列式", detk:"竖线矩阵带点 省略号行列式", detN:"竖线方阵 两边竖线矩阵",
-    dm:"另起一行 单独一行 独占一行 独立数学 双美元", im:"文字中间插数学 正文中公式 行内公式 单美元",
+    dm:"另起一行 单独一行 独占一行 独立数学 双美元", mk:"文字中间插数学 正文中公式 行内公式 单美元",
     fint:"变量同步 积分联动 dx同步", iiint:"三个积分号 三连积分", iiintxyz:"xyz积分 三个变量",
     iint:"两个积分号 双积分", iintxy:"xy积分 两变量", indint:"无界限 不带限 没有上下限 单积分号",
     int:"从a到b 带界 积分上下界", lineint:"沿曲线 路径积分", oiiint:"三积分中套圈 三积分带圈", oiint:"双积分带圈",
@@ -1178,7 +1178,7 @@ if(compactEnabled){
     }
     const group=String.raw`\([A-Za-z0-9+*/^_.= -]{1,80}\)`;
     for(const code of ["inv","trans","herm","abs","norm","sqrt","box","bar","hat","vv","avec","wt","wh"]){
-        variant(code,boundary+"("+atom+"|"+group+")"+code,m=>[m[1].trimEnd()],(["bar","hat","vv","avec","wt","wh"].includes(code)?"AB":"x")+code);
+        variant(code,boundary+"("+atom+"|"+group+")"+code,m=>[m[1].trimEnd()],(code==="vv"?"B":["bar","hat","avec","wt","wh"].includes(code)?"AB":"x")+code);
     }
 }
 const active=snippets.filter(s=>!s.owner);

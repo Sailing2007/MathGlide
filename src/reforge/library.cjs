@@ -29,13 +29,15 @@ function create(ctx,status,refresh){
    if(repo.isCurrent(bundle)){
     state.bundle=bundle;
     if(!custom){
+     if(config.autoSymbols)state.auto=require('./symbols.cjs').compile(bundle.snippets);
      state.guides=guides(bundle.snippets);
+     state.routes=require('./routes.cjs').compile(bundle.snippets);
      const lines=bundle.snippets.filter(s=>s.options.mode.text);
      state.line=before=>canMatchAnySnippetTrigger(lines,{before,automatic:false});
      // Only a complete, distinctive built-in code can take a native field Tab.
      const names=new Set(bundle.snippets.filter(s=>s.options.mode.inMath()).map(s=>s.description.split(' | ')[0]));
      state.nested=(text,at)=>{
-      const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}[1-9]?(?:x[1-9])?|af[1-9]|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
+      const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}[1-9]?(?:x[1-9])?|af[1-9]|vv|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
       return !!code&&(names.has(code)||!!shape(code)||code==='fr'||code==='rt');
      };
      state.frame=line=>parameterPath(line,repo.templates).at(-1);
@@ -99,7 +101,11 @@ function create(ctx,status,refresh){
      before:text.slice(0,end),after:text.slice(end),mode:c.mode,scopes:c.latexStack,automatic:math&&!custom?undefined:false,
      wordDelimiters:config.snippets.wordDelimiters,adapter:createFunctionAdapter(doc,text,start,end)
     }):null;
-    const use=parsed&&(!match||parsed.start<match.replaceStart);
+    // The empty integrand follows an operator, not a postfix operand.
+    // Keep that boundary even when there is no live snippet session.
+    const operator=parsed&&match&&/^\\(?:o?i{1,3}nt|sum|prod)(?:[_^]\{[^{}]*\}){0,2}\s+$/.test(
+     text.slice(parsed.start,match.replaceStart));
+    const use=parsed&&!operator&&(!match||parsed.start<match.replaceStart);
     const result=use?parsed:match?.replacement;
     if(!result)return;
     const from=use?parsed.start:match.replaceStart,to=use?parsed.finish:match.replaceEnd;
@@ -128,7 +134,7 @@ function create(ctx,status,refresh){
  register('find',async()=>{
   const ed=v.window.activeTextEditor;if(!ed)return;
   const state=load(ed.document);await state.ready;
-  if(state===active&&ed===v.window.activeTextEditor&&state.bundle)showCatalog(catalog(state.bundle.snippets),repo.templates);
+  if(state===active&&ed===v.window.activeTextEditor&&state.bundle)showCatalog(catalog(state.bundle.snippets),repo.templates,undefined,state.auto);
  });
  register('reloadSnippets',()=>{repo.clear();invalidate();status.message('MathGlide · 词库缓存已清除');});
  register('openSettings',()=>v.commands.executeCommand('workbench.action.openSettings','@ext:zhengze.mathglide'));
@@ -150,7 +156,7 @@ function create(ctx,status,refresh){
 }
 function proseTrigger(text,end,line){
  const before=text.slice(text.lastIndexOf('\n',end-1)+1,end);
- return /(?:^|[^A-Za-z0-9_\\])im$/.test(before)||
+ return /(?:^|[^A-Za-z0-9_\\])mk$/.test(before)||
   (!/[^\r\n]/.test(text[end]||'')&&(/^[ \t]*dm$/.test(before)||
    !!line&&/^[ \t]*[a-zA-Z0-9]+$/.test(before)&&line(before)));
 }

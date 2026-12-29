@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -895,6 +895,12 @@
           "scope": "resource",
           "description": "%ultraSnips.formatOnInsertLeaveHelp%",
           "deprecationMessage": "%ultraSnips.retired%"
+        },
+        "ultraSnips.autoSymbols": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "%ultraSnips.autoSymbolsHelp%"
         },
         "ultraSnips.spaceAfterInlineMath": {
           "type": "boolean",

@@ -17,13 +17,13 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.2** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.5** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
 Open a Markdown file and type `Let ` with a trailing space.
 
-1. Type `im` and press <kbd>Tab</kbd> to put the cursor between two dollar signs.
+1. Type `mk` and press <kbd>Tab</kbd> to put the cursor between two dollar signs.
 2. Type `fr xjik2 rt yjj` and press <kbd>Tab</kbd>. Here `fr` takes two arguments. The second is itself a square root, `rt yjj`.
 3. Type `+z`, press <kbd>Right</kbd> to leave math and type a period.
 
@@ -50,7 +50,7 @@ Run **MathGlide: Find snippet** from the Command Palette to search by name. For 
 
 ### Write a derivation across rows
 
-Start on a blank line. Type each group below and press **Tab** after each one.
+Start on a blank line. Press **Tab** after each group. Wait for `;m` to become `\mu` before pressing **Tab** to move to the next row.
 
 ```text
 chain2   iint   S   (nabla   xx   F)   A   ;m   y
@@ -67,7 +67,21 @@ $$
 $$
 ```
 
-Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. Use `**` for a dot product and `xx` for a cross product. Codes stay literal until you confirm them.
+Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. For a cross product, type `xx` and press **Tab**.
+
+### Which codes expand automatically?
+
+Search results show **Auto** or **Manual**. With the built-in snippets, typing `**` in math gives `\cdot`. Greek codes such as `;m` and `;;f` give `\mu` and `\varphi`. Undo once to restore the original input. Pasted strings and unfinished calls such as `fr ;m x` stay literal. Turn off `ultraSnips.autoSymbols` to expand everything manually.
+
+Type `Bvv**Svv` straight through to get `\boldsymbol{B}\cdot \boldsymbol{S}`. The `vv` suffix expands after a single letter. On its own, `vv` followed by **Tab** opens an empty vector field.
+
+For circulation, use `cint` or build the integrand inside `oint`. Press **Tab** after each group below. Type `Bvv**dvec` as one group.
+
+```text
+oint   S   Bvv**dvec   S
+```
+
+This produces `\oint_{S} \boldsymbol{B}\cdot \mathrm{d}\boldsymbol{S}`.
 
 ### Return to a matrix or piecewise function
 
@@ -85,7 +99,7 @@ Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a la
 
 | Action | Keys |
 | --- | --- |
-| Start inline or display math | **Ctrl+M** or `im` + **Tab**, `dm` + **Tab** on a blank line |
+| Start inline or display math | **Ctrl+M** or `mk` + **Tab**, `dm` + **Tab** on a blank line |
 | Advance through a formula or leave inline math at its end | **Ctrl+L** |
 | Find the next empty argument | **Ctrl+O** |
 | Move in reverse | Add **Shift** to either movement |

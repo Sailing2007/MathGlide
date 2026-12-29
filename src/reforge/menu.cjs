@@ -5,7 +5,7 @@ const {focus}=require('./highlight.cjs');
 const {choices,jump}=require('./actions.cjs');
 const {view,filter}=require('./navigation.cjs');
 const same=(a,b)=>a.anchor.isEqual(b.anchor)&&a.active.isEqual(b.active);
-function create(v,bar,beforeInvoke){
+function create(v,bar,beforeInvoke,load){
  let epoch=0,back,menu;
  const cancel=reason=>{epoch++;back=undefined;if(menu){menu.reason=reason;menu.picker.hide();}};
  const valid=s=>s.epoch===epoch&&v.window.activeTextEditor===s.editor&&!s.doc.isClosed&&
@@ -19,7 +19,7 @@ function create(v,bar,beforeInvoke){
   const text=doc.getText(),anchor=doc.offsetAt(sel.anchor),active=doc.offsetAt(sel.active);
   const prev=back&&back.editor===editor&&back.version===doc.version&&same(sel,back.to)?back:undefined;
   const items=choices(text,anchor,active,doc.languageId,prev);
-  if(items.length||prev||key)return {prev,editor,doc,text,anchor,active,sel,version:doc.version,lang:doc.languageId,epoch,items};
+  if(items.length||prev||key)return {routes:load?.(doc).routes,prev,editor,doc,text,anchor,active,sel,version:doc.version,lang:doc.languageId,epoch,items};
  }
  async function apply(s,item){
   if(!s||!s.items.includes(item)||s.used||!valid(s))return 'stale';
@@ -140,8 +140,8 @@ function create(v,bar,beforeInvoke){
  }
  return {register,get menu(){return menu;}};
 }
-exports.activate=(ctx,bar,beforeInvoke)=>{
- const api=create(require('vscode'),bar,beforeInvoke);
+exports.activate=(ctx,bar,beforeInvoke,load)=>{
+ const api=create(require('vscode'),bar,beforeInvoke,load);
  ctx.subscriptions.push(...api.register());
  return api;
 };

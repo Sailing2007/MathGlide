@@ -64,10 +64,11 @@ exports.run=async()=>{
   }
   async function trial(name,start,keys,expected,pace=55,ext='md'){
    const file=path.join(tmp,'test'+(++seq)+'.'+ext);
-   fs.writeFileSync(file,start.replace('|',''));
+   const marker=start.includes('▏')?'▏':'|';
+   fs.writeFileSync(file,start.replace(marker,''));
    const doc=await v.workspace.openTextDocument(file),e=await v.window.showTextDocument(doc,{preview:false});
    await cmd('workbench.action.focusActiveEditorGroup');await wait(seq===1?1100:160);
-   const pos=doc.positionAt(start.indexOf('|'));e.selection=new v.Selection(pos,pos);
+   const pos=doc.positionAt(start.indexOf(marker));e.selection=new v.Selection(pos,pos);
    await wait(160);
    if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&name!=='normal'){
     await cmd('vscode-neovim.lua','vim.cmd.startinsert()');await wait(200);
@@ -80,7 +81,7 @@ exports.run=async()=>{
    }
    const events=[],focused=v.window.state.focused,t=performance.now();
    const tick=what=>events.push([Math.round(performance.now()-t),what,state(e).slice(-75)]);
-   const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick('edit');});
+   const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick(['edit',...ev.contentChanges.map(c=>[c.rangeOffset,c.rangeLength,c.text.slice(0,12)])]);});
    for(const token of keys){
     tick(token);
     if(token.leave){
@@ -108,6 +109,63 @@ exports.run=async()=>{
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='search'){
+   const doc=await v.workspace.openTextDocument({language:'markdown',content:'$x$'});
+   await v.window.showTextDocument(doc);await wait(600);
+   async function label(code,pattern){
+    await cmd('ultraSnips.find');await wait(240);
+    await send('Input.insertText',{text:code});await wait(320);
+    const view=await send('Runtime.evaluate',{expression:"document.querySelector('.quick-input-widget .monaco-list-row.focused')?.textContent",returnByValue:true});
+    const actual=view.result.value;
+    rows.push({name:code+' '+pattern,actual,ok:!!actual&&actual.includes(code)&&pattern.test(actual),focused:v.window.state.focused});
+    await key(send,'Escape');await wait(180);
+   }
+   await label(';m',/Auto|自动/);
+   await label('**',/Auto|自动/);
+   await label('vv',/one letter|单字母/);
+   await label('oint',/Manual|手动/);
+   await label('mk',/Manual|手动/);
+   await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
+   await label(';m',/Manual|手动/);
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='hybrid'){
+   const display=x=>'$$\n\\begin{aligned}\nA &= '+x+' \\\\\n&= z\n\\end{aligned}\n$$';
+   const norm='\\left|x\\right|';
+   await trial('absolute',display('a<'+norm+'▏'),['ctrl:/','y','Tab','+','z'],display('a<\\frac{'+norm+'}{y}+z|'));
+   await trial('absolute-undo',display(norm+'▏'),['ctrl:/',180,'cmd:z'],display(norm+'|'));
+   await trial('relation','$a\\le b|$',['ctrl:/','y','Tab','+','c'],'$a\\le \\frac{b}{y}+c|$');
+   await trial('reopen-flux',display('\\iint_{S|} F \\cdot \\mathrm{d}\\boldsymbol{A}'),['ctrl:l','+','G','ctrl:l','i','ctrl:shift:l','+','H'],display('\\iint_{S} F+G+H| \\cdot \\mathrm{d}\\boldsymbol{Ai}'));
+   await trial('nested',display('\\frac{a|}{b}'),['ctrl:l','+','x','ctrl:/','y','Tab','ctrl:l','+','z'],display('\\frac{a}{b+\\frac{x}{y}}+z|'));
+   await trial('auto-undo',display('|'),[';','m',250,'cmd:z'],display(';m|'));
+   await trial('closed-curve',display('|'),[...'oint','Tab','S','Tab',...'vv','Tab','B','Tab','*','*',200,...'dvec','Tab','S','Tab'],display('\\oint_{S} \\boldsymbol{B}\\cdot \\mathrm{d}\\boldsymbol{S}|'));
+   await trial('quick-differential',display('\\oint_{C} F|'),[...'**dvec','Tab','S','Tab'],display('\\oint_{C} F\\cdot \\mathrm{d}\\boldsymbol{S}|'),20);
+   await trial('pause-in-fraction',display('|'),[...'fr ;m',230,' ','x','Tab'],display('\\frac{\\mu}{x}|'));
+   const lhs='\\iint_{S} (\\nabla \\times \\boldsymbol{B}) \\cdot \\mathrm{d}\\boldsymbol{S}';
+   const rhs='\\mu_{0} \\iint_{S} \\boldsymbol{J} \\cdot \\mathrm{d}\\boldsymbol{S}';
+   const lines=(a,b)=>'$$\n\\begin{aligned}\n'+lhs+' &= '+a+' \\\\\n'+b+' &= '+rhs+'\n\\end{aligned}\n$$';
+   await trial('ampere',lines(rhs.replace('\\mu_{0}','|'),''),
+    [...';m',230,...'_{0','ArrowRight','ctrl:l','ctrl:l',...'oint','Tab','S','Tab',...'vv','Tab','B','Tab',' ',...'**dvec','Tab','S','Tab'],
+    lines(rhs,'\\oint_{S} \\boldsymbol{B} \\cdot \\mathrm{d}\\boldsymbol{S}|'));
+   await trial('vector-flow',display('|'),[...'Bvv**Svv'],display('\\boldsymbol{B}\\cdot \\boldsymbol{S}|'),15);
+   await trial('nested-circulation',display('|'),[...'oint','Tab','S','Tab',...'Bvv**dvec','Tab','S','Tab'],display('\\oint_{S} \\boldsymbol{B}\\cdot \\mathrm{d}\\boldsymbol{S}|'),35);
+   await trial('braces',display('|'),[...';m_{0}**Bvv'],display('\\mu_{0}\\cdot \\boldsymbol{B}|'),25);
+   await trial('word',display('|'),[...'abvv+\\Bvv+vv'],display('abvv+\\Bvv+vv|'));
+   await trial('write-through',display('|'),[...';m_0**B'],display('\\mu_0\\cdot B|'),10);
+   await trial('next-field','$$\n|\n$$',[...'align2','Tab','x','Tab',';','m',220,'Tab','y','Tab','*','*',220,'Tab'],'$$\n\\begin{aligned}\nx &= \\mu \\\\\ny &= \\cdot \n\\end{aligned}|\n$$');
+   await trial('tex','\\begin{align}\nx &= |\n\\end{align}',[...';m'],'\\begin{align}\nx &= \\mu|\n\\end{align}',55,'tex');
+   await trial('plain','|',[...'**;m'],'**;m|');
+   await trial('escape',display('|'),[...'\\;m'],display('\\;m|'));
+   await trial('text',display('\\text{|}'),[...'**;m'],display('\\text{**;m|}'));
+   await trial('variant','$|$',[...';;f'],'$\\varphi |$');
+   await trial('old-code','Hello |',[...'im','ctrl:;'],'Hello im|');
+   await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
+   await trial('manual',display('|'),[...'**;m'],display('**;m|'));
+   await trial('manual-tab',display('|'),[...'**','Tab'],display('\\cdot|'));
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
   }
   if(mode==='catalog'){
    await require('./catalog.cjs')(v,rows);
@@ -165,7 +223,8 @@ exports.run=async()=>{
    await trial('nested-undo',block(start+'|'+end),['*','*','Tab',140,'cmd:z'],block(start+'**|'+end));
    await trial('raw-macro',block('|'),[...'\\nabla','ctrl:;'],block('\\nabla|'));
    await trial('protected',block('\\text{|}'),[...';m','ctrl:;'],block('\\text{;m|}'));
-   await trial('literal',block('|'),[...'**;m'],block('**;m|'));
+   await trial('automatic',block('|'),[...'**;m'],block('\\cdot \\mu|'));
+   await trial('literal',block('|'),[{text:'**;m'}],block('**;m|'));
    await trial('nested-tab',block('|'),[...'iint',{hint:'iint  【区域】'},'Tab','S','Tab','(',...'nabla','Tab','x','x','Tab','F',')','Tab','A','Tab'],block(start+'\\nabla \\times F)'+end+'|'));
    await trial('nested-grad',block('|'),[...'iint','Tab','S','Tab','(',...'grad','Tab'],block(start+'\\nabla «f»'+end));
    await trial('filled',block('|'),[...'iint S ',{hint:'【被积函数】'},...'f ',{hint:'【微分量】'},'A','Tab'],block('\\iint_{S} f\\mathrm{d}A|'));
@@ -191,7 +250,7 @@ exports.run=async()=>{
    await trial('manual-close','中文|',[...'$x$',180,han],'中文 $x$ 成立|');
    await trial('shortcut','中文|',['ctrl:m','x','ArrowRight'],'中文 $x$|');
    await trial('delayed-both','中文|',['ctrl:m','x','ArrowRight',250,...ime],'中文 $x$ 成立|');
-   await trial('shorthand-both','中文|',[...'im','Tab',...'fr x y','Tab','ctrl:l',han],'中文 $\\frac{x}{y}$ 成立|');
+   await trial('shorthand-both','中文|',[...'mk','Tab',...'fr x y','Tab','ctrl:l',han],'中文 $\\frac{x}{y}$ 成立|');
    await trial('fast-both','中文|',['ctrl:m',...'fr x y','Tab','ArrowRight',han],'中文 $\\frac{x}{y}$ 成立|',10);
    await trial('manual-punct','中文|',[...'$x$',{text:'。'}],'中文 $x$。|');
    await trial('leading-undo','中文$x|',['$',180,'cmd:z'],'中文$x|');
@@ -238,7 +297,7 @@ exports.run=async()=>{
    await trial('line-code','|',[...'code','Tab'],'\x60\x60\x60«python»\n\n\x60\x60\x60\n');
    await trial('no-line-expansion','continued code|',['ctrl:;'],'continued code|');
    await trial('no-prefix-clobber','h2|text',['ctrl:;'],'h2|text');
-   await trial('inline-trigger','Given |',[...'im','Tab',...'xjik2','Tab','ArrowRight','.'],'Given $x_{i}^{2}$.|');
+   await trial('inline-trigger','Given |',[...'mk','Tab',...'xjik2','Tab','ArrowRight','.'],'Given $x_{i}^{2}$.|');
    await trial('display-trigger','|',[...'dm','Tab',...'frac 1 n','Tab'],'$$\n\\frac{1}{n}|\n$$');
    await trial('legacy-probability','$|$',[...'prob A B','Tab','ArrowRight','.'],'$\\Pr\\left(A\\mid B\\right)$.|');
    await trial('legacy-scripts','$|$',[...'x jij k2','Tab','ArrowRight','.'],'$x_{ij}^{2}$.|');

@@ -383,7 +383,7 @@ pmatRxC 圆括号两行三列
 prvec 圆括号横着排一行
 rvec 一排数中间三个点
 dm 单独占一行的公式
-im 文字中间插数学
+mk 文字中间插数学
 fint 积分里的x和dx同步
 iiint 三个积分号
 ixyz 对xyz三个变量积分

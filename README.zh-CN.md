@@ -17,13 +17,13 @@
 
 在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
 
-本页介绍 `main` 分支的 **2.2** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+本页介绍 `main` 分支的 **2.5** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
 
 ## 写出第一句话
 
 打开 Markdown 文件，输入“已知”。
 
-1. 输入 `im`，按 <kbd>Tab</kbd>，光标进入两个美元符号之间。
+1. 输入 `mk`，按 <kbd>Tab</kbd>，光标进入两个美元符号之间。
 2. 输入 `fr xjik2 rt yjj`，按 <kbd>Tab</kbd>。`fr` 接受两个参数，第二个参数 `rt yjj` 本身是根式。
 3. 输入 `+z`，按 <kbd>→</kbd> 回到正文，再输入“成立。”。
 
@@ -50,7 +50,7 @@
 
 ### 连写多行推导
 
-在空行输入下面每组字符，每组后按一次 **Tab**。
+在空行依次输入下面各组，每组后按 **Tab**。输入 `;m` 后等它变成 `\mu`，再按 **Tab** 进入下一行。
 
 ```text
 chain2   iint   S   (nabla   xx   F)   A   ;m   y
@@ -67,7 +67,21 @@ $$
 $$
 ```
 
-`nabla` 只写算子，`grad` 带可替换的函数，`curl` 带叉乘和向量场。单独写点乘用 `**`，叉乘用 `xx`。这些短写都等按键确认，输入过程中保留原文。
+`nabla` 只写算子，`grad` 带可替换的函数，`curl` 带叉乘和向量场。叉乘用 `xx` 后按 **Tab**。
+
+### 哪些短写会自动展开？
+
+搜索结果会标出**自动**或**手动**。使用内置词库时，在公式里键入 `**` 得到 `\cdot`，键入 `;m` 或 `;;f` 得到 `\mu` 或 `\varphi`。撤销一次就能恢复自动替换前的短写。粘贴的整段文本和待确认的填参写法（如 `fr ;m x`）保留原文。关闭 `ultraSnips.autoSymbols` 可改为手动展开。
+
+一口气键入 `Bvv**Svv`，得到 `\boldsymbol{B}\cdot \boldsymbol{S}`。独立单字母后的 `vv` 自动展开。单独输入 `vv` 再按 **Tab**，可以打开空的向量参数。
+
+写环流可以直接用 `cint`，也可以从 `oint` 开始。依次输入下面各组，每组后按 **Tab**。第三组 `Bvv**dvec` 连续输入。
+
+```text
+oint   S   Bvv**dvec   S
+```
+
+得到 `\oint_{S} \boldsymbol{B}\cdot \mathrm{d}\boldsymbol{S}`。
 
 ### 重新编辑矩阵和分段函数
 
@@ -85,7 +99,7 @@ $$
 
 | 操作 | 按键 |
 | --- | --- |
-| 插入行内公式 | **Ctrl+M** 或 `im` 后按 **Tab** |
+| 插入行内公式 | **Ctrl+M** 或 `mk` 后按 **Tab** |
 | 插入独立公式 | 在空行输入 `dm` 后按 **Tab** |
 | 向前移动，到行内公式末尾时回到正文 | **Ctrl+L** |
 | 找下一处空参数 | **Ctrl+O** |

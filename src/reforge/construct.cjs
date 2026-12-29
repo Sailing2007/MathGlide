@@ -24,8 +24,8 @@ function address(text,tree,lo,hi,op){
  for(let i=0;i<=last;i++){
   const before=i?field.items[i-1].to:field.from;
   const gap=text.slice(before,field.items[i].from);
-  if(!/^[ \t]*[=+,\-]?[ \t]*$/.test(gap))return;
-  if(/[=,]/.test(gap)||op==='fr'&&/[+-]/.test(gap))from=field.items[i].from;
+  if(!/^[ \t]*(?:[=+,\-<>]|\\(?:leq?|geq?|neq?|approx|equiv|sim|to))?[ \t]*$/.test(gap))return;
+  if(/[=,<>\\]/.test(gap)||op==='fr'&&/[+-]/.test(gap))from=field.items[i].from;
  }
  while(/[ \t]/.test(text[from]))from++;
  return from;

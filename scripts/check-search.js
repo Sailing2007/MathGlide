@@ -165,3 +165,93 @@ for(let n=1;n<=9;n++){
     }
 }
 console.log('Parameter guides',guided,'generated layouts',layouts);
+
+// Reopen the emitted source with no live VS Code snippet session. The
+// destination is the end of the next logical argument, not the cell end.
+const routes=require('../src/reforge/routes.cjs').compile(parsed);
+const {jump,choices}=require('../src/reforge/actions.cjs');
+let checked=0,transitions=0;
+for(const {label,redirect} of catalogItems){
+    if(redirect||['int','sum'].includes(label))continue;
+    const match=matchFirstSnippet(parsed,{before:'$$\n'+label,mode:displayMode});
+    if(match?.matchedText!==label)continue;
+    const {insert,tabstops}=match.replacement;
+    if(tabstops.length<2||tabstops[0].to===insert.length)continue;
+    const a=tabstops[0],b=tabstops.find(t=>t.index[0]===1);
+    const body=insert.slice(0,a.from)+'x'+insert.slice(a.to);
+    for(const aligned of [false,true]){
+        const prefix='$$\n'+(aligned?'\\begin{aligned}\nA &= ':'');
+        const text=prefix+body+(aligned?' \\\\\n&= y\n\\end{aligned}':'')+'\n$$';
+        const active=prefix.length+a.from+1,lang='markdown';
+        const state={routes,text,active,anchor:active,lang,items:choices(text,active,active,lang)};
+        const expected=active+b.to-a.to;
+        const actual=jump(state,'l')?.b;
+        strict.equal(actual,expected,label+' '+(aligned?'aligned':'display'));
+        strict.equal(text.slice(expected),insert.slice(b.to)+(aligned?' \\\\\n&= y\n\\end{aligned}':'')+'\n$$');
+        checked++;
+        // Fill every native field, including linked copies. Reopen afresh
+        // at both ends of each step, so history cannot mask a bad route.
+        for(const content of ['x','\\frac{a}{b}']){
+            let filled='',last=0;
+            const ends=[];
+            for(const stop of tabstops){
+                filled+=insert.slice(last,stop.from)+(stop===tabstops.at(-1)?'':content);
+                last=stop.to;
+                ends[stop.index[0]]??=prefix.length+filled.length;
+            }
+            const source=prefix+filled+insert.slice(last)+text.slice(prefix.length+body.length);
+            for(let i=1;i<ends.length;i++){
+                if(ends[i]===ends[i-1])continue;
+                for(const key of ['l','backward']){
+                    const [at,dest]=key==='l'?[ends[i-1],ends[i]]:[ends[i],ends[i-1]];
+                    const items=choices(source,at,at,lang);
+                    const got=jump({routes,text:source,active:at,anchor:at,lang,items},key);
+                    strict.equal(got?.b,dest,[label,aligned,i,key,source].join(' '));
+                    transitions++;
+                }
+            }
+        }
+    }
+}
+console.log('Reopened field destinations',checked,'filled transitions',transitions);
+
+// The search marker and the edit planner use the same set of built-ins.
+const symbols=require('../src/reforge/symbols.cjs');
+const auto=symbols.compile(parsed);
+strict.equal(auto.get(';m'),'\\mu ');
+strict.equal(auto.get('**'),'\\cdot ');
+strict(!auto.has('xx')&&!auto.has('mk'));
+for(const [code,value] of auto){
+    const entry=catalogItems.find(e=>e.label===code);
+    strict.equal(usageRow(entry,code).copy,code);
+    for(const lang of ['markdown','quarto','latex']){
+        const prefix='$$\n\\begin{aligned}\nx &= ';
+        const from=prefix.length;
+        const input=code==='vv'?'Bvv':code;
+        const text=prefix+input+'B \\\\\n &= y\n\\end{aligned}\n$$';
+        const to=from+input.length;
+        const expected=code==='vv'?'\\boldsymbol{B}':value;
+        strict.deepEqual(symbols.plan(text,lang,auto,[{code,to}]),[{from,to,value:expected}],code+' '+lang);
+    }
+}
+console.log('Automatic symbol codes',auto.size);
+
+// Re-enter integrals written with separate symbols instead of a single template.
+for(const [prefix,tail] of [['$\\sqrt{','}$'],['$\\mu_{0} ','$'],['$$\\begin{aligned}A &= \\mu_{0}','\\end{aligned}$$']]){
+    for(const dot of [' \\cdot ','\\cdot ',' \\cdot','\\cdot']){
+        const curve=prefix+'\\oint_{S',field=curve+'} \\boldsymbol{B}',area=field+dot+'\\mathrm{d}\\boldsymbol{S';
+        const text=area+'}'+tail,lang='markdown';
+        for(const [a,b] of [[curve,field],[field,area]]){
+            for(const [key,active,end] of [['l',a.length,b.length],['backward',b.length,a.length]]){
+                const items=choices(text,active,active,lang);
+                strict.equal(jump({routes,text,active,anchor:active,lang,items},key)?.b,end,key+' '+text);
+            }
+        }
+    }
+}
+
+for(const body of ['b','y_{j}+1']){
+    const prefix='$\\frac{a}{\\sqrt{'+body,active=prefix.length,text=prefix+'}}$',lang='markdown';
+    const items=choices(text,active,active,lang);
+    strict.equal(jump({routes,text,active,anchor:active,lang,items},'l')?.b,text.length-1,text);
+}

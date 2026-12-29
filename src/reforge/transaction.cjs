@@ -1,7 +1,7 @@
 'use strict';
 // R02–03, R11. A plan is tied to the original editor and selection. Unknown outcomes never authorize a second edit.
 const {prepare,rewrite}=require('./core.cjs');
-function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false){
+function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prepend){
  const editor=v.window.activeTextEditor;
  if(!editor||editor.selections.length!==1)return;
  const doc=editor.document,{version,languageId}=doc,text=doc.getText();
@@ -14,6 +14,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false){
  const change=op==='menu'?rewrite(text,anchor,active,languageId,item):
   (library?.custom?undefined:plan(text,active))??library?.expand(text,anchor,active,op);
  if(!change)return;
+ if(library&&anchor===active&&(op==='tab'||op==='write'))prepend?.(editor,library,text,active,change);
  library?.prepareFields?.(change,text,nested&&anchor===active&&active===change.to);
  const {from,to,parts}=change;
  const insert=parts.join(''),after=text.slice(0,from)+insert+text.slice(to);
@@ -65,7 +66,9 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false){
      if(invalid||!live()||!valid())return 'unknown';
      const before=revision;
      await new Promise(resolve=>setTimeout(resolve,24));
-     if(before===revision)break;
+     // A refusal may arrive before the first queued delta. Give it one
+     // more delivery window, still requiring proof of an actual append.
+     if(before===revision&&(math||prose||n>0))break;
      if(n===3)return 'unknown';
     }
     if(invalid||!(math||prose)||!valid()||!live()||doc.version!==revision||editor.selections.length!==1)return 'unknown';

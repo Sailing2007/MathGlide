@@ -6,13 +6,14 @@ exports.activate=ctx=>{
  const status=create(v,ctx);
  const {create:library,proseTrigger}=require('./library.cjs');
  const load=library(ctx,status,()=>{cache=undefined;scope();});
+ const prepend=require('./symbols.cjs').watch(v,ctx,load);
  const spacing=require('./spacing.cjs').create(v,ctx);
  const fraction=require('./denominator.cjs').create(v,ctx,visible=>{
   status.preview(visible?'分母已输入 · Tab 确认分式 · 移动取消':'');
   void v.commands.executeCommand('setContext','ultraSnips.reforge.denominator',visible);
  });
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.cancelFraction',fraction.reset));
- const api=require('./menu.cjs').activate(ctx,status,fraction.reset);
+ const api=require('./menu.cjs').activate(ctx,status,fraction.reset,load);
  void v.commands.executeCommand('setContext','ultraSnips.reforge.ready',true);
  let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,cache;
  function scope(){
@@ -132,7 +133,7 @@ exports.activate=ctx=>{
        editor.selections.length!==1||state!==load(document))return false;
    }
    const fields=useLibrary||args?.nested&&!state.custom;
-   const commit=stage(v,op,ticket,continuation,continuation?.valid,fields?state:undefined,spacing,args?.nested===true);clear();
+   const commit=stage(v,op,ticket,continuation,continuation?.valid,fields?state:undefined,spacing,args?.nested===true,prepend);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
    if(!commit&&op==='slash')return typeSlash();

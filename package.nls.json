@@ -63,6 +63,7 @@
   "ultraSnips.debugHelp": "Log snippet matching to the **MathGlide** output channel.",
   "ultraSnips.fileExtensionsHelp": "File extensions where MathGlide typing shortcuts are active. Entries may include the leading dot and are matched without regard to case. Changes take effect immediately. Use an empty list to disable all file types. Untitled Markdown and LaTeX documents follow the `.md` and `.tex` entries.",
   "ultraSnips.formatOnInsertLeaveHelp": "In trusted workspaces, format the equation when leaving Insert mode in VSCode Neovim.",
+  "ultraSnips.autoSymbolsHelp": "Automatically expand **, semicolon Greek codes and vv after a single letter in math with the built-in snippets. Undo restores the abbreviation.",
   "ultraSnips.spaceAfterInlineMathHelp": "Separate Han characters from inline math in Markdown and Quarto when you finish a formula or type Chinese after leaving it.",
   "ultraSnips.formatOnMathLeaveHelp": "Format an edited equation when the cursor leaves it. Neovim is optional.",
   "ultraSnips.reforge.inline": "Insert Inline Formula",

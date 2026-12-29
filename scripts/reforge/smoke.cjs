@@ -15,7 +15,7 @@ exports.run=async()=>{
   ['$$\n\\begin{aligned}\n( &= ;m| \\\\\n&= \n\\end{aligned}\n$$',
    '$$\n\\begin{aligned}\n( &= \\mu| \\\\\n&= \n\\end{aligned}\n$$'],
   ['$\\text{;m|}$',null],['$\\ce{**|}$',null],['plain **|',null],['\x60$;m|$\x60',null],
-  ['Hi im|','Hi $|$'],['dm|','$$\n|\n$$'],['$fr xjik2 rt yjj|$','$\\frac{x_{i}^{2}}{\\sqrt{y_{j}}}|$'],
+  ['Hi mk|','Hi $|$'],['dm|','$$\n|\n$$'],['$fr xjik2 rt yjj|$','$\\frac{x_{i}^{2}}{\\sqrt{y_{j}}}|$'],
   ['$prob A B|$','$\\Pr\\left(A\\mid B\\right)|$'],['$frac 1 n|$','$\\frac{1}{n}|$'],
   ['$sqrt 3 x|$','$\\sqrt[3]{x}|$'],['$x jij k2|$','$x_{ij}^{2}|$'],
   ['`$fr a b|$`',null],['$\\text{fr a b|}$',null],['plain fr|',null]

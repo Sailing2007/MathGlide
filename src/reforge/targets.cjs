@@ -82,7 +82,7 @@ function choices(text,anchor,active,lang='markdown',back){
   const a=atom.args[0];
   edit('u','拆除根号',atom.from,hi,text.slice(a.from,a.to));
  }
- if(atom?.kind==='pair'){
+ if(atom?.kind==='pair'&&['(','[','\\left(','\\left['].includes(atom.open)){
   const body=atom.args[0],square=atom.open.endsWith('[');
   const value=text.slice(atom.from,body.from-1)+(square?'(':'[')+text.slice(body.from,body.after-1)+
    (square?')':']')+text.slice(body.after,hi);

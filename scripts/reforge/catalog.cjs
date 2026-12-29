@@ -39,7 +39,7 @@ module.exports=async function audit(v,rows){
   }
  }
  for(const {label,redirect} of items){
-  if(redirect||/^(?:code|dm|flow|fold|h[1-6]|im|mind|seqd|table)$/.test(label))continue;
+  if(redirect||/^(?:code|dm|flow|fold|h[1-6]|mk|mind|seqd|table)$/.test(label))continue;
   const code=label.replace(/(?<=^(?:af|align|cases|chain|det|gather|p?mat))N$/,'2').replace(/RxC$/,'2x3');
   const match=matchFirstSnippet(snippets,{before:before+code,after,mode:context.mode,scopes:context.latexStack});
   assert.equal(match?.matchedText,code);

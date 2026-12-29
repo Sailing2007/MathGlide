@@ -1,7 +1,8 @@
 'use strict';
 const {layoutAt,position}=require('./layout.cjs');
 const old=require('./transforms.cjs');
-const {read}=require('./read.cjs');
+const {read,domain}=require('./read.cjs');
+const routes=require('./routes.cjs');
 const {scanContext}=require('./context.cjs');
 const roles={num:'分子',den:'分母',top:'上项',bottom:'下项',radicand:'根号内'};
 const marker=i=>String.fromCharCode(0xe000+i);
@@ -91,11 +92,43 @@ function jump(s,key,cycle=false){
  if(key==='l'&&!cycle){
   const c=scanContext(text,active,{language:lang==='latex'?'latex':'markdown'});
   const b=c.mathBounds;
+  const field=c.macros[0];
+  if(field?.closed&&field.inner_end===active&&['text','operatorname'].includes(field.name)&&
+     b?.closed&&field.outer_end<=b.inner_end&&!c.comment&&!c.inlineCode&&!c.codeBlock&&text[active]==='}')
+   return move('l','退出文字参数',field.outer_end);
   if(c.kind==='inlineMath'&&b?.closed&&active===b.inner_end&&b.inner_start<active&&
      !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)
    return move('l','回到正文',b.outer_end);
  }
  const layout=layoutAt(text,active,lang,key);
+ if(s.routes&&(key==='l'||key==='backward')){
+  const scope=domain(text,active,lang);
+  if(scope){
+   const spans=[[scope.from,scope.to]];
+   if(layout?.cell)spans.push([layout.env.start,layout.env.after],[layout.cell.lo,layout.cell.to]);
+   const context=scanContext(text,active,{language:lang==='latex'?'latex':'markdown'});
+   // A recognized inner expression can already exit multiple completed
+   // layers. Do not stop it one brace early just to match a sub-template.
+   const native=key==='l'?items.some(item=>item.key==='l'):read(text,active,lang);
+   for(const arg of native?[]:context.macros.slice(0,8)){
+    if(arg.closed&&/^(?:[dtc]?frac|sqrt|binom|boldsymbol|vec)$/.test(arg.name))
+     spans.push([arg.inner_start,arg.inner_end]);
+   }
+   for(const [from,to] of spans){
+    const body=text.slice(from,to),start=from+body.length-body.trimStart().length;
+    const value=body.trimStart().replace(/[\r\n]+\s*$/,'');
+    // A coefficient such as \mu_{0} is outside the integral's fields.
+    const coefficient=/^(?:\\[A-Za-z]+|[A-Za-z0-9]+)(?:[_^]\{[A-Za-z0-9]+\}){0,2}[ \t]*(?=\\o?i{1,3}nt_)/.exec(value);
+    for(const skip of coefficient?[0,coefficient[0].length]:[0]){
+     const source=value.slice(skip),at=active-start-skip;
+     if(at<0||at>source.length)continue;
+     const dest=routes.target(s.routes,source.trimEnd(),at,key==='l')??
+      routes.target(s.routes,source.replace(/ +$/,' '),at,key==='l');
+     if(dest!==undefined)return move(key,'模板参数',start+skip+dest);
+    }
+   }
+  }
+ }
  if(layout){
   const {env,cell,index,holes}=layout;
   if(key==='o'||key==='p'){

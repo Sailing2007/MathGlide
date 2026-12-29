@@ -6,6 +6,12 @@ const roles=new Map([['frac',['num','den']],['tfrac',['num','den']],['dfrac',['n
 const symbols=new Set(('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau phi psi chi omega Delta Gamma Omega Sigma Phi Pi Theta partial nabla infty sum prod int lim sin cos tan log ln exp cdot times pm le ge').split(' '));
 const gapRoles=new Set(['num','den','radicand','top','bottom']);
 const pairs=new Map([['(',')'],['[',']'],['\\left(','\\right)'],['\\left[','\\right]']]);
+for(const [left,right] of [['|','|'],['\\{','\\}'],['\\langle','\\rangle'],['\\lVert','\\rVert'],
+ ['\\lvert','\\rvert'],['\\lfloor','\\rfloor'],['\\lceil','\\rceil'],['\\|','\\|']]){
+ pairs.set('\\left'+left,'\\right'+right);
+ if(left.startsWith('\\l')||left==='\\{')pairs.set(left,right);
+}
+const openers=[...pairs.keys()].sort((a,b)=>b.length-a.length);
 // An unrelated named declaration must not disable a whole article. Keep
 // primitive definitions, redefinitions and ambiguous declarations guarded.
 function unsafeMacros(text,b){
@@ -38,7 +44,7 @@ function read(text,at,lang='markdown'){
  const end=scope.to;
  const fail=()=>{throw SyntaxError();};
  const space=()=>{while(i<end&&/\s/.test(text[i]))i++;};
- const starts=s=>text.startsWith(s,i);
+ const starts=s=>text.startsWith(s,i)&&(!/[a-zA-Z]$/.test(s)||!/[a-zA-Z]/.test(text[i+s.length]||''));
  function group(role,owner,level){
   space();
   if(text[i]!=='{')fail();
@@ -61,8 +67,7 @@ function read(text,at,lang='markdown'){
  }
  function base(level){
   const a={from:i,args:[],scripts:[],kind:'letter'};
-  const open=text[i]==='('||text[i]==='['?text[i]:
-   starts('\\left(')||starts('\\left[')?text.slice(i,i+6):undefined;
+  const open=text[i]==='('||text[i]==='['?text[i]:text[i]==='\\'?openers.find(starts):undefined;
   if(open){
    a.kind='pair';a.open=open;
    a.args.push(delimited('body',a,level,open));
@@ -126,8 +131,12 @@ function read(text,at,lang='markdown'){
     i+=text[i]==='&'?1:2;pending=false;continue;
    }
    if(starts('\\,')){i+=2;continue;}
+   if(starts('\\')){
+    const relation=/^\\(?:leq?|geq?|neq?|approx|equiv|sim|to)(?![a-zA-Z])/.exec(text.slice(i,end));
+    if(relation){f.relation=true;pending=true;i+=relation[0].length;continue;}
+   }
    if('+-=,./<>:'.includes(text[i])){
-    if(text[i]==='=')f.relation=true;
+    if('=<>'.includes(text[i]))f.relation=true;
     pending=true;i++;continue;
    }
    f.items.push(atom(level));pending=false;
