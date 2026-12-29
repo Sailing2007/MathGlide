@@ -17,7 +17,7 @@
 
 在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
 
-本页介绍 `main` 分支的 **2.5** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+本页介绍 `main` 分支的 **2.6** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
 
 ## 写出第一句话
 
@@ -50,10 +50,10 @@
 
 ### 连写多行推导
 
-在空行依次输入下面各组，每组后按 **Tab**。输入 `;m` 后等它变成 `\mu`，再按 **Tab** 进入下一行。
+在空行依次输入下面各组，每组后按 **Tab**。`(nablaxxF)` 一口气输入。写完 `;m` 就可以按 **Tab** 进入下一行，无需等符号展开。
 
 ```text
-chain2   iint   S   (nabla   xx   F)   A   ;m   y
+chain2   iint   S   (nablaxxF)   A   ;m   y
 ```
 
 `chain2` 建立两行推导。`iint` 的底栏提示依次列出区域、被积函数和微分量。填完 `A` 后，Tab 直接进入第一行等号右侧。再填两项，光标就会移到公式外。
@@ -67,11 +67,19 @@ $$
 $$
 ```
 
-`nabla` 只写算子，`grad` 带可替换的函数，`curl` 带叉乘和向量场。叉乘用 `xx` 后按 **Tab**。
+`nabla` 只写算子，`grad` 带可替换的函数，`curl` 带叉乘和向量场。接在 `nabla` 或单字母粗体向量后时，`xx` 自动变成叉乘。单独写叉乘用 `xx` 后按 **Tab**。
 
 ### 哪些短写会自动展开？
 
-搜索结果会标出**自动**或**手动**。使用内置词库时，在公式里键入 `**` 得到 `\cdot`，键入 `;m` 或 `;;f` 得到 `\mu` 或 `\varphi`。撤销一次就能恢复自动替换前的短写。粘贴的整段文本和待确认的填参写法（如 `fr ;m x`）保留原文。关闭 `ultraSnips.autoSymbols` 可改为手动展开。
+写符号和函数时直接继续输入。填模板时，自动符号后的 **Tab** 直接进入下一项。需要打开分式等结构时，仍然用 `fr` 加 **Tab**。
+
+| 连续输入，不按 Tab 和空格 | 得到的 LaTeX |
+| --- | --- |
+| `sin(x)sr+cos(x)sr<=1` | `\sin(x)^{2}+\cos(x)^{2}\le 1` |
+| `(x+y)cb` | `(x+y)^{3}` |
+| `(nablaxxBvv)**Svv` | `(\nabla \times \boldsymbol{B})\cdot \boldsymbol{S}` |
+
+`sin`、`log`、`exp` 等函数在输入左括号时展开。搜索结果会标出**自动**、触发条件或**手动**。使用内置词库时，在公式里键入 `**` 得到 `\cdot`，键入 `;m` 或 `;;f` 得到 `\mu` 或 `\varphi`。撤销一次就能恢复自动替换前的短写。粘贴的整段文本和待确认的填参写法（如 `fr ;m x`）保留原文。关闭 `ultraSnips.autoSymbols` 可改为手动展开。
 
 一口气键入 `Bvv**Svv`，得到 `\boldsymbol{B}\cdot \boldsymbol{S}`。独立单字母后的 `vv` 自动展开。单独输入 `vv` 再按 **Tab**，可以打开空的向量参数。
 

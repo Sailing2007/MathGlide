@@ -1,63 +1,121 @@
 'use strict';
 const {scanContext}=require('./context.cjs');
+const functions=new Set('sin cos tan asin acos atan sinh cosh tanh cot sec csc exp ln log det'.split(' '));
+const punctuation=/^(?:;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->)$/;
 
-// A small positive list, independent of the upstream "automatic" flag on
-// suffixes and functions. Never evaluate a replacement while typing.
+// Only static built-ins. No replacement function runs while typing.
 function compile(snippets){
  const map=new Map();
  for(const s of snippets){
-  if(s.description.startsWith('vv | ')&&typeof s.replacement!=='function'&&s.options.mode.inMath()){
+  if(!s.options.mode.inMath()||typeof s.replacement==='function')continue;
+  const code=s.description.split(' | ')[0];
+  if(functions.has(code)||['sr','cb','xx','nabla','vv'].includes(code)){
    const {insert,tabstops}=s.replacement.applyInsert();
-   if(tabstops[0]?.to===insert.length-1&&insert.endsWith('{}'))map.set('vv',insert);
+   if(!tabstops.length||code==='vv'&&insert.endsWith('{}'))map.set(code,insert);
   }
-  if(s.type==='string'&&s.options.automatic&&s.options.mode.inMath()&&
-     /^(?:;{1,2}[A-Za-z]|\*\*)$/.test(s.trigger)&&typeof s.source.replacement==='string')
+  if(s.type==='string'&&s.options.automatic&&punctuation.test(s.trigger)&&typeof s.source.replacement==='string')
    map.set(s.trigger,s.source.replacement);
  }
  return map;
 }
-function plan(text,lang,auto,hits,frame){
+// Scan only the contiguous keystrokes delivered by the active editor.
+// Long arrows win over their suffix. Parentheses stay native VS Code pairs.
+function hits(text,start,end){
+ const out=[];
+ const tokens=/;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->|vv|sr|cb|nabla(?=xx|\*\*)|xx|[a-z]{2,4}(?=\()/g;
+ for(const m of text.slice(start,end).matchAll(tokens)){
+  const code=m[0];
+  out.push({code,to:start+m.index+code.length});
+ }
+ return out;
+}
+function plan(text,lang,auto,candidates,frame,prior){
  const edits=[];
- for(const {code,to} of hits){
+ for(const {code,to} of candidates){
   let from=to-code.length;
   if(!auto.has(code)||text.slice(from,to)!==code||text[from-1]==='\\'||
-     (code[0]===';'&&text[from-1]===';'))continue;
+     code[0]===';'&&text[from-1]===';')continue;
   const c=scanContext(text,to,{language:lang==='latex'?'latex':'markdown'});
   if(!c.mathBounds?.closed||from<c.mathBounds.inner_start||c.mode.textEnv||c.mode.snippetlessEnv||
      c.comment||c.inlineCode||c.codeBlock||c.macros.some(m=>['ce','pu','label','ref','operatorname'].includes(m.name)))continue;
-  // A compact call owns its arguments until the user confirms it.
   const head=text.slice(Math.max(c.mathBounds.inner_start,text.lastIndexOf('\n',from)+1,from-512),to);
   if(/(?:^|[=(\[+,\-\s])(?:fr|rt|sum|int|pm) [^&{}]*$/.test(head)||frame?.(head))continue;
+  const prev=edits.at(-1)??prior,before=text.slice(Math.max(c.mathBounds.inner_start,from-80),from);
+  const boundary=prev?.to===from||!/[A-Za-z0-9_\\]$/.test(before);
   let value=auto.get(code);
-  if(code==='vv'){
-   // Only a single independent letter. A bare vv still opens a field on Tab.
-   if(!/[A-Za-z]/.test(text[from-1]||'')||/[A-Za-z0-9_\\;]/.test(text[from-2]||'')||
-      from<=c.mathBounds.inner_start)continue;
+  if(functions.has(code)){
+   if(!boundary||text[to]!=='(')continue;
+   value=value.trimEnd();
+  }else if(code==='nabla'){
+   if(!boundary||!['xx','**'].includes(text.slice(to,to+2)))continue;
+  }else if(code==='xx'){
+   // Do not reinterpret a bare xx or an identifier containing xx.
+   if(!(prev?.to===from&&(prev.value==='\\nabla '||prev.value.startsWith('\\boldsymbol{')))&&
+      !/\\(?:nabla\s*|boldsymbol\{[a-zA-Z]\})$/.test(before))continue;
+  }else if(code==='vv'){
+   if(!/[A-Za-z]$/.test(before)||prev?.to!==from-1&&/[A-Za-z0-9_\\;].$/.test(before))continue;
    value=value.slice(0,-1)+text[--from]+'}';
-  }
-  edits.push({from,to,value:code!=='**'&&/[\s_^]/.test(text[to]||'')?value.trimEnd():value});
+  }else if(code==='sr'||code==='cb'){
+   const greek=prev?.to===from?prev.value:/\\[a-zA-Z]+ $/.exec(before)?.[0];
+   if(!/(?:^|[^A-Za-z0-9_\\;^])(?:[a-zA-Z]|[0-9]+)$|[)\]]$/.test(before)&&
+      !(greek&&Array.from(auto).some(([name,result])=>name[0]===';'&&result===greek)))continue;
+   if(/[A-Za-z0-9^]/.test(text[to]||''))continue;
+  }else if(code.startsWith(';')&&/[\s_^]/.test(text[to]||''))value=value.trimEnd();
+  if(prev&&from<prev.to)continue;
+  edits.push({from,to,value});
  }
  return edits;
 }
 function watch(v,ctx,load){
  let pending,timer;
- function reset(){clearTimeout(timer);pending=undefined;}
- function flush(){
+ function reset(){clearTimeout(timer);timer=pending=undefined;}
+ function editsFor(job,state,text){
+  const list=hits(text,job.start,job.end);
+  if(!state.auto||list.length>64)return [];
+  const prior=job.prior;
+  const edits=plan(text,job.editor.document.languageId,state.auto,list,state.frame,prior);
+  // A Greek command at a cell boundary reused the following whitespace.
+  // If a letter is typed before that space, separate it from the command.
+  if(prior&&/^[A-Za-z]/.test(text.slice(job.start,job.end))){
+   if(edits[0]?.from===job.start)edits[0].value=' '+edits[0].value;
+   else edits.unshift({from:job.start,to:job.start,value:' '});
+  }
+  // Markdown may have inserted <> in one change. Only remove a matching
+  // closer we actually observed, never an existing comparison or tag.
+  for(const [i,pair] of job.closers.slice().reverse().entries()){
+   if(pair.ch==='>'&&text[job.end+i]==='>'&&edits.some(e=>e.from===pair.at&&text.slice(e.from,e.to)==='<='))
+    edits.push({from:job.end+i,to:job.end+i+1,value:''});
+  }
+  return edits;
+ }
+ function flush(next){
   const job=pending;
   reset();
   if(!job)return;
-  const {editor,version,end,hits}=job,doc=editor.document;
+  const {editor,version,end}=job,doc=editor.document;
   if(editor!==v.window.activeTextEditor||doc.version!==version||editor.selections.length!==1||
      !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==end||
      doc.offsetAt(doc.lineAt(doc.lineCount-1).range.end)>250000)return;
-  const {auto,frame}=load(doc);
-  if(!auto)return;
-  const edits=plan(doc.getText(),doc.languageId,auto,hits,frame);
+  const text=doc.getText(),edits=editsFor(job,load(doc),text);
   if(!edits.length)return;
-  // Only replace typed codes. Let VS Code move its cursor and snippet ranges.
-  void editor.edit(b=>{
+  const at=edits.reduce((pos,e)=>e.to<=end?pos+e.value.length-(e.to-e.from):pos,end);
+  return editor.edit(b=>{
    for(const e of edits)b.replace(new v.Range(doc.positionAt(e.from),doc.positionAt(e.to)),e.value);
-  },{undoStopBefore:true,undoStopAfter:true}).then(undefined,()=>{});
+  },{undoStopBefore:true,undoStopAfter:true}).then(ok=>{
+   if(!ok||editor!==v.window.activeTextEditor||doc.version!==version+1||editor.selections.length!==1||
+      !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==at)return false;
+   if(next)return next();
+   // Keep an unfinished trigger after a committed symbol (e.g. sin(;
+   // followed by a pause and then m). Do not replay the completed edits.
+   const last=edits.findLast(e=>e.to<=end);
+   const prior=last?.to===end&&/^\\[A-Za-z]+$/.test(last.value)?{to:at,value:last.value+' '}:undefined;
+   if(last&&(last.to<end||prior)){
+    const tail=text.slice(last.to,end);
+    pending={editor,version:doc.version,end:at,prior,start:at-tail.length,tail:tail.slice(-10),
+     closers:job.closers.filter(pair=>pair.ch!=='>').map(({ch})=>({ch}))};
+   }
+   return true;
+  },()=>false);
  }
  function changed(e){
   const editor=v.window.activeTextEditor,doc=e.document;
@@ -67,26 +125,29 @@ function watch(v,ctx,load){
      !['markdown','quarto','latex'].includes(doc.languageId))return reset();
   const {rangeOffset:at,text,rangeLength}=change;
   if(pending&&(pending.editor!==editor||pending.end!==at||pending.version+1!==doc.version))reset();
-  const pair=['{}','()','[]'].includes(text);
-  // VS Code can also report overtyping as a one-character replacement.
-  if(rangeLength===1&&pending?.closers.at(-1)===text)pending.closers.pop();
-  else if(rangeLength||(!pair&&text.length!==1))return reset();
+  const pair=['{}','()','[]','<>'].includes(text);
+  if(rangeLength===1&&pending?.closers.at(-1)?.ch===text)pending.closers.pop();
+  else if(rangeLength&&text.length===1&&!editor.selection.isEmpty&&editor.selection.isEqual(change.range)){
+   // A selected placeholder can be replaced by the first key of a code.
+   reset();
+  }else if(rangeLength||(!pair&&text.length!==1)||/[\r\n]/.test(text))return reset();
   if(!pending){
-   if(text!==';'&&text!=='*'&&text!=='v')return;
-   pending={editor,hits:[],prefix:'',closers:[]};
+   if(!pair&&!/^[a-z;*!<>=~-]$/.test(text[0]))return;
+   // An outer pair may predate this burst. Only overtype the exact
+   // suffix observed here. An existing > never authorizes a deletion.
+   const after=doc.positionAt(at+text.length);
+   const suffix=doc.lineAt(after.line).text.slice(after.character,after.character+16);
+   const closers=Array.from(/^[)\]}]*/.exec(suffix)[0],ch=>({ch})).reverse();
+   pending={editor,start:at,tail:'',closers};
   }
   const job=pending;
   job.end=at+1;job.version=doc.version;
-  if(pair)job.closers.push(text[1]);
-  const code=job.prefix+text;
-  if(code==='vv'||code==='**'||/^;{1,2}[a-zA-Z]$/.test(code)){
-   job.hits.push({code,to:job.end});
-   job.prefix='';
-  }else job.prefix=code===';;'?code:/^[;*v]$/.test(text)?text:'';
-  if(!job.hits.length&&!job.prefix)return reset();
+  if(job.end-job.start>1024)return reset();
+  if(pair)job.closers.push({ch:text[1],at});
+  job.tail=(job.tail+text[0]).slice(-10);
+  if(!job.prior&&!timer&&!/(?:;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|vv|sr|cb|xx|[a-z]{2}\()$/.test(job.tail))return;
   clearTimeout(timer);
-  if(job.hits.length>32)return reset();
-  if(job.hits.length)timer=setTimeout(flush,110);
+  timer=setTimeout(()=>flush(),110);
  }
  ctx.subscriptions.push(v.workspace.onDidChangeTextDocument(changed),
   v.window.onDidChangeActiveTextEditor(reset),v.workspace.onDidChangeConfiguration(reset),
@@ -95,26 +156,27 @@ function watch(v,ctx,load){
    if(e.selections.length!==1||!e.selections[0].isEmpty)return reset();
    const doc=e.textEditor.document,at=doc.offsetAt(e.selections[0].active);
    if(at===pending.end)return;
-   // VS Code overtypes a paired closer by advancing without a text edit.
-   if(at===pending.end+1&&pending.closers.length&&
-      doc.getText(new v.Range(doc.positionAt(at-1),doc.positionAt(at)))===pending.closers.at(-1)){
-    pending.closers.pop();pending.end=at;return;
+   if(at===pending.end+1){
+    const closer=doc.getText(new v.Range(doc.positionAt(at-1),doc.positionAt(at)));
+    if(/^[)\]}]$/.test(closer)||pending.closers.at(-1)?.ch===closer){
+     if(pending.closers.at(-1)?.ch===closer)pending.closers.pop();
+     pending.end=at;return;
+    }
    }
    reset();
   }),{dispose:reset});
- // A fast Tab can arrive before the quiet period, e.g. **dvec Tab.
- // Fold the immediately adjacent codes into that same versioned insertion.
- return function prepend(editor,state,text,end,change){
+ // A following template can commit before the idle timer. Include pending
+ // symbols and the unchanged intervening source in the same insertion.
+ function prepend(editor,state,text,end,change){
   const job=pending;
   if(!job||job.editor!==editor||job.end!==end||job.version!==editor.document.version||
      !state.auto||change.target||change.to!==end)return;
   reset();
   let prefix='';
-  const edits=plan(text,editor.document.languageId,state.auto,job.hits,state.frame);
+  const edits=editsFor(job,state,text);
   for(const edit of edits.reverse()){
    if(edit.to>change.from)continue;
-   if(edit.to!==change.from)break;
-   prefix=edit.value+prefix;
+   prefix=edit.value+text.slice(edit.to,change.from)+prefix;
    change.from=edit.from;
   }
   if(!prefix)return;
@@ -122,6 +184,9 @@ function watch(v,ctx,load){
   const child=change.template;
   if(child)change.template={...child,insert:prefix+child.insert,tabstops:child.tabstops.map(
    t=>({...t,from:t.from+prefix.length,to:t.to+prefix.length}))};
- };
+ }
+ // Leave ordinary field navigation entirely native. A round trip to the
+ // extension host on every Tab lets subsequent keys enter the old field.
+ return {prepend,flush,waiting:editor=>pending?.editor===editor&&!!timer};
 }
-module.exports={compile,plan,watch};
+module.exports={compile,plan,hits,watch};

@@ -6,7 +6,7 @@ exports.activate=ctx=>{
  const status=create(v,ctx);
  const {create:library,proseTrigger}=require('./library.cjs');
  const load=library(ctx,status,()=>{cache=undefined;scope();});
- const prepend=require('./symbols.cjs').watch(v,ctx,load);
+ const symbols=require('./symbols.cjs').watch(v,ctx,load);
  const spacing=require('./spacing.cjs').create(v,ctx);
  const fraction=require('./denominator.cjs').create(v,ctx,visible=>{
   status.preview(visible?'分母已输入 · Tab 确认分式 · 移动取消':'');
@@ -35,7 +35,7 @@ exports.activate=ctx=>{
      next=!!c.mathBounds?.closed&&!c.comment&&!c.codeBlock&&!c.inlineCode&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
      canExpand=canInsert&&config.snippets.enabled&&proseTrigger(text,d.offsetAt(p),state.line);
      if(next&&config.snippets.enabled&&!state.custom){
-      canNest=!!state.nested?.(text,d.offsetAt(p));
+      canNest=symbols.waiting(e)||!!state.nested?.(text,d.offsetAt(p));
       const layout=c.environments.length?layoutAt(text,d.offsetAt(p),d.languageId):undefined;
       atEnd=layout?.cell?.end===d.offsetAt(p);
       if(config.parameterHints!=='off')help=hint(text,d.offsetAt(p),c.mathBounds,state,layout);
@@ -123,7 +123,18 @@ exports.activate=ctx=>{
    if(!state.config.enabled)return false;
    const nestedTab=op==='tab'&&args?.nested;
    const fallback=()=>v.commands.executeCommand(nestedTab?'jumpToNextSnippetPlaceholder':'tab');
-   if(nestedTab&&(!editor.selection.isEmpty||!state.nested?.(editor.document.getText(),editor.document.offsetAt(editor.selection.active))))return fallback();
+   if(nestedTab){
+    if(!editor.selection.isEmpty||!state.nested)return fallback();
+    const text=editor.document.getText(),at=editor.document.offsetAt(editor.selection.active);
+    const code=state.nested(text,at);
+    // Recheck the live source. The context key can lag behind the
+    // last keystroke or an idle expansion.
+    if(!code||state.auto?.has(code)&&/^[;*!<>=~-]/.test(code)){
+     const submitted=symbols.flush(fallback);
+     if(submitted)return submitted;
+     if(!code)return fallback();
+    }
+   }
    const useLibrary=!continuation&&(op==='tab'||op==='write');
    if(useLibrary&&!state.config.snippets.enabled)return op==='tab'?fallback():false;
    if(useLibrary&&!state.bundle){
@@ -133,7 +144,7 @@ exports.activate=ctx=>{
        editor.selections.length!==1||state!==load(document))return false;
    }
    const fields=useLibrary||args?.nested&&!state.custom;
-   const commit=stage(v,op,ticket,continuation,continuation?.valid,fields?state:undefined,spacing,args?.nested===true,prepend);clear();
+   const commit=stage(v,op,ticket,continuation,continuation?.valid,fields?state:undefined,spacing,args?.nested===true,symbols.prepend);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
    if(!commit&&op==='slash')return typeSlash();

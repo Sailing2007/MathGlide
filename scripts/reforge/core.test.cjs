@@ -653,3 +653,17 @@ test('refused slash confirmation waits for the queued punctuation after exit',as
  assert.equal(attempts,2);
  assert.equal(doc.text,'$q+\\frac{x_i}{y}$.');
 });
+
+test('a nested child keeps paired closers before the untouched outer arguments',()=>{
+ const {join,fields}=require('../../src/reforge/fields.cjs');
+ const parent={template:fields(['L',null,' &= ',null,'R']),from:1,trailing:1};
+ const root=fields(['\\sqrt{',null,'}']);
+ const merged=join(parent,root,'$L([rt]) &= R$',4,6);
+ assert.equal(merged.insert,'\\sqrt{}]) &= R');
+ assert.deepEqual(merged.tabstops.map(t=>t.from),[6,7,13,14]);
+ for(const source of ['$L([rt)] &= R$','$L([rt]) &= zR$','$L([rt]) &+ R$','$Lxxrt]) &= R$'])
+  assert.equal(join(parent,root,source,4,6),undefined,source);
+});
+test('compact powers are resolved once by the enclosing call',()=>{
+ assert.equal(apply('$(fr xsr ycb|)$','tab'),'$(\\frac{x^{2}}{y^{3}})$');
+});

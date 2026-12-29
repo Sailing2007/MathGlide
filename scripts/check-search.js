@@ -220,18 +220,28 @@ const symbols=require('../src/reforge/symbols.cjs');
 const auto=symbols.compile(parsed);
 strict.equal(auto.get(';m'),'\\mu ');
 strict.equal(auto.get('**'),'\\cdot ');
-strict(!auto.has('xx')&&!auto.has('mk'));
+strict(!auto.has('mk')&&!auto.has('fr'));
+function expandTyped(prefix,input,suffix,lang='markdown'){
+    const text=prefix+input+suffix;
+    const candidates=symbols.hits(text,prefix.length,prefix.length+input.length);
+    const edits=symbols.plan(text,lang,auto,candidates,head=>require('../out/core/parameters').parameterPath(head,templates).at(-1));
+    let result=text;
+    for(const {from,to,value} of edits.reverse())result=result.slice(0,from)+value+result.slice(to);
+    return result;
+}
 for(const [code,value] of auto){
     const entry=catalogItems.find(e=>e.label===code);
     strict.equal(usageRow(entry,code).copy,code);
+    const [input,expected]=({
+        vv:['Bvv','\\boldsymbol{B}'],sr:['xsr','x^{2}'],cb:['ycb','y^{3}'],
+        nabla:['nabla**','\\nabla \\cdot '],xx:['nablaxx','\\nabla \\times ']
+    })[code]??(/^[a-z]+$/.test(code)?[code+'(x)',value.trim()+'(x)']:[code+'B',value+'B']);
     for(const lang of ['markdown','quarto','latex']){
-        const prefix='$$\n\\begin{aligned}\nx &= ';
-        const from=prefix.length;
-        const input=code==='vv'?'Bvv':code;
-        const text=prefix+input+'B \\\\\n &= y\n\\end{aligned}\n$$';
-        const to=from+input.length;
-        const expected=code==='vv'?'\\boldsymbol{B}':value;
-        strict.deepEqual(symbols.plan(text,lang,auto,[{code,to}]),[{from,to,value:expected}],code+' '+lang);
+        for(const [prefix,suffix] of [['$(' ,')$'],['$\\frac{[',']}{b}$'],['$$\n\\begin{aligned}\nx &= (',' \\\\\n &= y\n\\end{aligned}\n$$']]){
+            strict.equal(expandTyped(prefix,input,suffix,lang),prefix+expected+suffix,lang+' '+code);
+        }
+        for(const [prefix,suffix] of [['plain ',''],['$\\text{','}$'],['$\\ce{','}$'],['$\\operatorname{','}$']])
+            strict.equal(expandTyped(prefix,input,suffix,lang),prefix+input+suffix,lang+' protected '+code);
     }
 }
 console.log('Automatic symbol codes',auto.size);

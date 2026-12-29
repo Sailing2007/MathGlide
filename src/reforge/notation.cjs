@@ -20,6 +20,8 @@ function atom(s){
   return expanded.includes(undefined)?undefined:expanded.join('');
  }
  if(!s||!/^[a-zA-Z0-9;_+^=().-]+$/.test(s))return;
+ const power=/^([a-zA-Z])(sr|cb)$/.exec(s);
+ if(power)return power[1]+(power[2]==='sr'?'^{2}':'^{3}');
  const scripted=/^([a-zA-Z])(?:j([a-jl-zA-Z0-9]+))?(?:k([a-zA-Z0-9]+))?$/.exec(s);
  if(scripted&&(scripted[2]||scripted[3])){
   const [,base,sub,power]=scripted;

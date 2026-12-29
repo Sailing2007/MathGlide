@@ -8,6 +8,16 @@ import {concept,folders,searchSections,uniqueConcepts,usageCatalog,usageRow,type
 const en=!vscode.env.language.toLowerCase().startsWith("zh");
 const ui=(zh:string,translation:string)=>en?translation:zh;
 
+function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
+	if(!auto?.has(code)){return ui("手动 · Tab","Manual · Tab");}
+	if(code==="vv"){return ui("单字母后自动 · 单独按 Tab","Auto after one letter · Tab alone");}
+	if(code==="sr"||code==="cb"){return ui("变量、数字或右括号后自动","Auto after a variable, number or closing bracket");}
+	if(code==="nabla"){return ui("接 xx 或 ** 自动","Auto before xx or **");}
+	if(code==="xx"){return ui("接在 nabla 或向量后自动","Auto after nabla or a bold vector");}
+	if(/^[a-z]+$/.test(code)){return ui("接 ( 自动","Auto before (");}
+	return ui("自动","Auto");
+}
+
 type Choice = vscode.QuickPickItem & {path?:string;copy?:string;preview?:string;sample?:string;more?:boolean;fallback?:boolean};
 export function showCatalog(entries:Entry[],templates:Templates,preference?:(code:string)=>number,auto?:ReadonlyMap<string,string>) {
 	const picker=vscode.window.createQuickPick<Choice>();
@@ -51,8 +61,7 @@ export function showCatalog(entries:Entry[],templates:Templates,preference?:(cod
 			for(const item of items){
 				const row=usageRow(item,term,filter,en);
 				if(item===exact){row.copy=input;row.sample=undefined;}
-				const trigger=!auto?.has(row.copy)?ui("手动 · Tab","Manual · Tab"):
-					row.copy==="vv"?ui("单字母后自动 · 单独按 Tab","Auto after one letter · Tab alone"):ui("自动","Auto");
+				const trigger=triggerLabel(row.copy,auto);
 				row.description=[trigger,row.description].filter(Boolean).join(" · ");
 				const buttons=row.sample?[{iconPath:new vscode.ThemeIcon("copy"),tooltip:ui("复制示例  ","Copy example  ")+row.sample}]:[];
 				choices.push({...row,label:row.copy,preview:item.preview,buttons,alwaysShow:true});

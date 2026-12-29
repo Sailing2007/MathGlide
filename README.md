@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.5** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.6** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -50,10 +50,10 @@ Run **MathGlide: Find snippet** from the Command Palette to search by name. For 
 
 ### Write a derivation across rows
 
-Start on a blank line. Press **Tab** after each group. Wait for `;m` to become `\mu` before pressing **Tab** to move to the next row.
+Start on a blank line. Press **Tab** after each group. Type `(nablaxxF)` without spaces. The **Tab** after `;m` moves to the next row even if the symbol is still expanding.
 
 ```text
-chain2   iint   S   (nabla   xx   F)   A   ;m   y
+chain2   iint   S   (nablaxxF)   A   ;m   y
 ```
 
 `chain2` starts a two-line derivation. The status bar shows the region, integrand and differential for `iint`. Pressing Tab after `A` moves directly to the right of the first equals sign. Fill the two remaining fields to leave the display.
@@ -67,11 +67,19 @@ $$
 $$
 ```
 
-Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. For a cross product, type `xx` and press **Tab**.
+Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. For a cross product, `xx` expands automatically after `nabla` or a single bold vector. On its own, use `xx` and **Tab**.
 
 ### Which codes expand automatically?
 
-Search results show **Auto** or **Manual**. With the built-in snippets, typing `**` in math gives `\cdot`. Greek codes such as `;m` and `;;f` give `\mu` and `\varphi`. Undo once to restore the original input. Pasted strings and unfinished calls such as `fr ;m x` stay literal. Turn off `ultraSnips.autoSymbols` to expand everything manually.
+Keep typing through operators and function calls. In an active snippet, **Tab** after an automatic symbol moves to the next field. A template such as `fr` still opens with **Tab**.
+
+| Type without Tab or spaces | LaTeX |
+| --- | --- |
+| `sin(x)sr+cos(x)sr<=1` | `\sin(x)^{2}+\cos(x)^{2}\le 1` |
+| `(x+y)cb` | `(x+y)^{3}` |
+| `(nablaxxBvv)**Svv` | `(\nabla \times \boldsymbol{B})\cdot \boldsymbol{S}` |
+
+The opening parenthesis triggers functions such as `sin`, `log` and `exp`. Search shows **Auto**, the required context, or **Manual**. With the built-in snippets, typing `**` in math gives `\cdot`. Greek codes such as `;m` and `;;f` give `\mu` and `\varphi`. Undo once to restore the original input. Pasted strings and unfinished calls such as `fr ;m x` stay literal. Turn off `ultraSnips.autoSymbols` to expand everything manually.
 
 Type `Bvv**Svv` straight through to get `\boldsymbol{B}\cdot \boldsymbol{S}`. The `vv` suffix expands after a single letter. On its own, `vv` followed by **Tab** opens an empty vector field.
 

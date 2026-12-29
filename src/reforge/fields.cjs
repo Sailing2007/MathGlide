@@ -28,7 +28,21 @@ function locate(parent,text,from,to){
 }
 function join(parent,child,text,from,to){
  if(!linear(child))return;
- const match=locate(parent,text,from,to);
+ let match=locate(parent,text,from,to),closing='';
+ // Paired parentheses typed inside the field belong before the unchanged
+ // outer tail. Preserve them and keep the child exit inside the pair.
+ if(!match&&parent){
+  let left=text.slice(Math.max(parent.from,from-256),from);
+  while(closing.length<12&&/^[)\]]$/.test(text[to+closing.length]||'')){
+   const open=text[to+closing.length]===')'?'(':'[';
+   const at=left.lastIndexOf(open);
+   if(at<0||/[()[\]]/.test(left.slice(at+1)))return;
+   left=left.slice(0,at);
+   closing+=text[to+closing.length];
+   match=locate(parent,text,from,to+closing.length);
+   if(match)break;
+  }
+ }
  if(!match||match.cut===match.insert.length)return;
  const {current,cut,insert,tabstops}=match;
  const tail=tabstops.slice(current+1);
@@ -36,8 +50,8 @@ function join(parent,child,text,from,to){
  // When the final value already reaches the exit, Tab goes straight on.
  const last=stops.at(-1);
  if(last.from===last.to&&stops.at(-2).to===last.from)stops.pop();
- const shift=child.insert.length-cut;
+ const shift=child.insert.length+closing.length-cut;
  for(const s of tail)stops.push({...s,from:s.from+shift,to:s.to+shift,index:[stops.length]});
- return {insert:child.insert+insert.slice(cut),tabstops:stops};
+ return {insert:child.insert+closing+insert.slice(cut),tabstops:stops};
 }
 module.exports={fields,join,linear,locate};

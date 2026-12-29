@@ -18,11 +18,11 @@ async function connect(){
  return {send,close:()=>ws.close()};
 }
 const names={Tab:['Tab',9],Escape:['Escape',27],Enter:['Enter',13],ArrowRight:['ArrowRight',39],ArrowLeft:['ArrowLeft',37],ArrowDown:['ArrowDown',40],Backspace:['Backspace',8]};
-const punctuation={';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
+const punctuation={'`':['Backquote',192],';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
 async function key(send,token){
  if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
  const parts=token.split(':'),letter=parts.pop();
- const shifted='!@#$%^&*()_+{}',normal='1234567890-=[]';
+ const shifted='!@#$%^&*()_+{}<>~',normal='1234567890-=[],.`';
  const shift=shifted.includes(letter)||/^[A-Z]$/.test(letter)||parts.includes('shift');
  const raw=shifted.includes(letter)?normal[shifted.indexOf(letter)]:letter.toLowerCase();
  const [code,vk]=names[letter]||punctuation[raw]||[(/\d/.test(raw)?'Digit':'Key')+raw.toUpperCase(),raw.toUpperCase().charCodeAt(0)];
@@ -124,10 +124,56 @@ exports.run=async()=>{
    await label(';m',/Auto|自动/);
    await label('**',/Auto|自动/);
    await label('vv',/one letter|单字母/);
+   await label('sr',/variable|变量/);
+   await label('sin',/before \(|接 \(/);
+   await label('xx',/nabla/);
    await label('oint',/Manual|手动/);
    await label('mk',/Manual|手动/);
    await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
    await label(';m',/Manual|手动/);
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='flow'){
+   const math=s=>'$$\n\\begin{aligned}\nx &= '+s+' \\\\\n&= y\n\\end{aligned}\n$$';
+   const fraction=s=>math('\\frac{'+s+'}{}');
+   for(const pace of [20,155]){
+    await trial('field-'+pace,math('|'),[...'fr','Tab',';','m','Tab','b','Tab'],math('\\frac{\\mu }{b}|'),pace);
+    await trial('paren-'+pace,math('|'),[...'fr','Tab','(',...'sin(;a)',')','Tab','b','Tab'],math('\\frac{(\\sin(\\alpha ))}{b}|'),pace);
+    await trial('functions-'+pace,math('|'),[...'sin(x)sr+cos(x)sr<=1'],math('\\sin(x)^{2}+\\cos(x)^{2}\\le 1|'),pace);
+    await trial('curl-'+pace,math('|'),[...'(nablaxxBvv)**Svv'],math('(\\nabla \\times \\boldsymbol{B})\\cdot \\boldsymbol{S}|'),pace);
+   }
+   await trial('join-parens',math('|'),[...'fr','Tab','(',...'rt','Tab','y','Tab','Tab','b','Tab'],math('\\frac{(\\sqrt{y})}{b}|'));
+   await trial('split-trigger',math('(|)'),[...'sin(;',220,'m',')','+','z'],math('(\\sin(\\mu )+z|)'));
+   await trial('nested-undo',math('|'),[...'fr','Tab','(',...'rt','Tab',150,'cmd:z'],fraction('(rt|)'));
+   await trial('nested-stay',math('|'),[...'fr','Tab','(',...'rt','Tab','y','Tab','+','z','Tab','b','Tab'],math('\\frac{(\\sqrt{y}+z)}{b}|'));
+   await trial('inside',math('(|)'),[...';m**Bvv'],math('(\\mu \\cdot \\boldsymbol{B}|)'));
+   await trial('inside-call',math('(|)'),[...'fr x y','Tab'],math('(\\frac{x}{y}|)'));
+   await trial('inside-field-call',math('|'),[...'fr','Tab','(',...'fr x y','Tab',')','Tab','b','Tab'],math('\\frac{(\\frac{x}{y})}{b}|'));
+   await trial('inside-command',math('\\left(|\\right)'),[...'nabla','Tab'],math('\\left(\\nabla |\\right)'));
+   await trial('inside-second',math('(|)'),[...';m', 'ArrowRight','+','z'],math('(\\mu )+z|'));
+   await trial('rapid-template',math('|'),[...'sin(x)+rt','Tab','b','Tab'],math('\\sin(x)+\\sqrt{b}|'),25);
+   await trial('mixed-flow',math('|'),[...'xsr+ycb!=0<->z>=0'],math('x^{2}+y^{3}\\ne 0\\leftrightarrow z\\ge 0|'));
+   await trial('native',math('|'),[...'\\sin(x)+\\cos(y)+\\nabla'],math('\\sin(x)+\\cos(y)+\\nabla|'));
+   await trial('word',math('|'),[...'design(x)+basin(x)+src+abcbs+xxx'],math('design(x)+basin(x)+src+abcbs+xxx|'));
+   await trial('text',math('\\text{|}'),[...'sin(x)+xsr>=2'],math('\\text{sin(x)+xsr>=2|}'));
+   await trial('compact',math('|'),[...'fr xsr',210,' ','y','Tab'],math('\\frac{x^{2}}{y}|'));
+   await trial('undo',math('|'),[...'sin(x)sr>=1',250,'cmd:z'],math('sin(x)sr>=1|'),25);
+   await trial('paste',math('|'),[{text:'sin(x)sr>=1'}],math('sin(x)sr>=1|'));
+   await trial('inline','$|$',[...'sin(x)sr+cos(y)cb'],'$\\sin(x)^{2}+\\cos(y)^{3}|$');
+   await trial('tex','\\begin{align}\nx &= (|)\n\\end{align}',[...'sin(x)sr'], '\\begin{align}\nx &= (\\sin(x)^{2}|)\n\\end{align}',55,'tex');
+   await trial('selected',math('|'),[...'oint','Tab',...';a',200,'Tab','f','Tab'],math('\\oint_{\\alpha } f|'));
+   await trial('selected-fast',math('|'),[...'oint','Tab',...';a','Tab','f','Tab'],math('\\oint_{\\alpha } f|'));
+   await trial('leave-existing',math('(|)'),[...';m','ArrowRight','+','y'],math('(\\mu )+y|'),15);
+   await trial('greek-power',math('|'),[...';a',180,...'sr+;bcb'],math('\\alpha ^{2}+\\beta ^{3}|'));
+   await trial('greek-letter',math('|'),[...';m',220,'B'],math('\\mu B|'));
+   await trial('greek-vector',math('|'),[...';m',220,...'Bvv'],math('\\mu \\boldsymbol{B}|'));
+   await trial('undo-pair',math('(|)'),[...';m',200,'cmd:z'],math('(;m|)'));
+   await trial('redo-pair',math('(|)'),[...';m',200,'cmd:z',150,'cmd:shift:z'],math('(\\mu |)'));
+   await trial('not-math','|',[...'sin(x)sr>=1'],'sin(x)sr>=1|');
+   await trial('name',math('|'),[...'sin+cos+nabla+xx'],math('sin+cos+nabla+xx|'));
+   await trial('literal-greater',math('x|>z'),[...'<=y'],math('x\\le y|>z'));
+   await trial('empty-parent',math('|'),[...'fr','Tab'],fraction('|'));
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
@@ -178,7 +224,7 @@ exports.run=async()=>{
    const matrix=s=>display(grid(s)),cases=s=>display(grid(s,'cases')),align=s=>display(grid(s,'aligned'));
    const br=' \\\\\n';
    await trial('matrix',display('|'),[...'mat2',{hint:'2 × 2'},'Tab','a','Tab','b','Tab','c','Tab','d','Tab'],display(grid('a & b'+br+'c & d')+'|'));
-   await trial('nested-grid',display('|'),[...'align2','Tab','A','Tab',...'mat2','Tab','a','Tab','b','Tab','c','Tab','d','Tab','Tab','B','Tab',';','m','Tab','Tab'],
+   await trial('nested-grid',display('|'),[...'align2','Tab','A','Tab',...'mat2','Tab','a','Tab','b','Tab','c','Tab','d','Tab','Tab','B','Tab',';','m','Tab'],
     display(grid('A &= '+grid('a & b'+br+'c & d')+br+'B &= \\mu','aligned')+'|'));
    await trial('nested-cases',display('|'),[...'align1','Tab','f','Tab',...'cases2','Tab',...'fr','Tab','a','Tab','b','Tab','Tab','x','Tab','y','Tab','z','Tab','Tab'],
     display(grid('f &= '+grid('\\frac{a}{b} & x'+br+'y & z','cases'),'aligned')+'|'));
@@ -210,13 +256,13 @@ exports.run=async()=>{
   if(mode==='aligned'||mode==='aligned-vim'){
    const block=body=>'$$\n\\begin{aligned}\n'+body+' &=  \\\\\n &= \n\\end{aligned}\n$$';
    const start='\\iint_{S} (',end='\\mathrm{d}A';
-   const chain=[...'chain2','Tab',...'iint','Tab','S','Tab','(',...'nabla','Tab','x','x','Tab','F',')','Tab','A','Tab',';','m','Tab'];
+   const chain=[...'chain2','Tab',...'iint','Tab','S','Tab','(',...'nablaxxF',')','Tab','A','Tab',';','m','Tab'];
    const derived=block(start+'\\nabla \\times F)'+end).replace('&=  ','&= \\mu ').replace('\n &=','\n&=');
-   await trial('from-blank','|',[...chain,'Tab','y','Tab'],derived.replace('&= \n','&= y\n')+'|');
+   await trial('from-blank','|',[...chain,'y','Tab'],derived.replace('&= \n','&= y\n')+'|');
    await trial('grad-return',block('|'),[...'iint','Tab','S','Tab',...'grad','ctrl:;','g','Tab','B','Tab'],block('\\iint_{S} \\nabla g\\mathrm{d}B|'));
-   await trial('from-display','$$\n|\n$$',chain,derived.replace('\\mu','\\mu|'));
-   await trial('aligned-greek','$$\n|\n$$',[...'align2','Tab','x','Tab',';','m','Tab','Tab','y','Tab',';','a','Tab','Tab'],'$$\n\\begin{aligned}\nx &= \\mu \\\\\ny &= \\alpha\n\\end{aligned}|\n$$');
-   await trial('fast-symbols',block('|'),[...'iint','Tab','S','Tab',...'nabla','Tab','*','*','Tab','F','Tab','A','Tab'],block('\\iint_{S} \\nabla \\cdot F'+end+'|'),20);
+   await trial('from-display','$$\n|\n$$',chain,derived.replace('&= \n','&= |\n'));
+   await trial('aligned-greek','$$\n|\n$$',[...'align2','Tab','x','Tab',';','m','Tab','y','Tab',';','a','Tab'],'$$\n\\begin{aligned}\nx &= \\mu \\\\\ny &= \\alpha\n\\end{aligned}|\n$$');
+   await trial('fast-symbols',block('|'),[...'iint','Tab','S','Tab',...'nabla**F','Tab','A','Tab'],block('\\iint_{S} \\nabla \\cdot F'+end+'|'),20);
    await trial('triple',block('|'),[...'iiint',{hint:'iiint  【区域】'},'Tab'],block('\\iiint_{«V»} \\mathrm{d}V'));
    await trial('escaped',block('|'),[...'\\;m','ctrl:;'],block('\\;m|'));
    await trial('postfix',block('|'),[...'x12','Tab'],block('x_{12}|'));
@@ -225,7 +271,7 @@ exports.run=async()=>{
    await trial('protected',block('\\text{|}'),[...';m','ctrl:;'],block('\\text{;m|}'));
    await trial('automatic',block('|'),[...'**;m'],block('\\cdot \\mu|'));
    await trial('literal',block('|'),[{text:'**;m'}],block('**;m|'));
-   await trial('nested-tab',block('|'),[...'iint',{hint:'iint  【区域】'},'Tab','S','Tab','(',...'nabla','Tab','x','x','Tab','F',')','Tab','A','Tab'],block(start+'\\nabla \\times F)'+end+'|'));
+   await trial('nested-tab',block('|'),[...'iint',{hint:'iint  【区域】'},'Tab','S','Tab','(',...'nablaxxF',')','Tab','A','Tab'],block(start+'\\nabla \\times F)'+end+'|'));
    await trial('nested-grad',block('|'),[...'iint','Tab','S','Tab','(',...'grad','Tab'],block(start+'\\nabla «f»'+end));
    await trial('filled',block('|'),[...'iint S ',{hint:'【被积函数】'},...'f ',{hint:'【微分量】'},'A','Tab'],block('\\iint_{S} f\\mathrm{d}A|'));
    await trial('double-integral',block('|'),[...'iint','Tab'],block('\\iint_{«D»} '+end));

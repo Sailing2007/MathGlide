@@ -120,7 +120,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
        doc.offsetAt(editor.selection.active)!==active||doc.getText()!==text)return 'stale';
    }
    try{
-    if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range,{keepWhitespace:!!change.keepWhitespace});
+    if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range,{keepWhitespace:!!change.keepWhitespace,undoStopBefore:true,undoStopAfter:true});
     else if(!change.target&&(parts.includes(null)||anchor!==active)){
      const snippet=new v.SnippetString();
      for(const part of parts)part===null?snippet.appendTabstop():snippet.appendText(part);

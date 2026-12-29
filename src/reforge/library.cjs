@@ -38,7 +38,9 @@ function create(ctx,status,refresh){
      const names=new Set(bundle.snippets.filter(s=>s.options.mode.inMath()).map(s=>s.description.split(' | ')[0]));
      state.nested=(text,at)=>{
       const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}[1-9]?(?:x[1-9])?|af[1-9]|vv|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
-      return !!code&&(names.has(code)||!!shape(code)||code==='fr'||code==='rt');
+      if(code&&(names.has(code)||shape(code)||code==='fr'||code==='rt'))return code;
+      const line=text.slice(Math.max(0,at-512),at).split(/[\n&{(\[]/).at(-1);
+      if(/(?:^|[=+\-,]) *(?:fr|rt|sum|int|pm) \S/.test(line)||state.frame?.(line))return 'call';
      };
      state.frame=line=>parameterPath(line,repo.templates).at(-1);
      if(active===state)refresh();

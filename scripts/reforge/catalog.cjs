@@ -46,7 +46,12 @@ module.exports=async function audit(v,rows){
   assert.equal(match.snippet.description.split(' | ')[0],label);
   const compact={int:'\\int_{}^{} ',sum:'\\sum_{}^{} '};
   const output=Object.hasOwn(compact,label)?compact[label]:match.replacement.insert;
-  cases.push([code,label.startsWith(';')?output.trimEnd():output]);
+  const expected=label.startsWith(';')?output.trimEnd():output;
+  cases.push([code,expected]);
+  // The same explicit trigger must work before an existing closer too.
+  // Include both native bracket pairs and a TeX control-word boundary.
+  cases.push([code,expected,before+'[','] )'+after]);
+  cases.push([code,expected,before.slice(0,-1)+'\\left(','\\right)'+after]);
  }
  assert(cases.length>=422);
  const doc=await v.workspace.openTextDocument({language:'markdown',content:before+after});
