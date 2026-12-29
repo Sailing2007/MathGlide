@@ -1,0 +1,358 @@
+// R01–07, R11–12, R18. Ranges and transaction safety, separate from costs.
+const test=require('node:test'),assert=require('node:assert/strict');
+const {prepare}=require('../../src/reforge/core.cjs'),{stage}=require('../../src/reforge/transaction.cjs');
+function apply(marked,op,lang='markdown',fresh=false,reverse=false){
+ const a=marked.search(/[|«]/),b=marked.includes('»')?marked.indexOf('»')-1:a;
+ const text=marked.replace(/[|«»]/g,'');
+ const p=prepare(text,reverse?b:a,reverse?a:b,lang,op,fresh);
+ return p&&text.slice(0,p.from)+p.parts.map(s=>s??'□').join('')+text.slice(p.to);
+}
+for(const [op,input,out] of [
+ ['fr','p+x_i^2|','p+\\frac{x_i^2}{□}'],
+ ['fr','a-bc|','a-\\frac{bc}{□}'],
+ ['fr','«a+b»','\\frac{a+b}{□}'],
+ ['fr','a_{i+1}|','\\frac{a_{i+1}}{□}'],
+ ['rt','p=a+b|','p=\\sqrt{a+b}'],
+ ['rt','a+«b»','a+\\sqrt{b}'],
+ ['rt','\\frac{a}{b+c|}','\\frac{a}{\\sqrt{b+c}}'],
+ ['rt','\\frac{a}{|}','\\frac{a}{\\sqrt{□}}'],
+ ['fr','\\sqrt{|}','\\sqrt{\\frac{□}{□}}'],
+ ['rt','xjk2|','\\sqrt{xjk2}'],
+ ['rt','\\frac{a}{b}|','\\sqrt{\\frac{a}{b}}'],
+ ['rt','a_{i}+\\alpha|','\\sqrt{a_{i}+\\alpha}']
+])test(op+' '+input,()=>{
+ for(const lang of ['markdown','quarto','latex']){
+  const line=s=>'例 😀 $x$ 与 $'+s+'$。';
+  assert.equal(apply(line(input),op,lang),line(out));
+  if(input.includes('«'))assert.equal(apply(line(input),op,lang,false,true),line(out));
+ }
+});
+for(const input of ['a+b|','$$|x$$','`$x|$`','$x|+y$','$x_i_j|$','$x_{i|}$',
+ '$\\sum_{i=1}^{n}x_i|$','$\\int x|$','$\\frac{}{x}|$','$\\custom{a|}$',
+ '$\\mathrm{a|}$','$\\text{a|}$','$a/|$','$a/b|$','$x|','\\def\\x{a} $x|$',
+ '$\\al«pha»$','$«x»_i$','$x+«a$ 及 $b»$','$\\sqrt[3]{a}|$',
+ '$a=|$','$|$','$x=\\frac{a}{b|$','$x+\\begin{matrix}a&b\\end{matrix}|$'])
+ test('reject '+input,()=>{for(const op of ['rt','fr'])assert.equal(apply(input,op),undefined);});
+test('native and command constructions share literal forms',()=>{
+ for(const op of ['rt','fr']){
+  assert.equal(apply('Given $|$',op,'markdown',true),apply('Given $'+op+'|$','write'));
+  assert.equal(apply('Given $|$',op),undefined);
+ }
+});
+test('round 8 scripts and round 9 shorthand survive',()=>{
+ assert.equal(apply('$xj1/yj1+@2|$','write'),'$\\frac{x_{1}}{y_{1}}+\\frac{x_{2}}{y_{2}}$');
+});
+function setup(){
+ const doc={version:7,text:'$a+b$',languageId:'markdown',getText(){return this.text;},positionAt:n=>n,offsetAt:n=>n};
+ const editor={document:doc,selection:{anchor:4,active:4},selections:[{}],count:0,
+  async edit(fn){this.count++;fn({replace:(_,s)=>{doc.text='$'+s+'$';doc.version++;}});return true;}};
+ const v={window:{activeTextEditor:editor},Range:class{}};
+ return {v,editor,doc,commit:stage(v,'rt')};
+}
+for(const key of ['version','content','editor','document','language','selection','multiple','closed']){
+ test('stale '+key,async()=>{
+  const {v,editor,doc,commit}=setup();
+  switch(key){
+   case 'version': doc.version++;break;
+   case 'content': doc.text='$a-b$';break;
+   case 'editor':v.window.activeTextEditor={...editor};break;
+   case 'document':editor.document={...doc};break;
+   case 'language':doc.languageId='plaintext';break;
+   case 'selection':editor.selection.anchor=1;break;
+   case 'multiple':editor.selections.push({});break;
+   case 'closed':doc.isClosed=true;
+  }
+  assert.equal(await commit(),'stale');assert.equal(editor.count,0);
+  assert.equal(await commit(),'consumed');
+ });
+}
+for(const status of ['applied','unknown','unchanged'])test(status+' no replay',async()=>{
+ const {commit,editor,doc}=setup();
+ if(status!=='applied')editor.edit=async()=>{editor.count++;if(status==='unknown'){doc.text='$later$';doc.version++;}throw Error('host');};
+ assert.equal(await commit(),status);assert.equal(await commit(),'consumed');assert.equal(editor.count,1);
+});
+// R04/05/12: menu and accelerator must agree on bytes and destination.
+const {plan}=require('../../src/reforge/plan.cjs'),{choices}=require('../../src/reforge/actions.cjs');
+for(const [input,op,out] of [
+ ['\\sqrt{a+b}','u','a+b'],['\\frac{x}{y}','b','\\binom{x}{y}'],
+ ['\\frac{a_i}{\\sqrt{b}}','b','\\binom{a_i}{\\sqrt{b}}'],
+ ['\\binom{a}{b}','b','\\frac{a}{b}'],['\\sqrt{\\alpha}','u','\\alpha']
+])test('same operation '+input,()=>{
+ const text='例 😀 $'+input+'$',p=text.length-1,lang='markdown';
+ const items=choices(text,p,p,lang),via=plan({text,anchor:p,active:p,items,lang},op).action;
+ const direct=prepare(text,p,p,lang,'alter');
+ assert.deepEqual(direct.target,[via.a,via.b]);
+ assert.deepEqual({from:direct.from,to:direct.to,insert:direct.parts.join('')},via.patch);
+ assert.equal(apply(text.slice(0,-1)+'|$','alter'),'例 😀 $'+out+'$');
+});
+for(const [op,s] of [
+ ['alter','$\\sqrt[3]{x}|$'],['alter','$x|$'],['alter','$\\custom{x}|$'],
+ ['alter','$\\sqrt{x}^2|$'],['alter','$\\text{a}|$'],['alter','`$\\frac{x}{y}|$`'],
+ ['tab','$;;a+b=Z|$'],['tab','$;;a+|$'],['tab','$a/b|$'],
+ ['tab','$\\text{;;a+b|}$'],['tab','$xj1+;;a+b|$'],['tab','plain ;;a+b|'],
+ ['slash','$«x»$'],['slash','$xj1|$'],['slash','$fr a|$'],
+ ['slash','$x |$'],['slash','$\\sum_{i=1}^n a_i|$'],['slash','a|'],
+ ['slash','$\\frac{a}{b|$'],['slash','$x|+y$'],['slash','$x/y|$']
+])test('no interception '+op+' '+s,()=>assert.equal(apply(s,op),undefined));
+for(const [s,out] of [
+ [';;a+b=g','\\alpha+\\beta=\\gamma'],['x=;;a+b','x=\\alpha+\\beta'],['xjk1+;;a+b','xjk1+\\alpha+\\beta'],
+ [';a+;b=;g','\\alpha+\\beta=\\gamma'],['xjijk2','x_{ij}^{2}'],
+ ['fr ? rt','\\frac{□}{\\sqrt{□}}'],['xj1/yj1+@2','\\frac{x_{1}}{y_{1}}+\\frac{x_{2}}{y_{2}}']
+])test('tab '+s,()=>{
+ for(const lang of ['markdown','latex','quarto'])assert.equal(apply('$'+s+'|$','tab',lang),'$'+out+'$');
+});
+for(const s of ['x_i^2','p=a_{mn}','q+u_k','\\frac{a}{b}'])test('same fraction '+s,()=>{
+ const text='$'+s+'|$';
+ assert(apply(text,'slash'));
+ assert.equal(apply(text,'slash'),apply(text,'fr'));
+});
+const status=require('../../src/reforge/status.cjs');
+const {forms}=require('../../src/reforge/notation.cjs');
+test('parameter labels match construction arity',()=>{
+ for(const [name,parts] of forms)assert.equal(status.labels[name].length,parts.length-1);
+});
+for(const [s,role] of [['sum','下限'],['sum l ','上限'],['sum l h ...','求和项'],
+ ['int 0 1 ','被积式'],['pm x y z ','第 4 格'],['fr rt a ','分母'],['sum i=1 n fr a ','分母'],['fr ? rt','根号内']])
+ test('status '+s,()=>assert(status.shorthand(s).includes('【'+role+'】')));
+test('one item restores latest role on preview close, clears on exit',()=>{
+ const item={show(){this.visible=true;},hide(){this.visible=false;}};
+ let created=0;
+ const ctx={subscriptions:[]},api=status.create({StatusBarAlignment:{Left:1},window:{createStatusBarItem(){created++;return item;}}},ctx);
+ api.guide('下限');api.preview('预览');api.guide('上限');
+ assert.match(item.text,/预览/);api.preview('');assert.match(item.text,/上限/);
+ api.message('已切换');assert.match(item.text,/已切换/);
+ api.clear();assert(!item.visible);assert.equal(created,1);
+});
+test('preview never writes editor decorations or competing status messages',()=>{
+ const fs=require('fs'),p=require('path'),dir=p.join(__dirname,'../../src/reforge');
+ const code=fs.readdirSync(dir).map(f=>fs.readFileSync(p.join(dir,f),'utf8')).join('\n');
+ assert.doesNotMatch(code,/createTextEditorDecorationType|setDecorations|setStatusBarMessage/);
+ assert.equal(code.match(/createStatusBarItem/g).length,1);
+});
+const {createScanner}=require('../../src/reforge/context.cjs');
+const {parseContext}=require('../../src/core/context.ts');
+const long='前文 😀 $x_i$ 与 $\\frac{a}{b}$。\r\n'.repeat(180);
+for(const language of ['markdown','latex'])test('context parity '+language,()=>{
+ const scanner=createScanner();
+ const tails=['$fr xjik2 rt yjj$','$\\frac{a}{\\text{x}}$','$x% y\n$','`$x$`',
+  '~~~math\n$x$\n~~~','\\begin{align}a&=b\\end{align}', '\\[a+b\\]', '$$\\sqrt{a}$$','abc','$$'];
+ const bridges=['','% $。\n','```js\n','~~~md\n','`abc。\n','\\text{。\n',
+  '\\begin{equation}。\n','\\[。\n','$unclosed。\n','$$unfinished。\n','\\$x$。\n','\\text\n','[。\n'];
+ for(const bridge of bridges)for(const tail of tails){
+  const text=long+bridge+tail,options={language},ref=parseContext(text,options);
+  for(const p of [text.length,text.length-1,text.length-Math.floor(tail.length/2),long.length+bridge.length])
+   assert.deepEqual(scanner.scanContext(text,p,options),ref.at(p),bridge+tail);
+ }
+ scanner.clear();
+});
+test('prefix edits invalidate the cut even at identical length',()=>{
+ const {scanContext}=createScanner();
+ for(const prefix of [long,'```\n'+long.slice(4),long]){
+  const text=prefix+'$fr a b$';
+  for(const language of ['markdown','latex','markdown']){
+   const p=text.length-1;
+   assert.deepEqual(scanContext(text,p,{language}),parseContext(text,{language}).at(p));
+  }
+ }
+});
+test('long document keeps real source coordinates and global guards',()=>{
+ assert.equal(apply(long+'$fr a b|$','tab'),long+'$\\frac{a}{b}$');
+ assert.equal(apply('\\def\\x{a}。\n'+long+'$fr a b|$','tab'),undefined);
+ assert.equal(apply('```md\n'+long+'$fr a b|$','tab'),undefined);
+});
+test('Neovim aliases match existing actions and never claim Normal or Visual',()=>{
+ const bindings=require('../../package.json').contributes.keybindings;
+ for(const letter of 'mjrol'){
+  const shortcut=bindings.find(b=>b.key==='ctrl+alt+'+letter);
+  const base=bindings.find(b=>b.key==='ctrl+'+letter);
+  assert.equal(shortcut.command,base.command);
+  assert.deepEqual(shortcut.args,base.args);
+  assert(shortcut.when.endsWith('neovim.init && neovim.mode == insert'));
+  assert(base.when.includes('!neovim.ctrlKeysInsert.'+letter));
+ }
+});
+for(const type of ['prose','refused-twice','inside','throw','undo','switched','selection','two','delimiter','away','applied'])
+ test('Tab after formula exit '+type,async()=>{
+  const {doc,editor,v}=setup();
+  doc.text='$xjik2$';editor.selection={active:6,anchor:6};
+  let change,switchEditor,disposed=0;
+  const sub={dispose(){disposed++;}};
+  v.window.onDidChangeActiveTextEditor=fn=>{switchEditor=fn;return sub;};
+  v.workspace={onDidChangeTextDocument:fn=>{change=fn;return sub;}};
+  editor.edit=async fn=>{
+   if(++editor.count===1){
+    const tail=type==='delimiter'?'$':'。';
+    doc.version++;doc.text=type==='inside'?'$xjik2。$':doc.text+tail;
+    const delta={rangeOffset:type==='inside'?6:7,rangeLength:0,text:tail};
+    change({document:doc,reason:type==='undo'?1:undefined,contentChanges:type==='two'?[delta,delta]:[delta]});
+    editor.selection={active:8,anchor:type==='selection'?7:8};
+    if(type==='away')editor.selection={active:5,anchor:5};
+    if(type==='switched')switchEditor();
+    if(type==='throw')throw Error('lost reply');
+    return type==='applied';
+   }
+   if(type==='refused-twice')return false;
+   fn({replace:(_,s)=>{doc.text='$'+s+'$。';doc.version++;}});
+   return true;
+  };
+  const commit=stage(v,'tab');
+  assert.equal(await commit(),type==='prose'?'applied':'unknown');
+  assert.equal(editor.count,['prose','refused-twice'].includes(type)?2:1);
+  assert.equal(disposed,2);
+  if(type==='prose')assert.equal(doc.text,'$x_{i}^{2}$。');
+  assert.equal(await commit(),'consumed');
+ });
+test('mixed long-document edits agree with the full scanner at arbitrary offsets',()=>{
+ const scan=createScanner(),tokens=['$','$$','$$$','\\[','\\]','\\(','\\)','\\text','\\alpha','\\frac',
+  '{','}','(',')','[',']','\\begin{align}','\\end{align}','~','`','%','。','😀','x','\n',' '];
+ let seed=130013;
+ const pick=n=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n;
+ const mix=()=>Array.from({length:pick(10)},()=>tokens[pick(tokens.length)]).join('');
+ for(let i=0;i<180;i++){
+  const lead=long+(i%3?mix():'$\\frac{a}{b}$')+'。\n';
+  const rest=mix()+'$x_i$'+mix();
+  const s=lead+rest,options={language:i%2?'latex':'markdown'},ref=parseContext(s,options);
+  for(const p of [lead.length-1,lead.length,lead.length+pick(rest.length),s.length])
+   assert.deepEqual(scan.scanContext(s,p,options),ref.at(p),'case '+i+' offset '+p);
+ }
+});
+
+// Exercise the failure path deterministically, including Tab arriving before
+// VS Code replies. No production delay or alternate keyboard handler.
+function interrupted(op='fr'){
+ const {v,doc,editor}=setup(),handlers={},messages=[];
+ const listen=k=>fn=>{handlers[k]=fn;return {dispose(){}};};
+ v.window.onDidChangeActiveTextEditor=listen('switch');
+ v.window.onDidChangeTextEditorSelection=listen('select');
+ v.workspace={onDidChangeTextDocument:listen('change')};
+ v.SnippetString=class{appendText(){} appendTabstop(){}};
+ v.Range=class{constructor(a,b){this.a=a;this.b=b;}};
+ doc.text='$q+x_i$';
+ const caret=at=>{
+  editor.selection={anchor:at,active:at,isEmpty:true};editor.selections=[editor.selection];
+  handlers.select?.({textEditor:editor,selections:editor.selections});
+ };
+ caret(6);
+ const fraction=require('../../src/reforge/denominator.cjs').create(v,{subscriptions:[]},x=>messages.push(x));
+ let answer;
+ editor.insertSnippet=()=>new Promise((resolve,reject)=>{answer=x=>x==='throw'?reject(Error()):resolve(x);});
+ editor.edit=async fn=>{
+  editor.count++;
+  fn({replace:(r,s)=>{doc.text=doc.text.slice(0,r.a)+s+doc.text.slice(r.b);doc.version++;}});
+  return true;
+ };
+ const done=fraction.run(op,stage(v,op));
+ function append(text,reason){
+  const i=editor.selection.active;
+  doc.text=doc.text.slice(0,i)+text+doc.text.slice(i);doc.version++;
+  handlers.change({document:doc,reason,contentChanges:[{text,rangeLength:0,rangeOffset:i}]});
+  caret(i+text.length);
+ }
+ return {v,editor,doc,handlers,messages,fraction,done,answer,caret,append};
+}
+for(const op of ['fr','slash'])for(const early of [true,false])test('bind denominator '+op+' early='+early,async()=>{
+ const {v,editor,doc,messages,fraction,done,answer,append}=interrupted(op);
+ append('y');append('+');append('1');
+ const waiting=early?fraction.take():null;
+ answer(false);assert.equal(await done,'refused');
+ assert.equal(editor.count,0);
+ const plan=await (waiting||fraction.take());
+ assert(plan);assert(!fraction.take());
+ assert.deepEqual(messages,[true,false]);
+ const apply=stage(v,'tab',undefined,plan);
+ assert.equal(await apply(),'applied');
+ assert.equal(doc.text,'$q+\\frac{x_i}{y+1}$');
+ assert.equal(await apply(),'consumed');
+});
+for(const action of ['throw','success','switch','move','undo','paste','symbol','limit','cancel','late','mutation','language','closed','multi'])
+ test('do not infer denominator after '+action,async()=>{
+  const {editor,doc,handlers,fraction,done,answer,caret,append}=interrupted();
+  if(action!=='late')append('y');
+  answer(action==='success'?true:action==='throw'?'throw':false);
+  await done;
+  switch(action){
+   case 'switch':handlers.switch();break;
+   case 'move':caret(5);caret(7);break;
+   case 'undo':append('z',1);break;
+   case 'paste':append('ab');break;
+   case 'symbol':append('$');break;
+   case 'limit':for(let i=0;i<64;i++)append('a');break;
+   case 'cancel':fraction.reset();break;
+   case 'late':append('y');break;
+   case 'mutation':doc.text='$q+x_jy$';break;
+   case 'language':doc.languageId='latex';break;
+   case 'closed':doc.isClosed=true;break;
+   case 'multi':editor.selections.push(editor.selection);break;
+  }
+  assert.equal(await fraction.take(),undefined);assert.equal(editor.count,0);
+ });
+test('Tab cannot consume a later edit while awaiting refusal',async()=>{
+ const {fraction,answer,append}=interrupted();
+ append('y');const pending=fraction.take();append('z');answer(false);
+ assert.equal(await pending,undefined);
+});
+test('cuts around Markdown code agree with full context, even after language changes',()=>{
+ const scanner=createScanner(),markers=['`$unclosed`','`a` and `b`','``x``','\\`a`','`open',
+  '```js\n$ { % \\begin{a}\n```','```math\n$x$\n```','```MATH\nx\n```',
+  '```\n````\n','```md\n','~~~tex\n$\n~~~','`abc\n```tex\n`\n```'];
+ for(const marker of markers){
+  const head=marker+'\n'+long;
+  for(const body of ['$fr x y$','`$z$` + $a$','\\text{$x$}.','```js\nx\n```','$$foo','`a.']){
+   const s=head+body+'\n'+long+'$ `';
+   for(const language of ['markdown','latex']){
+    const options={language},ref=parseContext(s,options);
+    for(const n of [0,Math.floor(body.length/2),body.length-1,body.length]){
+     const p=head.length+n;
+     assert.deepEqual(scanner.scanContext(s,p,options),ref.at(p),marker+' '+body+' '+n);
+    }
+   }
+  }
+ }
+});
+test('middle edit in code-heavy markdown changes only current expression',()=>{
+ const head='```js\n$x $ {\n```\n`$foo`\n'+long;
+ assert.equal(apply(head+'$fr x y|$\n'+long,'tab'),head+'$\\frac{x}{y}$\n'+long);
+ assert.equal(apply(head+'```\n$fr x y|$\n```\n'+long,'tab'),undefined);
+});
+for(const [suffix,expected] of [['+z',true],['=u-1',true],['-t',true],['x',false],['+{',false],['+\\',false],['+z$z',false]]){
+ test('Tab continuation '+suffix,async()=>{
+  const {v,editor,doc}=setup();
+  doc.text='$fr a b$';editor.selection={anchor:7,active:7};
+  let change;
+  const sub={dispose(){}};
+  v.window.onDidChangeActiveTextEditor=()=>sub;
+  v.workspace={onDidChangeTextDocument:fn=>{change=fn;return sub;}};
+  editor.edit=async fn=>{
+   if(editor.count++===0){
+    for(const text of suffix){
+     const at=doc.text.length-1;
+     doc.text=doc.text.slice(0,at)+text+'$';doc.version++;
+     change({document:doc,contentChanges:[{rangeOffset:at,rangeLength:0,text}]});
+    }
+    editor.selection={active:doc.text.length-1,anchor:doc.text.length-1};
+    return false;
+   }
+   fn({replace:(_,s)=>{doc.text='$'+s+doc.text.slice(7);doc.version++;}});
+   return true;
+  };
+  const run=stage(v,'tab');
+  assert.equal(await run(),expected?'applied':'unknown');
+  assert.equal(doc.text,(expected?'$\\frac{a}{b}':'$fr a b')+suffix+'$');
+  assert.equal(editor.count,expected?2:1);
+  assert.equal(await run(),'consumed');
+ });
+}
+test('explicit empty fraction keeps ordinary slashes literal',()=>{
+ assert.equal(apply('$//|$','tab'),'$\\frac{□}{□}$');
+ for(const raw of ['a/b','x//','a///','1/2'])assert.equal(apply('$'+raw+'|$','tab'),undefined);
+ assert.equal(apply('`$//|$`','tab'),undefined);
+});
+test('a single controller owns each keybinding',()=>{
+ const {contributes}=require('../../package.json');
+ assert.equal(contributes.configuration.properties['ultraSnips.engine'].default,'reforge');
+ for(const binding of contributes.keybindings){
+  const reforge=JSON.stringify(binding).includes('"ultraSnips.reforge.')||binding.command==='runCommands';
+  assert(binding.when.includes(reforge?'ultraSnips.reforge.':'!ultraSnips.reforge.ready'));
+  if(reforge)assert(!binding.when.includes('!ultraSnips.reforge.ready'));
+ }
+});

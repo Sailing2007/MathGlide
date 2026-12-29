@@ -2,9 +2,34 @@
 
 **English** · [简体中文](https://github.com/Sailing2007/MathGlide/blob/main/README.zh-CN.md)
 
-Compose LaTeX as you write in Markdown, Quarto and LaTeX files. Type `x jij k2` and press **Tab** to get `x_{ij}^{2}`. Use the same gesture inside fractions, matrices and integrals. The output stays editable as plain LaTeX.
-
 [Install for VS Code](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [Source](https://github.com/Sailing2007/MathGlide) · [Report an issue](https://github.com/Sailing2007/MathGlide/issues) · [Contribute](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md) · [MIT license](https://github.com/Sailing2007/MathGlide/blob/main/LICENSE)
+
+## Reforge on main
+
+The local build from main opens in **Reforge**. The Marketplace release still uses the Classic workflow documented below. Both use the extension ID `zhengze.mathglide`. After installing the local VSIX, save your files and run **Developer: Reload Window**. Use just one input engine per window.
+
+### Write and revise a formula
+
+1. In Markdown, press **Ctrl+M** or type `im` and press Tab. On a blank line, `dm` and Tab starts a display equation.
+2. Type `xjik2` and press **Tab** to get `x_{i}^{2}`. Press **Ctrl+/**, type `y+1`, press **Tab**, then type `+z`. Press **Right** and type a period. The result is `$\frac{x_{i}^{2}}{y+1}+z$.`.
+3. For a single expansion use `fr xjik2 rt yjj` and Tab. Try `prob A B`, `sqrt 3 x` or `x jij k2` with Tab to use the shared vocabulary. Run **MathGlide: Find snippet** from the Command Palette to search it.
+
+| Task | Keys |
+| --- | --- |
+| Empty fraction | `//` then Tab, or `fr` then Tab |
+| Move between snippet fields or expand inside one | Tab / Shift+Tab, or Ctrl+; to expand |
+| Wrap in a square root, unwrap it or change a fraction to a binomial | Ctrl+R, then Ctrl+. to unwrap or transform |
+| Preview an edit to existing LaTeX | Ctrl+J, Left / Right to adjust range, Space to compose, Enter to apply, Esc to cancel |
+| Move forward or find an empty argument | Ctrl+L or Ctrl+O. Add Shift to go back |
+| Toggle slash fractions for this window | Ctrl+Shift+/. Use Alt+/ for a literal slash while enabled |
+
+With VSCode Neovim in Insert mode use **Ctrl+Alt** (Control+Option on Mac) with M, J, R, L and O. The status bar shows parameter roles and previews. If a fraction cannot be inserted before the denominator arrives, Tab confirms the pending fraction and Esc cancels it. Check the source if the editor reports that the document changed.
+
+**Compatibility.** Reforge prioritizes explicit input. Classic automatic replacements, live field suggestions, formatting, matrix navigation and saved edit replay are still being migrated. Use **MathGlide: Switch Reforge / Classic and Reload Window** after saving to switch in either direction. The application setting `ultraSnips.engine` accepts `reforge` or `classic`. Switching retains your existing settings and does not rewrite documents.
+
+## Classic and Marketplace guide
+
+Compose LaTeX as you write in Markdown, Quarto and LaTeX files. Type `x jij k2` and press **Tab** to get `x_{ij}^{2}`. Use the same gesture inside fractions, matrices and integrals. The output stays editable as plain LaTeX.
 
 ## Your first fraction
 

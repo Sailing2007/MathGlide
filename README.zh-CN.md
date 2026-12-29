@@ -4,6 +4,31 @@
 
 [安装](https://marketplace.visualstudio.com/items?itemName=zhengze.mathglide) · [源码](https://github.com/Sailing2007/MathGlide/tree/main/src) · [反馈](https://github.com/Sailing2007/MathGlide/issues) · [速查表](docs/SHORTCUTS.zh-CN.md) · [参与贡献](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
 
+## 主线新版
+
+本地从 main 构建的版本默认启用 **Reforge**。商店版仍按下方经典版指南使用。两者沿用 `zhengze.mathglide`。本地安装后请保存文件，运行 **Developer: Reload Window**。每个窗口只运行一个输入引擎。
+
+### 写一段，再接着改
+
+1. 在 Markdown 正文按 **Control + M** 或输入 `im` 后按 Tab。空行输入 `dm` 后按 Tab 可进入独立公式。
+2. 写 `xjik2`，按 **Tab** 得到 `x_{i}^{2}`。按 **Control + /**，写 `y+1`，Tab 后接着写 `+z`。按 → 回正文，输入句号，得到 `$\frac{x_{i}^{2}}{y+1}+z$。`。
+3. 已知完整结构时，直接输入 `fr xjik2 rt yjj` 再按 Tab。也可以试试 `prob A B`、`sqrt 3 x` 和 `x jij k2`。在命令面板搜索 **MathGlide 查询公式缩写** 可以查看词库。
+
+| 想做什么 | 实际按键 |
+| --- | --- |
+| 建立空分式 | `//` 或 `fr` 后按 Tab |
+| 片段内前进、回访、展开 | Tab、Shift + Tab、Control + 分号 |
+| 包根号、拆根号或切换分式与二项式 | Control + R 包根号，Control + 句号拆除或改型 |
+| 修改已有公式 | Control + J 预览，左右调范围，空格继续组合，回车提交，Esc 取消 |
+| 前进或找空参数 | Control + L、Control + O，加 Shift 反向 |
+| 当前窗口切换斜线建分式 | Control + Shift + /，开启后用 Option + / 输入字面斜线 |
+
+使用 VSCode Neovim 时，进入 Insert 模式，M、J、R、L、O 用 **Control + Option 加字母**。参数与范围提示只看底栏。若建分式时分母字符先到，底栏会提示按 Tab 确认，Esc 取消。遇到编辑器提示文档已变化时，请先检查原文。
+
+**兼容范围**　新版以显式展开为主，经典版的自动替换、逐项参数建议、自动排版、矩阵导航和编辑重放尚未全部迁移。需要时先保存文档，在命令面板运行 **MathGlide 切换新版与经典版并重载窗口**。也可以把应用设置 `ultraSnips.engine` 改成 `classic` 或 `reforge` 后重载。原有设置保留，切换不改写文档。
+
+## 经典版与商店版指南
+
 MathGlide 是为 VS Code 桌面版设计的数学写作扩展，支持 Markdown、Quarto 和 LaTeX。你可以用短写输入公式，用 Tab 在分子、分母、上下标和矩阵单元格之间移动，再由插件整理 LaTeX 源码。内置 MathSnip 词库，支持离线使用，Neovim 可选。
 
 在公式里，`prob A` 写概率，`prob A B` 写条件概率。不知道怎么填时，输入 `prob` 再按空格。想探索别的写法，运行 **MathGlide: 查询公式缩写**，在搜索框输入 `?`。

@@ -64,5 +64,18 @@
   "ultraSnips.fileExtensionsHelp": "启用输入快捷方式的文件扩展名。忽略大小写和开头的点。空列表禁用全部类型。未命名的 Markdown 和 LaTeX 文档分别使用 .md 和 .tex。",
   "ultraSnips.formatOnInsertLeaveHelp": "在可信工作区使用 VSCode Neovim 时，离开插入模式后整理当前编辑的公式。",
   "ultraSnips.spaceAfterInlineMathHelp": "开启离开公式整理时，Tab 退出 Markdown 或 Quarto 的行内 $…$ 后，遇到已有或紧接着输入的汉字、字母、数字时补一个空格。标点、空白和行尾不补。",
-  "ultraSnips.formatOnMathLeaveHelp": "光标离开刚编辑过的数学公式时自动整理。无需 Neovim。"
+  "ultraSnips.formatOnMathLeaveHelp": "光标离开刚编辑过的数学公式时自动整理。无需 Neovim。",
+  "ultraSnips.engineHelp": "输入引擎。手动更改后请重载窗口。classic 可恢复原版操作。",
+  "ultraSnips.switchEngine": "切换新版与经典版并重载窗口",
+  "ultraSnips.reforge.inline": "插入行内公式",
+  "ultraSnips.reforge.write": "展开数学短写",
+  "ultraSnips.reforge.rt": "加根号",
+  "ultraSnips.reforge.fr": "构造分式",
+  "ultraSnips.reforge.alter": "拆根号或切换分式与二项式",
+  "ultraSnips.reforge.toggle": "切换斜线分式",
+  "ultraSnips.reforge.choose": "选择结构动作",
+  "ultraSnips.reforge.advance": "向前一步",
+  "ultraSnips.reforge.backward": "向后一步",
+  "ultraSnips.reforge.hole": "下一空位",
+  "ultraSnips.reforge.previousHole": "上一空位"
 }

@@ -1,0 +1,147 @@
+'use strict';
+// Seventh-round UI, with every confirmed source edit sent to the same writer.
+const {stage}=require('./transaction.cjs');
+const {focus}=require('./highlight.cjs');
+const {choices,jump}=require('./actions.cjs');
+const {view,filter}=require('./navigation.cjs');
+const same=(a,b)=>a.anchor.isEqual(b.anchor)&&a.active.isEqual(b.active);
+function create(v,bar,beforeInvoke){
+ let epoch=0,back,menu;
+ const cancel=reason=>{epoch++;back=undefined;if(menu){menu.reason=reason;menu.picker.hide();}};
+ const valid=s=>s.epoch===epoch&&v.window.activeTextEditor===s.editor&&!s.doc.isClosed&&
+  s.doc===s.editor.document&&s.lang===s.doc.languageId&&s.doc.version===s.version&&s.editor.selections.length===1&&
+  same(s.sel,s.editor.selection)&&s.doc.getText()===s.text;
+ function snapshot(key){
+  const editor=v.window.activeTextEditor;
+  if(!editor||editor.selections.length!==1)return;
+  const doc=editor.document,sel=editor.selection;
+  if(doc.isClosed||doc.lineCount>12000)return;
+  const text=doc.getText(),anchor=doc.offsetAt(sel.anchor),active=doc.offsetAt(sel.active);
+  const prev=back&&back.editor===editor&&back.version===doc.version&&same(sel,back.to)?back:undefined;
+  const items=choices(text,anchor,active,doc.languageId,prev);
+  if(items.length||prev||key==='backward')return {prev,editor,doc,text,anchor,active,sel,version:doc.version,lang:doc.languageId,epoch,items};
+ }
+ async function apply(s,item){
+  if(!s||!s.items.includes(item)||s.used||!valid(s))return 'stale';
+  s.used=true;
+  const {doc,editor,active,anchor}=s;
+  const select=()=>{editor.selection=new v.Selection(doc.positionAt(item.a),doc.positionAt(item.b));};
+  if(!item.patch){
+   select();
+   editor.revealRange(editor.selection,v.TextEditorRevealType.InCenterIfOutsideViewport);
+   back=item.key==='z'?undefined:{editor,version:doc.version,anchor,active,key:item.key,to:editor.selection};
+   return 'moved';
+  }
+  back=undefined;
+  const commit=stage(v,'menu',undefined,item,()=>s.epoch===epoch);
+  return commit?commit():'unsupported';
+ }
+ function show(s){
+  return new Promise(resolve=>{
+   const picker=v.window.createQuickPick();
+   const mode='compact';
+   picker.placeholder='搜名称或 ? 找空位    ↑↓ 选    空格 继续    Enter 确认';
+   function mark(){
+    if(menu?.picker!==picker||!valid(s))return;
+    const result=selected()?.result??menu.current,x=focus(result);
+    if(!x){bar.preview('结构操作 · 左右调范围');return;}
+    const a=s.doc.positionAt(x.a),b=s.doc.positionAt(x.b);
+    const start=(a.line+1)+' 行 '+(a.character+1)+' 列';
+    const end=x.a===x.b?'':a.line===b.line?' 至 '+b.character+' 列':' 至 '+(b.line+1)+' 行';
+    bar.preview(result.action.title+' · '+start+end);
+   }
+   let accepted;
+   function render(query){
+    const {page,folder}=menu;
+    const rows=filter(page,query,folder);
+    menu.entries=rows;menu.query=query;
+    picker.title=query?(rows.length===1?'唯一匹配 · Enter 确认，空格接着改':rows.length?'↑↓ 选择目标 · Enter 确认':'没有匹配 · ← 清除搜索'):(folder?'更多结构':'→ 扩大')+'    ← 退一步    '+(page.current?.trace.map(t=>t.item.title).join(' › ')||'结构预览');
+    picker.items=rows.length?rows:[{label:'此处没有匹配的动作',alwaysShow:true}];
+    picker.activeItems=rows.length?[rows[0]]:[];mark();
+   }
+   function draw(path,folder=false){
+    const page=view(s,path,mode);
+    if(!page)return;
+    Object.assign(menu,page,{page,path,folder});
+    if(picker.value)picker.value='';
+    render('');
+   }
+   function selected(){
+    const item=picker.activeItems[0];
+    return menu.query===picker.value&&menu.entries.includes(item)?item:undefined;
+   }
+   function move(dir){
+    if(!valid(s)){cancel('stale');return;}
+    if(dir==='back'){
+     if(picker.value)picker.value='';
+     else draw(menu.folder?menu.path:menu.path.slice(0,-1));
+     return;
+    }
+    const item=selected();
+    if(dir==='stage'&&(item?.folder||item?.up))return draw(menu.path,!!item.folder);
+    const result=dir==='wider'?menu.wider:item?.result;
+    if(result&&result.action.key!==menu.path)draw(result.action.key);
+   }
+   const subs=[
+    picker.onDidChangeActive(mark),
+    v.workspace.onDidChangeTextDocument(e=>{if(e.document===s.doc&&e.document.version!==s.version)cancel('stale');}),
+    picker.onDidAccept(()=>{
+     if(accepted)return;
+     const item=selected();
+     if((item?.folder&&!item.result)||item?.up)return move('stage');
+     if(!item?.result)return;
+     accepted=item.result.action;
+     s.items.push(accepted);picker.hide();
+    }),
+    picker.onDidChangeValue(value=>{if(menu?.picker===picker&&value===picker.value)render(value);}),
+    picker.onDidHide(()=>{
+     menu=undefined;
+     v.commands.executeCommand('setContext','ultraSnips.reforge.active',false);
+     for(const sub of subs)sub.dispose();
+     bar.preview('');picker.dispose();resolve(accepted);
+    })
+   ];
+   menu={picker,move};
+   draw('');
+   picker.show();
+   v.commands.executeCommand('setContext','ultraSnips.reforge.active',true);
+  });
+ }
+ async function invoke(key){
+  beforeInvoke?.();
+  if(menu)return 'busy';
+  const s=snapshot(key);
+  if(!s)return 'unsupported';
+  const item=key?jump(s,key,false):await show(s);
+  if(key&&item&&!s.items.includes(item))s.items.push(item);
+  if(!item)return !valid(s)?'stale':key?'unsupported':'cancelled';
+  return apply(s,item);
+ }
+ function register(){
+  return [
+   v.window.onDidChangeActiveTextEditor(()=>cancel('editor')),
+   v.workspace.onDidChangeConfiguration(e=>{
+    // Ignore unrelated language services registering editor defaults at startup.
+    const doc=v.window.activeTextEditor?.document;
+    if(doc&&['ultraSnips.enabled','ultraSnips.fileExtensions','files.readonlyInclude','files.readonlyExclude']
+     .some(k=>e.affectsConfiguration(k,doc)))cancel('config');
+   }),
+   v.workspace.onDidCloseTextDocument(d=>{if(back?.editor.document===d)back=undefined;}),
+   {dispose:cancel},
+   ...['back','wider','stage'].map(name=>v.commands.registerCommand('ultraSnips.reforge.'+name,()=>menu?.move(name))),
+   ...Object.entries({choose:'',advance:'l',backward:'backward',hole:'o',previousHole:'p'}).map(([name,key])=>
+    v.commands.registerCommand('ultraSnips.reforge.'+name,async()=>{
+     const status=await invoke(key);
+     if(!['applied','moved','cancelled'].includes(status))
+      bar.message((status==='unsupported'?'此处没有对应目标':'位置或内容已变化，请检查结果'),1500);
+     return status;
+    }))
+  ];
+ }
+ return {register,get menu(){return menu;}};
+}
+exports.activate=(ctx,bar,beforeInvoke)=>{
+ const api=create(require('vscode'),bar,beforeInvoke);
+ ctx.subscriptions.push(...api.register());
+ return api;
+};

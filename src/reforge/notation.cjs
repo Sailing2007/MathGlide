@@ -1,0 +1,118 @@
+'use strict';
+const {scanContext}=require('./context.cjs');
+const {read}=require('./read.cjs');
+const reuse=require('./copies.cjs');
+const greek=new Map(Object.entries({
+ a:'alpha',b:'beta',g:'gamma',d:'delta',e:'epsilon',z:'zeta',h:'eta',q:'theta',i:'iota',
+ k:'kappa',l:'lambda',m:'mu',n:'nu',x:'xi',p:'pi',r:'rho',s:'sigma',t:'tau',
+ u:'upsilon',f:'phi',c:'chi',y:'psi',w:'omega',D:'Delta',S:'Sigma',G:'Gamma',L:'Lambda',O:'Omega'
+}));
+// Odd positions are arguments. Missing arguments are native snippet stops.
+// Text nodes never become snippet source or commands.
+const forms=new Map(Object.entries({
+ fr:['\\frac{','}{','}'],rt:['\\sqrt{','}'],sum:['\\sum_{','}^{','} ',''],
+ int:['\\int_{','}^{','} ',''],pm:['\\begin{pmatrix} ',' & ',' \\\\ ',' & ',' \\end{pmatrix}']
+}));
+function atom(s){
+ if(/[+=-]/.test(s)){
+  const terms=s.split(/([+=-])/);
+  const expanded=terms.map((x,i)=>i%2||!x?x:atom(x));
+  return expanded.includes(undefined)?undefined:expanded.join('');
+ }
+ if(!s||!/^[a-zA-Z0-9;_+^=().-]+$/.test(s))return;
+ const scripted=/^([a-zA-Z])(?:j([a-jl-zA-Z0-9]+))?(?:k([a-zA-Z0-9]+))?$/.exec(s);
+ if(scripted&&(scripted[2]||scripted[3])){
+  const [,base,sub,power]=scripted;
+  if(s.length>2&&!/^[jk]$/.test(base))
+   return base+(sub?'_{'+sub+'}':'')+(power?'^{'+power+'}':'');
+ }
+ const expanded=s.replace(/;([a-zA-Z])(?![a-zA-Z])/g,(full,key)=>greek.has(key)?'\\'+greek.get(key):full);
+ if(!expanded.includes(';'))return expanded;
+}
+function parse(input){
+ const tokens=input.split(' ');
+ if(tokens.some(s=>!s)||tokens.length>64)return;
+ let i=0;
+ function take(depth){
+  if(depth>10)return;
+  const s=tokens[i++];
+  if(s===undefined||s==='?')return [null];
+  const form=forms.get(s);
+  if(form){
+   const out=[form[0]];
+   for(const close of form.slice(1)){
+    const next=take(depth+1);
+    if(!next)return;
+    out.push(...next,close);
+   }
+   return out;
+  }
+  if(s.includes('/')){
+   const [num,den,...extra]=s.split('/');
+   // At top level a slash consumes the last term only. Inside a
+   // named argument the separating space already bounds the argument.
+   if(!depth&&/[+=-]/.test(num+den))return;
+   const a=atom(num),b=den?atom(den):null;
+   if(!a||extra.length||b===undefined)return;
+   return ['\\frac{',a,'}{',b,'}'];
+  }
+  const literal=atom(s);
+  if(literal!==undefined)return [literal];
+ }
+ const out=take(0);
+ if(i>=tokens.length&&out&&out.join('')!==input&&out.join(''))return out;
+}
+function plan(text,at,lang='markdown'){
+ if(!['markdown','latex','quarto'].includes(lang)||text.length>250000||
+    !Number.isInteger(at)||at<1||at>text.length)return;
+ const ctx=scanContext(text,at,{language:lang==='latex'?'latex':'markdown'});
+ const b=ctx.mathBounds;
+ if(!b?.closed||at>b.inner_end||at<b.inner_start||b.inner_end-b.inner_start>8192||
+    ctx.mode.textEnv||ctx.mode.snippetlessEnv||ctx.comment||ctx.inlineCode||ctx.codeBlock)return;
+ if(!/^[}\])$\n]/.test(text[at]||'')&&at!==b.inner_end)return;
+ const head=text.slice(b.inner_start,at);
+ if(/[+,]@/.test(head)){
+  // Materialize a compact first term before resolving the explicit copies.
+  const marker=head.search(/[+,]@/);
+  const first=head.slice(0,marker);
+  if(first.length<=512&&!/[\\{}@]/.test(first)){
+   const parts=parse(first);
+   if(parts&&!parts.includes(null)){
+    const seed=parts.join('');
+    const input=text.slice(0,b.inner_start)+seed+text.slice(b.inner_start+marker);
+    const change=reuse.plan(input,at+seed.length-marker,lang);
+    if(change&&change.from===b.inner_start+seed.length)
+     return {from:b.inner_start,to:at,parts:[seed+change.insert]};
+    return;
+   }
+  }
+  const p=reuse.plan(text,at,lang);
+  if(p)return {from:p.from,to:at,parts:[p.insert]};
+  return;
+ }
+ // Match only a complete field, or the operand after a clear separator.
+ const raw=head.split(/[{}\n&]/).at(-1);
+ if(!raw||raw.length>512)return;
+ if(!raw.includes(' ')&&/\/.*[+=-]/.test(raw))return;
+ const cuts=[0];
+ for(let i=0;i<raw.length;i++)if('+=-,'.includes(raw[i]))cuts.push(i+1);
+ for(const start of cuts){
+  const s=raw.slice(start).trimStart();
+  if(!s)continue;
+  const parts=parse(s);
+  if(!parts)continue;
+  const from=at-s.length;
+  const rendered=parts.join('');
+  const output=text.slice(0,from)+rendered+text.slice(at);
+  const tree=read(output,from,lang);
+  if(!tree||tree.atoms.some(a=>a.opaque&&a.from<=from&&a.to>=from))return;
+  if(tree.fields.some(f=>['_','^'].includes(f.role)&&f.open===undefined&&f.from<=from&&from<f.to))return;
+  return {from,to:at,parts};
+ }
+ // An already typeset numerator can still be used by the previous reader.
+ if(raw.includes('/')){
+  const p=reuse.plan(text,at,lang);
+  if(p)return {from:p.from,to:at,parts:[p.insert]};
+ }
+}
+module.exports={plan,forms};

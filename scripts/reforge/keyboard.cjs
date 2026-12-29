@@ -1,0 +1,227 @@
+const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const cmd=v.commands.executeCommand;
+async function connect(){
+ const port=Number(fs.readFileSync(path.join(tmp,'user/DevToolsActivePort'),'utf8').split('\n')[0]);
+ const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+ const pages=targets.filter(x=>x.type==='page'&&x.url.includes('/workbench'));
+ assert.equal(pages.length,1,JSON.stringify(targets.map(x=>[x.type,x.url.slice(0,110)])));
+ const ws=new WebSocket(pages[0].webSocketDebuggerUrl);
+ await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+ let seq=0;const calls=new Map();
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(calls.has(m.id)){calls.get(m.id)(m);calls.delete(m.id);}};
+ const send=(method,params)=>new Promise((resolve,reject)=>{
+  const id=++seq;calls.set(id,m=>m.error?reject(Error(m.error.message)):resolve(m.result));
+  ws.send(JSON.stringify({method,params,id}));
+ });
+ return {send,close:()=>ws.close()};
+}
+const names={Tab:['Tab',9],Escape:['Escape',27],Enter:['Enter',13],ArrowRight:['ArrowRight',39],ArrowLeft:['ArrowLeft',37],ArrowDown:['ArrowDown',40],Backspace:['Backspace',8]};
+const punctuation={';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
+async function key(send,token){
+ if(['vim','combined'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
+ const parts=token.split(':'),letter=parts.pop();
+ const shifted='!@#$%^&*()_+{}',normal='1234567890-=[]';
+ const shift=shifted.includes(letter)||/^[A-Z]$/.test(letter)||parts.includes('shift');
+ const raw=shifted.includes(letter)?normal[shifted.indexOf(letter)]:letter.toLowerCase();
+ const [code,vk]=names[letter]||punctuation[raw]||[(/\d/.test(raw)?'Digit':'Key')+raw.toUpperCase(),raw.toUpperCase().charCodeAt(0)];
+ const modifiers=(shift?8:0)|(parts.includes('ctrl')?2:0)|(parts.includes('cmd')?4:0)|(parts.includes('alt')?1:0);
+ const p={key:letter,code,windowsVirtualKeyCode:vk,modifiers};
+ await send('Input.dispatchKeyEvent',{...p,type:'rawKeyDown'});
+ if(!(modifiers&7)&&(letter.length===1||letter==='Enter')){
+  const text=letter==='Enter'?'\r':letter;
+  await send('Input.dispatchKeyEvent',{...p,type:'char',text,unmodifiedText:text});
+ }
+ await send('Input.dispatchKeyEvent',{...p,type:'keyUp'});
+}
+const rows=[],extensions={};
+let seq=0;
+function state(e){
+ const s=e.document.getText(),a=e.document.offsetAt(e.selection.start),b=e.document.offsetAt(e.selection.end);
+ return s.slice(0,a)+(a===b?'|':'«'+s.slice(a,b)+'»')+s.slice(b);
+}
+exports.run=async()=>{
+ assert(!v.extensions.getExtension('local.mathglide-preview'));
+ const wire=await connect();
+ const send=wire.send;
+ try{
+  // Only the isolated workbench target connected above. Keep unfocused
+  // trials distinguishable from keyboard tests in an active window.
+  await send('Page.bringToFront',{});
+  if(process.platform==='darwin'&&!v.window.state.focused){
+   // Activate only the parent of this disposable extension host. Never
+   // select a user's normal window by application name.
+   const script=`ObjC.import('AppKit');
+    const app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(${process.ppid});
+    if(ObjC.unwrap(app.bundleIdentifier)==='com.microsoft.VSCode')app.activateWithOptions(2);`;
+   require('node:child_process').execFileSync('/usr/bin/osascript',['-l','JavaScript','-e',script],{timeout:5000});
+   await wait(400);
+  }
+  for(const id of [...(mode==='control'?[]:['zhengze.mathglide']),...JSON.parse(process.env.LAB_IDS)]){
+   const ext=v.extensions.getExtension(id);assert(ext,id);await ext.activate();
+   extensions[id]=ext.packageJSON.version;
+  }
+  async function trial(name,start,keys,expected,pace=55,ext='md'){
+   const file=path.join(tmp,'test'+(++seq)+'.'+ext);
+   fs.writeFileSync(file,start.replace('|',''));
+   const doc=await v.workspace.openTextDocument(file),e=await v.window.showTextDocument(doc,{preview:false});
+   await cmd('workbench.action.focusActiveEditorGroup');await wait(seq===1?1100:160);
+   const pos=doc.positionAt(start.indexOf('|'));e.selection=new v.Selection(pos,pos);
+   await wait(160);
+   if(['vim','combined'].includes(mode)&&name!=='normal'){
+    await cmd('vscode-neovim.lua','vim.cmd.startinsert()');await wait(200);
+    e.selection=new v.Selection(pos,pos);await wait(130);
+    assert.equal(state(e),start);
+   }
+   if(name==='ime'){
+    await send('Input.imeSetComposition',{text:'shu',selectionStart:3,selectionEnd:3});
+    await wait(100);await send('Input.insertText',{text:'数'});await wait(140);
+   }
+   const events=[],focused=v.window.state.focused,t=performance.now();
+   const tick=what=>events.push([Math.round(performance.now()-t),what,state(e).slice(-75)]);
+   const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick('edit');});
+   for(const token of keys){
+    tick(token);
+    if(typeof token==='number')await wait(token);else {await key(send,token);if(pace)await wait(pace);}
+   }
+   await wait(440);
+   sub.dispose();const actual=state(e);
+   const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
+   rows.push({name,pace,focused,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
+   await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='library'){
+   await trial('inline-trigger','Given |',[...'im','Tab',...'xjik2','Tab','ArrowRight','.'],'Given $x_{i}^{2}$.|');
+   await trial('display-trigger','|',[...'dm','Tab',...'frac 1 n','Tab'],'$$\n\\frac{1}{n}|\n$$');
+   await trial('legacy-probability','$|$',[...'prob A B','Tab','ArrowRight','.'],'$\\Pr\\left(A\\mid B\\right)$.|');
+   await trial('legacy-scripts','$|$',[...'x jij k2','Tab','ArrowRight','.'],'$x_{ij}^{2}$.|');
+   await trial('legacy-root','$|$',[...'sqrt 3 x','Tab','ArrowRight','.'],'$\\sqrt[3]{x}$.|');
+   await trial('fraction-empty','$|$',['/','/','Tab','x','Tab','y','Tab','ArrowRight','.'],'$\\frac{x}{y}$.|');
+   await trial('undo-expand','$fr a b|$',['Tab',120,'cmd:z'],'$fr a b|$');
+   await trial('plain-im','tim|',['ArrowRight','.'],'tim.|');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='continuation'){
+   const goal='$q+\\frac{x_i}{y+1}+z$.|';
+   for(const pace of [20,10,5]){
+    for(let i=0;i<3;i++){
+     const routes=[
+      ['step','$q+x_i|$',['ctrl:/',...'y+1']],
+      ['whole','$q+|$',[...'fr x_i y+1']]
+     ];
+     if(i%2)routes.reverse();
+     for(const [name,start,keys] of routes)
+      await trial(name+'-'+pace+'-'+i,start,[...keys,'Tab','+','z','ArrowRight','.'],goal,pace);
+    }
+   }
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='stress'){
+   const lead='正文中有 $x_{i}+y$ 和 $\\frac{a}{b}$，下一行继续推导。\n'.repeat(4800);
+   for(const pace of [20,10,5]){
+    for(let j=0;j<3;j++){
+     await trial('exit-'+pace+'-'+j,'$|$',[...'fr xjik2 rt yjj','Tab','ArrowRight','.'],'$\\frac{x_{i}^{2}}{\\sqrt{y_{j}}}$.|',pace);
+     await trial('fraction-'+pace+'-'+j,'$x|$',['ctrl:/','y','Tab','ArrowRight','.'],'$\\frac{x}{y}$.|',pace);
+    }
+   }
+   for(const pace of [10,5]){
+    for(let j=0;j<3;j++){
+     await trial('multi-'+pace+'-'+j,'$q+x_i|$',['ctrl:/',...'y+1','Tab','+','z','ArrowRight','.'],'$q+\\frac{x_i}{y+1}+z$.|',pace);
+     await trial('slash-'+pace+'-'+j,'$x|$',['ctrl:shift:/',150,'/','y','Tab','ArrowRight','.','ctrl:shift:/',150],'$\\frac{x}{y}$.|',pace);
+    }
+   }
+   for(const pace of [35,20]){
+    const half=lead.slice(0,lead.length/2);
+    const head='```js\nlet example = "$fr";\n```\n`$x$`\n'+half;
+    await trial('middle-'+pace,head+'$|$\n'+half,[...'fr x y','Tab','ArrowRight','.'],head+'$\\frac{x}{y}$.|\n'+half,pace);
+    await trial('long-'+pace,lead+'Given |',['ctrl:m',...'fr a b','Tab','ArrowRight','.'],lead+'Given $\\frac{a}{b}$.|',pace);
+   }
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='lint'){
+   const file=path.join(tmp,'guide.md'),sample='#  Test $sum l h ...$';
+   fs.writeFileSync(file,sample+'\n\n$\\frac{x}{y}$\n');
+   const doc=await v.workspace.openTextDocument(file),ed=await v.window.showTextDocument(doc);
+   await cmd('workbench.action.focusActiveEditorGroup');
+   const issues=()=>v.languages.getDiagnostics(doc.uri).filter(d=>d.range.start.line===0&&d.source?.toLowerCase().includes('markdownlint'));
+   for(let i=0;i<65&&!issues().length;i++)await wait(100);
+   const codes=issues().map(d=>d.code?.value||d.code||d.message);
+   rows.push({name:'same-line',actual:codes,ok:codes.includes('MD019')});
+   const version=doc.version;
+   async function bar(name,offset,expected){
+    const p=doc.positionAt(offset);
+    ed.selection=new v.Selection(p,p);
+    await wait(230);
+    const view=await send('Runtime.evaluate',{expression:`Array.from(document.querySelectorAll('.part.statusbar .statusbar-item')).filter(x=>x.offsetWidth&&x.textContent.includes('MathGlide')).map(x=>x.textContent.trim())`,returnByValue:true});
+    const actual=view.result.value;
+    rows.push({name,expected,actual,ok:doc.version===version&&issues().length>0&&
+     (expected?actual.length===1&&actual[0].includes(expected):!actual.length)});
+   }
+   await bar('sum-lower',sample.indexOf('sum')+3,'【下限】');
+   await bar('sum-upper',sample.indexOf(' h')+1,'【上限】');
+   await bar('sum-body',sample.length-1,'【求和项】');
+   await bar('outside',sample.length,'');
+   await bar('denominator',doc.getText().lastIndexOf('y}')+1,'【分母】');
+   await bar('back-to-body',sample.length-1,'【求和项】');
+   await key(send,'ArrowRight');await wait(160);await key(send,'.');await wait(350);
+   rows.push({name:'continue',actual:doc.lineAt(0).text,ok:doc.lineAt(0).text===sample+'.'});
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(['control','compare'].includes(mode)){
+   if(mode==='control')assert(!v.extensions.getExtension('zhengze.mathglide'));
+   await trial('braces','$x|$',['_','{','i','ArrowRight','+','y'],'$x_{i}+y|$');
+   await trial('manual','$x|$',['_','{','i','}','+','y'],'$x_{i}+y|$');
+   await trial('change-list','- first\n- two|',['Tab','shift:Tab'],'- first\n- two|');
+   await trial('list-no-suggest','- first\n- two|',['Escape',250,'Tab',260,'shift:Tab'],'- first\n- two|');
+   await trial('list-enter','- first\n- two|',['Enter','a'],'- first\n- two\n- a|');
+   await trial('code','`$a|$`',['/','b'],'`$a/b|$`');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(['vim','combined'].includes(mode))await trial('normal','|abc',['l'],'a|bc');
+  await trial('text','Hi |',[...'abc.'],'Hi abc.|');
+  const inline=['ctrl:m',...'xjik2','Tab','ArrowRight','.'];
+  const frac=['ctrl:/','y','Tab','ArrowRight','.'];
+  await trial('inline','Hi |',inline,'Hi $x_{i}^{2}$.|');
+  await trial('existing','$x|$',frac,'$\\frac{x}{y}$.|');
+  await trial('root','$a+b|$',['ctrl:r','ArrowRight','.'],'$\\sqrt{a+b}$.|');
+  await trial('convert','$\\frac{a}{b}|$',['ctrl:.','ArrowRight','.'],'$\\binom{a}{b}$.|');
+  await trial('nested','Hi |',['ctrl:m','ctrl:/','a','Tab','ctrl:r','b','ctrl:l','ArrowRight','.'],'Hi $\\frac{a}{\\sqrt{b}}$.|');
+  await trial('menu','$a+b|$',['ctrl:j',300,'Escape'],'$a+b|$');
+  await trial('plain slash','x|',['/','b'],'x/b|');
+  await trial('literal','`$a|$`',['/','b'],'`$a/b|$`');
+  await trial('latex','$|$',[...'fr a b','Tab','ArrowRight','.'],'$\\frac{a}{b}$.|',45,'tex');
+  await trial('quarto','Hi |',inline,'Hi $x_{i}^{2}$.|',55,'qmd');
+  await trial('list','- one\n- two|',['Enter','a'],['md','combined','daily'].includes(mode)?'- one\n- two\n- a|':'- one\n- two\na|');
+  await trial('toggle','$a|$',['ctrl:shift:/',150,'/','b','Tab','ArrowRight','.'],'$\\frac{a}{b}$.|');
+  await trial('text fast','x|',['/','b'],'x/b|');
+  await trial('exit fast','$a|$',['ctrl:shift:/',150,'/','b'],'$a/b|$');
+  await trial('ime','题|',['ctrl:m','x','ArrowRight','.'],'题数$x$.|');
+  await trial('cancelled','$\\sqrt{a+b}|$',['ctrl:j',260,'ArrowDown',100,'Escape'],'$\\sqrt{a+b}|$');
+  await trial('menu-change','$\\sqrt{a+b}|$',['ctrl:j',270,'ArrowDown','ArrowDown',120,'Enter'],'$a+b|$');
+  await trial('undo','$\\sqrt{a+b}|$',['ctrl:.',160,'cmd:z'],'$\\sqrt{a+b}|$');
+  await trial('brackets','$\\left(x+y\\right)|$',['Backspace',']'],'$\\left(x+y\\right]|$');
+  if(mode==='daily'||mode==='combined'){
+   await trial('return','$|$',[...'fr','Tab','x','Tab','y','shift:Tab','ArrowRight','+','1','Tab','Tab','ArrowRight','.'],'$\\frac{x+1}{y}$.|');
+   await trial('braces','$x|$',['_','{','i','ArrowRight','+','y'],'$x_{i}+y|$');
+   await trial('dollar','$a|$',['ctrl:shift:/',140,'alt:/','b','ctrl:shift:/'],'$a/b|$');
+   await trial('change-list','- first\n- two|',['Tab','shift:Tab'],'- first\n- two|');
+   await trial('markdown-math','- first\n- $x|$',[...'jik2','Tab','ArrowRight','.'],'- first\n- $x_{i}^{2}$.|');
+   for(let i=1;i<=4;i++){
+    const pace=i<3?35:20;
+    await trial('paragraph-'+i,'Given |',['ctrl:m',...';;a+b=g','Tab','ArrowRight',...', put ','ctrl:m',...'fr xjik2 rt yjj','Tab','ArrowLeft','ArrowLeft','+','1','ctrl:l','=','u','ArrowRight','.'],'Given $\\alpha+\\beta=\\gamma$, put $\\frac{x_{i}^{2}}{\\sqrt{y_{j}+1}}=u$.|',pace);
+   }
+  }
+  for(const speed of (['combined','daily'].includes(mode)?[20]:[20,5,0])){
+   await trial('inline-'+speed,'Hi |',inline,'Hi $x_{i}^{2}$.|',speed);
+   await trial('existing-'+speed,'$x|$',frac,'$\\frac{x}{y}$.|',speed);
+   await trial('repeat-'+speed,'$|$',[...'xj1/yj1+@2','Tab','ArrowRight','.'],'$\\frac{x_{1}}{y_{1}}+\\frac{x_{2}}{y_{2}}$.|',speed);
+  }
+  fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+ }finally{wire.close();}
+};

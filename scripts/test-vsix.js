@@ -8,6 +8,7 @@ const manifest = require('../package.json');
 async function main() {
 	const markdown = process.argv.includes('--markdown');
 	const visual = process.argv.includes('--visual'); const neovim = visual || process.argv.includes('--neovim');
+	const classic = markdown || neovim || process.argv.includes('--classic');
 	const restricted = process.argv.includes('--restricted');
 	const root = path.resolve(__dirname, '..');
 	const artifact = process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? path.join(root, `${manifest.name}-${manifest.version}.vsix`);
@@ -28,7 +29,7 @@ async function main() {
 		await fs.writeFile(path.join(userData, 'User', 'settings.json'), JSON.stringify({
 			'security.workspace.trust.enabled': true,
 			'security.workspace.trust.startupPrompt': 'never',
-			'workbench.startupEditor': 'none', ...(visual?{'editor.wordWrap':'wordWrapColumn','editor.wordWrapColumn':24,'editor.wrappingIndent':'none'}:{}),
+			'workbench.startupEditor': 'none', ...(classic ? {'ultraSnips.engine':'classic'} : {}), ...(visual?{'editor.wordWrap':'wordWrapColumn','editor.wordWrapColumn':24,'editor.wrappingIndent':'none'}:{}),
 			...(neovim ? {'vscode-neovim.neovimClean': true, 'extensions.experimental.affinity': {'asvetliakov.vscode-neovim': 1}} : {}),
 			...(restricted ? {
 				'ultraSnips.snippets.source': trap,
@@ -48,7 +49,7 @@ async function main() {
 			await fs.cp(path.join(dir,name),path.join(installed,name),{recursive:true});
 			await fs.unlink(path.join(installed,'extensions.json'));
 		}
-		const extensionTestsPath = path.join(__dirname, visual?'fixtures/visual.cjs':markdown?'fixtures/markdown-list.cjs':neovim?'fixtures/format-neovim.cjs':'fixtures/vsix-smoke.cjs');
+		const extensionTestsPath = path.join(__dirname, !classic?'reforge/smoke.cjs':visual?'fixtures/visual.cjs':markdown?'fixtures/markdown-list.cjs':neovim?'fixtures/format-neovim.cjs':'fixtures/vsix-smoke.cjs');
 		const env = { ...process.env, LATEX_SUITE_TEST_ID: `${manifest.publisher}.${manifest.name}`, LATEX_SUITE_INSTALLED_DIR: installed, LATEX_SUITE_RESTRICTED: restricted ? '1' : '0' };
 		{
 			// test-electron.runTests always adds --disable-workspace-trust. Launch

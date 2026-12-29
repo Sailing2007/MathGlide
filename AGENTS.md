@@ -6,11 +6,18 @@
 
 **主动维护本文件**。每次交付前检查是否有已确认、会影响后续开发的重要设计决策或开发原则变更。如有，随本次改动主动更新对应条目，简述原因，无需等待提醒。优先替换过时内容、合并重复规则。细节引用源码、指南或测试，不追加逐次更新记录。
 
-## 已实现的分工与约束
+## 当前主线与兼容
+
+- [入口](src/main.cjs)每个扩展宿主只激活一个控制器。`ultraSnips.engine` 默认 `reforge`。新输入、导航和结构编辑统一维护在 [src/reforge](src/reforge/)，词库、参数解析、检索和工作区信任沿用共享模块，见 [library.cjs](src/reforge/library.cjs)。只在显式输入时执行替换。被动参数、操作范围和短消息只走一个底栏入口，避免跟正文诊断冲突。
+- [提交事务](src/reforge/transaction.cjs)以命令触发时的源码和选区确定边界。宿主明确拒绝后，只在逐次核对版本、单处追加、光标与原操作数时重新计划一次。结果未知、撤销、替换、多选或切换编辑器都不能重放。分母先到时用显式 Tab 确认，移动或 Esc 取消，见 [denominator.cjs](src/reforge/denominator.cjs)。
+- 使用 [完整输入回归](scripts/reforge/cases.json)逐字核对中间源码和光标。分别运行 `npm run test:reforge` 及安装包的工作台按键试验。仅保留当前有效的契约与测试，勿把历史原型、日志、个人试写或安装包加入 Git。
+- `classic` 仅作迁移期兼容和回退。尚未迁移的自动替换、格式整理、重放等行为不得描述成新版已有。完成日常验收后移走旧控制器及不再需要的兼容分支，保留扩展 ID、命令与设置兼容、共享解析器、许可及可回滚的 Git 版本。仓库说明与商店现行版本分开。
+
+## 共享模块与经典模式约束
 
 完整用法见 [中文指南](README.zh-CN.md) 和 [英文指南](README.md)，目录见 [贡献指南](CONTRIBUTING.md)。改动先定位责任层。维护[输入语言设计](docs/INPUT_LANGUAGE.zh-CN.md)，新增语法前检查字面量、歧义和完整编辑路径。
 
-- **编辑事务**。从 `package.json` 的按键条件和 `src/extension.ts` 的 `LatexSuiteController` 追踪事件。纯解析和变换放在 `src/core/`，VS Code 的选区、装饰、补全和按键适配放在 `src/editor/`。异步编辑后核对活动编辑器、文档版本、选区和配置，防止快速输入时旧结果移错光标。
+- **编辑事务**。经典模式从 `package.json` 的按键条件和 `src/extension.ts` 的 `LatexSuiteController` 追踪事件。纯解析和变换放在 `src/core/`，VS Code 的选区、装饰、补全和按键适配放在 `src/editor/`。异步编辑后核对活动编辑器、文档版本、选区和配置，防止快速输入时旧结果移错光标。
 - **上下文与语法**。先查 `context.ts`、`notation.ts`、`parameters.ts`（均在 `src/core/`）。数学短写在分子、指数、框内等合法数学位置均应生效，避开正文、普通代码和 TeX 文本参数。单空格分段，花括号嵌套。区分未输入、? 待填、{} 省去上限、独立句点继承与小数点。继承沿用相邻同类参数或同关系符上一行，逐层读 `callFields.ts`，不搜索跳过无关项。可识别的末项模板允许省去外层分组。平铺参数超出外层容量时，才按参数个数切分填满的非末项子调用，带完整预设的求和、连乘或极限只取一个完整子式。积分末项的 dx 等微分可标出具名和差的右边界，歧义时保留分组。`?1` 至 `?9` 在一次展开内按首次出现联动，普通 `?` 保持独立。相邻子模板按明确的花括号边界组合，组内加减连接的具名调用共用切分规则，保留积分和求和的作用域。跨项展开仅在显式 Tab 时由 `expressionInput.ts` 处理当前行或选区，先保留完整参数内的算式。上下标和带参数的矩阵、分段函数共用子字段绑定。按尺寸只构造已声明的表格布局，勿在输入或提示时执行动态替换函数。嵌套时保留各字段所属模板和原始参数序号，只合并出口。外层参数推断从已编辑的子字段回读，勿使用展开前的空骨架。参数依赖按变体的 Tab 顺序在 `src/snippets/parameterRoles.ts` 声明，展开、提示、补全共用 `parameterSemantics.ts`。只为省略项预选可覆盖的默认值，尊重显式值与 `?`。前文证据只用于本次候选排序。Tab 可确认整串或完整选区。双空格只提交最外层已完整且无待填字段的组合。虚拟右括号和参数提示不得遮挡方块光标或写入源码。
 - **从内向外**。显式 Tab 的 `|>` 与“改换公式结构”共用 [outward.ts](src/core/outward.ts)。后写的上下限按原参数切分，微分位置靠显式 dt 识别。管道后的 `.den` 等路径只取唯一目标，空范围须对应真实停点。仅自足操作可省略下一条管道，含参模板保留余下输入。独立 jk 和显式 j_i、k^j 保留字母底，分组底如 `{jk}ji` 不再拆词。将已有值和停点直接绑定，勿把源码重新解释成短写。[layers.ts](src/core/layers.ts) 按需读取局部层级。焦点命令与空位里的 `|>` 操作共用 [focus.ts](src/core/focus.ts)，按主光标取最内层，`..` 沿父级向外。连续操作跟随刚改过的层。注意保护普通 `>=` 比较和现有选中值。活动联动按同组全体选区核验，批量变化按原坐标从右到左更新，跨层切片保留联动标识，不同展开会话隔离编号。相邻例子的数字坐标须有单位步长参照并逐字回代，手动接受才追加下一项或联动末项。见[输入语言设计](docs/INPUT_LANGUAGE.zh-CN.md)与 [language.cjs](scripts/fixtures/language.cjs)。
 - **已有公式的编辑**。先用上下文判域，再由 `src/core/mathObjects.ts` 按需读取局部源码范围，供原生扩大选区和附近改写共用。手写、粘贴和重开文档都要可用，勿依赖历史停点。短写反向编辑见 `reverseInput.ts`，先按原解析器逐字往返校验，确认前不写入源码。参数角色和差异由 `mathFields.ts` 识别。重访仅在显式启动后接管 Tab，使用原生选区，跳位前核对实时范围，见 `src/editor/fieldVisits.ts`。批量改写先选同层、同角色、同源码参数。仅在空右侧或已完成的末行提供手动推导候选。末行可补换行并沿用同一关系符及右侧，勿抢 Enter。优先复用完全匹配右侧的手选模板，跨关系符不推断变化，不代填下一步。仅对两例中同层、同作用域、同起止值的简单花括号下标提供明确标注的联动。见 `scripts/fixtures/derivations.cjs`。
@@ -24,7 +31,7 @@
 
 ## 验证与交付
 
-- Node.js 24，首次运行 `npm ci --ignore-scripts`。F5 调试，`npm run compile` 构建。用 `npm run test:unit`、`npm run check:search` 定向检查，`npm test` 跑 VS Code 集成测试。优先在 [单测](src/test/unit) 或 [按键场景](scripts/fixtures) 补最小回归例，覆盖相邻场景、误触和光标位置，避免堆重复用例。
+- Node.js 24，首次运行 `npm ci --ignore-scripts`。F5 调试，`npm run compile` 构建。用 `npm run test:unit`、`npm run check:search` 定向检查，`npm test` 跑经典模式 VS Code 集成测试。优先在 [单测](src/test/unit) 或 [按键场景](scripts/fixtures) 补最小回归例，覆盖相邻场景、误触和光标位置，避免堆重复用例。
 - `npm run verify` 跑单测、检索、类型、lint、生产打包和包内容检查。改输入行为时用 `npm run release:local`，它包含 verify 和隔离安装、受限模式测试，不发布。默认需 macOS 桌面 VS Code 和 `code`。按需运行 `node scripts/test-vsix.js --markdown`，或换成 `--neovim`、`--visual`，需对应扩展及相应环境。安装后测试原包可显式传 `Current/mathglide.vsix`。
 - **日常开发**。遵循[维护说明](docs/MAINTENANCE.zh-CN.md)和 [安装脚本](scripts/install.js)。维护者已同意在本人 Mac 的正式仓库默认更新本机和公开 main，本次指令优先。每个新安装版只升一次 `npm version patch --no-git-tag-version`。检查差异与待推提交，只提交本次文件及版本锁文件。工作区干净后运行 `npm run dev:sync`，依次验证、安装、替换当前原包、推送。核对已装版本、原包和远端提交，提醒保存后重载窗口。若只推送失败，核对远端后仅重试推送。仅本机用 `npm run dev:install`。纯仓库文档可单独提交推送，无需升版安装。勿提交私人内容、凭据、日志或构建产物。
 - **稳定版**。由维护者试用满意后明确指定发布。先核对商店版本、已装版本和唯一的 `Current/mathglide.vsix`。仅上传高于商店且与本机试用一致的原包，缺失或不符时停下核对。勿临时重打包、定时发布或维护试用档案。Verifying 仅表示已提交。[CI](.github/workflows/verify.yml) 不发布商店。

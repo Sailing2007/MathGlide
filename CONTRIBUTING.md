@@ -10,6 +10,10 @@ Use Node.js 24 and npm. Run `npm ci --ignore-scripts`, then `npm run verify`. Th
 
 | Path | Responsibility |
 | --- | --- |
+| `src/main.cjs` | Select one engine at activation. Reforge is the default |
+| `src/reforge/` | Current controller, plans, transactions and status bar |
+| `scripts/reforge/` | Reforge unit tests, full writing paths and keyboard trials |
+| `src/extension.ts` | Classic compatibility controller |
 | `src/core/` | Parsing, matching, ranking, formatting and navigation |
 | `src/editor/` | VS Code UI, selection handling, parameter hints and search |
 | `src/snippets/` | Built-in vocabulary, search terms, parameter forms and translations |
@@ -25,3 +29,9 @@ For macOS editor tests, install desktop VS Code and its `code` CLI, then run `np
 ## 中文
 
 欢迎用中文提交 Issue 和 PR。请给出最短可复现的公式、按键顺序、预期和实际结果，用 `|` 标出光标，并说明系统、版本和相关扩展。请勿上传私人笔记或令牌。引擎规则放在 `src/core/`，词库和同义词放在 `src/snippets/`。提交前运行 `npm run verify`。
+
+## Desktop verification
+
+Use `npm run release:local` on macOS with the desktop VS Code CLI available. This builds the VSIX and tests the default controller in trusted and restricted windows. Use `npm run test:classic` to check the fallback controller. The existing `npm test` suites use an isolated Classic profile.
+
+With the package still in the repository root, run `node scripts/reforge/desktop.cjs library continuation stress regression`. The driver uses throwaway profiles and Chromium keyboard events in desktop VS Code. The stress runs include extremely short intervals and report failed paths. The optional modes `md`, `daily`, `vim`, `combined` and `lint` use installed companion extensions. Keep generated results local. Unit tests and keyboard trials measure different things.

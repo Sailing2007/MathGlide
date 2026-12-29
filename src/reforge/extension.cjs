@@ -1,0 +1,128 @@
+const v=require('vscode'),{stage}=require('./transaction.cjs');
+const {scanContext,clear:clearScan}=require('./context.cjs');
+exports.activate=ctx=>{
+ const {create,hint}=require('./status.cjs');
+ const status=create(v,ctx);
+ const {create:library,proseTrigger}=require('./library.cjs');
+ const load=library(ctx,status);
+ const fraction=require('./denominator.cjs').create(v,ctx,visible=>{
+  status.preview(visible?'分母已输入 · Tab 确认分式 · 移动取消':'');
+  void v.commands.executeCommand('setContext','ultraSnips.reforge.denominator',visible);
+ });
+ ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.cancelFraction',fraction.reset));
+ const api=require('./menu.cjs').activate(ctx,status,fraction.reset);
+ void v.commands.executeCommand('setContext','ultraSnips.reforge.ready',true);
+ let enabled=false,prose=false,trigger=false,cache;
+ function scope(){
+  const e=v.window.activeTextEditor;
+  let next=false,canInsert=false,canExpand=false,help='';
+  if(cache?.editor!==e){status.clear();clearScan();}
+  if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
+     e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
+  cache=e?{editor:e,version:e.document.version,lang:e.document.languageId,sel:e.selections.length===1?e.selection:null}:undefined;
+  if(e&&e.selections.length===1&&e.selection.isEmpty&&['markdown','quarto','latex'].includes(e.document.languageId)){
+   const d=e.document,p=e.selection.active,{config}=load(d);
+   if(config.enabled&&d.lineCount<=12000&&d.offsetAt(p)<=250000&&d.offsetAt(d.lineAt(d.lineCount-1).range.end)<=250000){
+    const text=d.getText();
+    if(text.length<=250000){
+     const c=scanContext(text,d.offsetAt(p),{language:d.languageId==='latex'?'latex':'markdown'});
+     canInsert=c.kind==='text'&&!c.mathBounds&&!c.comment&&!c.inlineCode&&!c.codeBlock;
+     next=!!c.mathBounds?.closed&&!c.comment&&!c.codeBlock&&!c.inlineCode&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
+     canExpand=canInsert&&config.snippets.enabled&&proseTrigger(text,d.offsetAt(p));
+     if(next&&config.parameterHints!=='off')help=hint(text,d.offsetAt(p),c.mathBounds);
+    }
+   }
+  }
+  status.guide(help);
+  if(trigger!==canExpand){trigger=canExpand;void v.commands.executeCommand('setContext','ultraSnips.reforge.proseTrigger',trigger);}
+  if(canInsert!==prose){prose=canInsert;void v.commands.executeCommand('setContext','ultraSnips.reforge.prose',canInsert);}
+  if(next!==enabled){enabled=next;void v.commands.executeCommand('setContext','ultraSnips.reforge.math',next);}
+ }
+ scope();
+ ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(scope),
+  v.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('ultraSnips')){cache=undefined;fraction.reset();scope();}}),
+  v.window.onDidChangeTextEditorSelection(e=>{if(e.textEditor===v.window.activeTextEditor)scope();}),
+  // Content events can still carry the previous caret. Avoid toggling the
+  // key context at that stale position while a selection update is pending.
+  v.workspace.onDidChangeTextDocument(e=>{
+   if(e.document!==v.window.activeTextEditor?.document||!e.contentChanges.length)return;
+   setImmediate(scope);
+  }),{dispose:clearScan});
+ // Only the inline command can authorize expansion between newly inserted dollars.
+ let ticket;
+ const clear=()=>{ticket=undefined;};
+ ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(clear),
+  v.workspace.onDidChangeTextDocument(e=>{if(ticket?.doc===e.document)clear();}),
+  v.window.onDidChangeTextEditorSelection(e=>{
+   if(ticket?.editor===e.textEditor&&(e.selections.length!==1||!e.selections[0].isEmpty||
+      ticket.doc.offsetAt(e.selections[0].active)!==ticket.at))clear();
+  }),
+  v.commands.registerCommand('ultraSnips.reforge.markInline',()=>{
+   const editor=v.window.activeTextEditor;
+   if(!editor||editor.selections.length!==1||!editor.selection.isEmpty)return;
+   const doc=editor.document,at=doc.offsetAt(editor.selection.active);
+   if(at>0&&doc.getText(new v.Range(doc.positionAt(at-1),doc.positionAt(at+1)))==='$$')
+    ticket={editor,doc,at,version:doc.version};
+  }),
+  v.commands.registerCommand('ultraSnips.reforge.inline',async()=>{
+   fraction.reset();
+   clear();
+   const editor=v.window.activeTextEditor;
+   if(!editor||editor.selections.length!==1||!editor.selection.isEmpty)return false;
+   const doc=editor.document,version=doc.version,at=doc.offsetAt(editor.selection.active)+1;
+   if(doc.lineCount>12000||doc.getText().length>250000)return false;
+   const c=scanContext(doc.getText(),at-1,{language:doc.languageId==='latex'?'latex':'markdown'});
+   if(c.kind!=='text'||c.mathBounds||c.comment||c.inlineCode||c.codeBlock)return false;
+   const snippet=new v.SnippetString().appendText('$').appendTabstop(0).appendText('$');
+   const ok=await editor.insertSnippet(snippet);
+   if(!ok||editor!==v.window.activeTextEditor||doc!==editor.document||doc.version!==version+1||
+      doc.offsetAt(editor.selection.active)!==at)return false;
+   ticket={editor,doc,at,version:doc.version};
+   return true;
+  }));
+ let fast=false;
+ const sync=()=>v.commands.executeCommand('setContext','ultraSnips.reforge.fast',fast);
+ void sync();
+ ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.toggle',async()=>{
+  fraction.reset();fast=!fast;await sync();
+  status.message(fast?'斜线建分式 · Option + / 输入字面斜线':'斜线按原文输入',2200);
+ }));
+ const typeSlash=()=>v.commands.executeCommand('type',{text:'/'});
+ ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.literal',typeSlash));
+ for(const op of ['write','fr','rt','alter','slash','tab']){
+  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.'+op,async()=>{
+   if(op==='slash'&&!fast)return typeSlash();
+   let continuation;
+   if(op==='tab'&&fraction.offered){
+    const offered=fraction.take();
+    continuation=typeof offered==='function'?offered:await offered;
+    if(!continuation)return false;
+   }else fraction.reset();
+   const editor=v.window.activeTextEditor;
+   if(!editor||!['markdown','quarto','latex'].includes(editor.document.languageId))return false;
+   const state=load(editor.document);
+   if(!state.config.enabled)return false;
+   const useLibrary=!continuation&&(op==='tab'||op==='write');
+   if(useLibrary&&!state.config.snippets.enabled)return op==='tab'?v.commands.executeCommand('tab'):false;
+   if(useLibrary&&!state.bundle){
+    const {document,selection}=editor,version=document.version;
+    await state.ready;
+    if(editor!==v.window.activeTextEditor||document.version!==version||!selection.isEqual(editor.selection)||
+       editor.selections.length!==1||state!==load(document))return false;
+   }
+   const commit=stage(v,op,ticket,continuation,()=>true,useLibrary?state:undefined);clear();
+   if(continuation&&!commit)return false;
+   // Only preflight rejection can fall back. Never repeat an uncertain edit.
+   if(!commit&&op==='slash')return typeSlash();
+   if(!commit&&op==='tab')return v.commands.executeCommand('tab');
+   const result=!commit?'unsupported':op==='fr'||op==='slash'?await fraction.run(op,commit):await commit();
+   if(result==='refused'&&fraction.offered){
+    return false;
+   }
+   if(result!=='applied')status.message(result==='unknown'?
+    '编辑期间状态已变化，请核对源码':'未找到确定范围，可选中完整算式再操作',2000);
+   return result==='applied';
+  }));
+ }
+ return api;
+};

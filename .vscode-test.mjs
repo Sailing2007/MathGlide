@@ -10,8 +10,12 @@ writeFileSync(new URL('test.code-workspace', workspace), JSON.stringify({
 	folders: [{ path: 'first' }, { path: 'second' }],
 }));
 
+// Legacy integration suites exercise the compatibility controller.
+const profile=new URL('./.vscode-test/classic/',import.meta.url);
+mkdirSync(new URL('User/',profile),{recursive:true});
+writeFileSync(new URL('User/settings.json',profile),JSON.stringify({'ultraSnips.engine':'classic'}));
 const common = {
-	launchArgs: ['--disable-extensions', '--skip-welcome', '--skip-release-notes'],
+	launchArgs: ['--user-data-dir='+decodeURIComponent(profile.pathname),'--disable-extensions', '--skip-welcome', '--skip-release-notes'],
 	mocha: { timeout: 10_000 },
 };
 
