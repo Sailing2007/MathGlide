@@ -693,7 +693,7 @@ test('only full, balanced structure calls in the typed math span can commit',()=
  assert.equal(calls.scan(raw,0,raw.length).active.index,1);
 });
 test('coalesced exit after an inline replacement still authorizes both gaps',()=>{
- for(const sequence of ['merged','normal','arrow-first']){
+ for(const sequence of ['merged','normal','arrow-first','continued']){
   const {v,editor,doc}=setup();
   let change;
   v.window.onDidChangeActiveTextEditor=()=>{};
@@ -702,12 +702,17 @@ test('coalesced exit after an inline replacement still authorizes both gaps',()=
   doc.lineAt=()=>doc;
   const spacing=require('../../src/reforge/spacing.cjs').create(v,{subscriptions:[]});
   const release=spacing.hold(editor);
+  if(sequence==='continued'){
+   doc.text='故$rt x+z$';
+   edit(7,0,'z');
+   spacing.track(editor,9,undefined,doc.text);
+  }
   if(sequence==='arrow-first'){
    doc.text='故$rt x$';
    edit(5,0,'x');
    spacing.track(editor,7,undefined,doc.text);
   }
-  doc.text='故$\\sqrt{x}$';
+  doc.text=sequence==='continued'?'故$\\sqrt{x}+z$':'故$\\sqrt{x}$';
   const exit=doc.text.length;
   function edit(rangeOffset,rangeLength,text){
    doc.version++;
@@ -737,4 +742,59 @@ test('only verified structure ends recover field Tab',()=>{
   assert(canResume(input.replace('|',''),input.indexOf('|'),'markdown'),input);
  for(const input of ['$\\text{x|}$','$\\foo{x|}$','$\\frac{x|+z}{y}$','$\\sqrt{x|$','$(x|)$'])
   assert(!canResume(input.replace('|',''),input.indexOf('|'),'markdown'),input);
+});
+
+test('exit commits only a complete compact call and preserves argument arithmetic',()=>{
+ const {complete}=require('../../src/reforge/notation.cjs');
+ for(const [input,expected] of [
+  ['fr rt x y','\\frac{\\sqrt{x}}{y}'],
+  ['fr rt x y=rt z','\\frac{\\sqrt{x}}{y}=\\sqrt{z}'],
+  ['fr x y+z','\\frac{x}{y+z}'],
+  ['sum i=1 n 1/i','\\sum_{i=1}^{n} \\frac{1}{i}'],
+  ['int 0 1 rt x','\\int_{0}^{1} \\sqrt{x}']
+ ]){
+  assert.equal(complete(input),expected);
+  assert.equal(apply('$'+input+'|$','tab'),'$'+expected+'$');
+ }
+ for(const input of ['fr','fr a','fr ? b','fr rt x','fr a b=rt ','rt x+','rt (a','fr x y z',
+  'fr x  y','x/y','fr hello world','rt word','int x','pm a b c d','sum k0 oo ajk','\\fr a b'])
+  assert.equal(complete(input),undefined,input);
+});
+
+test('a refused field insertion carries only verified keys before the first stop',async()=>{
+ for(const failure of ['none','undo','paste','moved','unknown','superseded','second refusal']){
+  const {v,doc,editor}=setup();
+  let notify;
+  const sub={dispose(){}};
+  v.workspace={onDidChangeTextDocument:fn=>{notify=fn;return sub;}};
+  v.window.onDidChangeActiveTextEditor=()=>sub;
+  v.Range=class{constructor(a,b){this.a=a;this.b=b;}};
+  v.SnippetString=class{constructor(value){this.value=value;}};
+  doc.text='$fr$';
+  function caret(at){
+   editor.selection={anchor:at,active:at,isEmpty:true};
+   editor.selections=[editor.selection];
+  }
+  caret(3);
+  const library={prepareFields(c){c.snippet='\\\\frac{$1\\}{$2\\}$0';}};
+  const calls=[];
+  editor.insertSnippet=async(snippet,range)=>{
+   calls.push([snippet.value,range.a,range.b]);
+   if(calls.length===1){
+    const text=failure==='paste'?'rt':'r';
+    doc.text='$fr'+text+'$';doc.version++;
+    notify({document:doc,reason:failure==='undo'?1:undefined,contentChanges:[{rangeOffset:3,rangeLength:0,text}]});
+    caret(failure==='moved'?2:3+text.length);
+    return failure==='unknown'?undefined:false;
+   }
+   if(failure==='second refusal')return false;
+   doc.text='$\\frac{r}{}$';doc.version++;
+   return true;
+  };
+  const run=stage(v,'tab',undefined,undefined,()=>failure!=='superseded'||!calls.length,library);
+  const result=await run();
+  assert.equal(result==='applied',failure==='none',failure);
+  assert.equal(calls.length,['none','second refusal'].includes(failure)?2:1,failure);
+  if(calls.length===2)assert.deepEqual(calls[1],['\\\\frac{r$1\\}{$2\\}$0',1,4]);
+ }
 });

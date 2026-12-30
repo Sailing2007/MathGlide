@@ -121,13 +121,16 @@ function create(v,ctx,take){
    }
    if(doc!==p.doc||doc.version!==p.version+1)return reset();
    // The arrow can cross '$' before a held Tab replacement lands.
-   // Rebase only the exact suffix of this same inline formula.
+   // A retry can leave a typed continuation (+z) between the edit and
+   // the dollar. Verify both bounds before moving the pending gap.
    if(!p.tail&&!p.edits.length&&Array.from(busy).some(t=>t.editor===p.editor)&&
-      d.rangeLength&&d.rangeOffset>=p.inner&&d.rangeOffset+d.rangeLength===p.at-1&&
+      d.rangeLength&&d.rangeOffset>=p.inner&&d.rangeOffset+d.rangeLength<=p.at-1&&
       d.text&&!/[$\r\n]/.test(d.text)){
     const delta=d.text.length-d.rangeLength;
-    const pos=doc.positionAt(p.at+delta);
-    if(doc.lineAt(pos.line).text[pos.character-1]!=='$')return reset();
+    const text=doc.getText(),end=p.at+delta;
+    const bounds=scanContext(text,end-1,{language:'markdown'}).mathBounds;
+    if(text[end-1]!=='$'||!bounds?.closed||bounds.mode!=='inlineMath'||
+       bounds.inner_start!==p.inner||bounds.outer_end!==end)return reset();
     p.at+=delta;p.shifted=delta;p.version++;
     schedule(p);
     return;

@@ -22,8 +22,11 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
  // Tab fixes the end of the input. Journal only literal, disjoint
  // continuations. Never infer a split by searching the final document.
  function watchExit(){
-  if(op!=='tab'||anchor!==active||active!==to||parts.includes(null)||change.target||change.snippet||
-     text[to]!=='$'||text[to+1]==='$'||!v.workspace)return;
+  if(op!=='tab'||anchor!==active||change.target||!v.workspace)return;
+  // Carrying outer fields extends the replacement past the actual key.
+  const opening=!library?.custom&&active<=to&&/^(fr|rt)$/.test(text.slice(from,active))&&
+   /^\\(?:frac|sqrt)\{/.test(insert)&&change.snippet?.includes('$1');
+  if(!opening&&(active!==to||text[to]!=='$'||text[to+1]==='$'||parts.includes(null)||change.snippet))return;
   let invalid=false,math='',prose='',revision=version;
   const subs=[
    v.window.onDidChangeActiveTextEditor(()=>{invalid=true;}),
@@ -32,6 +35,11 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     const [d]=e.contentChanges;
     if(e.reason||e.contentChanges.length!==1||d.rangeLength||doc.version!==++revision||
        math.length+prose.length+d.text.length>64){invalid=true;return;}
+    if(opening){
+     if(d.rangeOffset!==active+math.length||!/^[a-zA-Z0-9]$/.test(d.text)||math.length>=8)invalid=true;
+     else math+=d.text;
+     return;
+    }
     if(!prose&&d.rangeOffset===to+math.length&&/^[+=-][a-zA-Z0-9.+-]*$/.test(math+d.text)){
      math+=d.text;
     }else if(d.rangeOffset===to+math.length+1+prose.length&&
@@ -40,7 +48,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
    })
   ];
   if(v.window.onDidChangeTextEditorSelection){
-   let last=to;
+   let last=active;
    subs.push(v.window.onDidChangeTextEditorSelection(e=>{
     if(e.textEditor!==editor||invalid)return;
     const [sel]=e.selections;
@@ -48,7 +56,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     const pos=doc.offsetAt(sel.active);
     // Batched notifications can lag behind several appends. Allow only
     // forward positions within the journal, then verify the final caret.
-    if(pos<last||pos>to+math.length+1+prose.length)invalid=true;
+    if(pos<last||pos>active+math.length+(opening?0:1)+prose.length)invalid=true;
     last=pos;
    }));
   }
@@ -59,6 +67,26 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
   return {
    dispose(){for(const sub of subs)sub.dispose();release?.();},
    async finish(){
+    if(opening){
+     // One refused empty template. Only observed literal keys may move
+     // before its first stop. No search, inferred split or selection edit.
+     if(!math)await new Promise(resolve=>setTimeout(resolve,4));
+     if(!math||invalid||!valid()||!live()||doc.version!==revision||editor.selections.length!==1||
+        !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==active+math.length||
+        doc.getText()!==text.slice(0,active)+math+text.slice(active))return 'unknown';
+     const range=new v.Range(doc.positionAt(from),doc.positionAt(to+math.length));
+     const snippet=new v.SnippetString(change.snippet.replace('$1',()=>math+'$1'));
+     const first=from+insert.indexOf('{')+1;
+     const expected=after.slice(0,first)+math+after.slice(first);
+     const next=revision+1;
+     try{
+      if(await editor.insertSnippet(snippet,range)&&live()&&doc.version===next&&doc.getText()===expected){
+       change.remember?.();
+       return 'applied';
+      }
+     }catch{}
+     return 'unknown';
+    }
     // Only a rejected edit pays this cost. Keep observing the original
     // boundary through the burst, including the move across the closing $.
     // Never spend the single retry while the document keeps changing.

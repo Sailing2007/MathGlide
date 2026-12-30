@@ -122,6 +122,15 @@ function jump(s,key,cycle=false){
  if(active!==anchor||text.length>250000)return;
  if(key==='backward'&&prev?.key==='l'&&prev.anchor<active)
   return move(key,'退回结构位置',prev.anchor);
+ // A committed expansion changes the version and invalidates the old
+ // movement history. Recover the inline boundary from the current source.
+ if(key==='backward'&&active>0&&text[active-1]==='$'){
+  const c=scanContext(text,active-1,{language:lang==='latex'?'latex':'markdown'});
+  const b=c.mathBounds;
+  if(c.kind==='inlineMath'&&b?.closed&&b.outer_end===active&&b.inner_start<b.inner_end&&
+     !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)
+   return move(key,'回到行内公式',b.inner_end);
+ }
  if(key==='l'&&!cycle){
   const c=scanContext(text,active,{language:lang==='latex'?'latex':'markdown'});
   const b=c.mathBounds;

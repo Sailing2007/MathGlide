@@ -14,7 +14,6 @@ exports.activate=ctx=>{
  });
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.cancelFraction',fraction.reset));
  const api=require('./menu.cjs').activate(ctx,status,fraction.reset,load);
- void v.commands.executeCommand('setContext','ultraSnips.reforge.ready',true);
  let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,cache;
  function scope(){
   const e=v.window.activeTextEditor;
@@ -34,12 +33,23 @@ exports.activate=ctx=>{
      if(gaps||state.auto)spacingText=text;
      canInsert=c.kind==='text'&&!c.mathBounds&&!c.comment&&!c.inlineCode&&!c.codeBlock;
      next=!!c.mathBounds?.closed&&!c.comment&&!c.codeBlock&&!c.inlineCode&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
-     canExpand=canInsert&&config.snippets.enabled&&proseTrigger(text,d.offsetAt(p),state.line);
+     // Between two dollars the parser still sees prose until the first
+     // keystroke. Arm only Tab early, then validate the live document.
+     const at=d.offsetAt(p);
+     canExpand=canInsert&&config.snippets.enabled&&(proseTrigger(text,at,state.line)||
+      text[at-1]==='$'&&text[at]==='$'&&text[at-2]!=='$'&&text[at+1]!=='$');
      if(next&&config.snippets.enabled&&!state.custom){
-      canNest=symbols.waiting(e)||!!state.nested?.(text,d.offsetAt(p));
+      // Prime the two-key template prefix, but keep ordinary field
+      // transitions native. Check the actual trigger again on dispatch.
+      canNest=symbols.waiting(e)||!!state.nested?.(text,at)||
+       /(?:^|[^A-Za-z0-9_\\])[fr]$/.test(text.slice(Math.max(0,at-2),at));
       const layout=c.environments.length?layoutAt(text,d.offsetAt(p),d.languageId):undefined;
       atEnd=layout?.cell?.end===d.offsetAt(p);
-      if(config.parameterHints!=='off')help=hint(text,d.offsetAt(p),c.mathBounds,state,layout);
+      if(config.parameterHints!=='off'){
+       help=hint(text,at,bounds,state,layout);
+       if(bounds.mode==='inlineMath'&&at===bounds.inner_end&&text[at]==='$'&&d.languageId!=='latex'&&
+          symbols.ready(e,text,at,state))help+=(help?'  ·  ':'')+'→ 退出并展开';
+      }
      }
     }
    }
@@ -51,11 +61,11 @@ exports.activate=ctx=>{
   }
   spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText,gaps);
   status.guide(help);
+  if(next!==enabled){enabled=next;void v.commands.executeCommand('setContext','ultraSnips.reforge.math',next);}
   if(cellEnd!==atEnd){cellEnd=atEnd;void v.commands.executeCommand('setContext','ultraSnips.reforge.cellEnd',cellEnd);}
   if(nested!==canNest){nested=canNest;void v.commands.executeCommand('setContext','ultraSnips.reforge.nestedTrigger',nested);}
   if(trigger!==canExpand){trigger=canExpand;void v.commands.executeCommand('setContext','ultraSnips.reforge.proseTrigger',trigger);}
   if(canInsert!==prose){prose=canInsert;void v.commands.executeCommand('setContext','ultraSnips.reforge.prose',canInsert);}
-  if(next!==enabled){enabled=next;void v.commands.executeCommand('setContext','ultraSnips.reforge.math',next);}
  }
  scope();
  ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(scope),
@@ -110,7 +120,7 @@ exports.activate=ctx=>{
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.literal',typeSlash));
  let request=0;
  for(const op of ['write','fr','rt','alter','slash','tab']){
-  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.'+op,async(args)=>{
+  const run=async(args)=>{
    const id=++request;
    if(op==='slash'&&!fast)return typeSlash();
    let continuation;
@@ -130,6 +140,10 @@ exports.activate=ctx=>{
     const code=state.nested(text,at);
     // Recheck the live source. The context key can lag behind the
     // last keystroke or an idle expansion.
+    if(code==='call'&&text[at]==='}'){
+     const submitted=symbols.flush(fallback,true);
+     if(submitted)return submitted;
+    }
     if(!code||state.auto?.has(code)&&/^[;*!<>=~-]/.test(code)){
      const submitted=symbols.flush(fallback);
      if(submitted)return submitted;
@@ -145,7 +159,8 @@ exports.activate=ctx=>{
        editor.selections.length!==1||state!==load(document))return false;
    }
    const fields=useLibrary||!state.custom&&(args?.nested||op==='fr'||op==='rt');
-   const commit=stage(v,op,ticket,continuation,continuation?.valid,fields?state:undefined,spacing,args?.nested===true,symbols.prepend);clear();
+   const valid=continuation?.valid??(op==='tab'?()=>id===request:undefined);
+   const commit=stage(v,op,ticket,continuation,valid,fields?state:undefined,spacing,args?.nested===true,symbols.prepend);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
    if(!commit&&op==='slash')return typeSlash();
@@ -167,7 +182,13 @@ exports.activate=ctx=>{
    if(result!=='applied')status.message(result==='unknown'?
     '编辑期间状态已变化，请核对源码':'未找到确定范围，可选中完整算式再操作',2000);
    return result==='applied';
-  }));
+  };
+  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.'+op,run));
+  // A contributed command can wait for onCommand activation on first
+  // use. Route the physical key directly to the already installed handler
+  // so the first denominator character cannot win that extra round trip.
+  if(op==='fr')ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.fractionKey',run));
  }
+ void v.commands.executeCommand('setContext','ultraSnips.reforge.ready',true);
  return api;
 };

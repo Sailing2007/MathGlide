@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.7** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.8** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -70,6 +70,12 @@ $$
 Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. For a cross product, `xx` expands automatically after `nabla` or a single bold vector. On its own, use `xx` and **Tab**.
 
 ### Writing nested expressions
+
+In Markdown or Quarto, type `fr rt x y` inside `$…$` and press **→** to return to prose. When the status bar shows the right arrow, leaving the formula also writes `\frac{\sqrt{x}}{y}`. Type `fr rt x y=rt z` to expand both sides at once. Press **Ctrl+Shift+L** just after the closing dollar to go back inside.
+
+- To continue outside the fraction with `+z`, press **Tab** first. In `fr x y+z`, the entire `y+z` belongs to the denominator.
+- In a numerator field, type `rt x` and press **Tab** once to expand the root and move to the denominator. Use `rt(x)+z` to keep writing in the numerator.
+- Exit expansion applies to complete calls typed in place. Use **Tab** for pasted input, missing fields and vocabulary-specific forms such as `sum k0 oo ajk`.
 
 Type `fr(rt(x+1),fr(a,b))+z` straight through in math mode, without spaces or **Tab**.
 

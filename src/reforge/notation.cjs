@@ -79,6 +79,10 @@ function plan(text,at,lang='markdown'){
   const line=head.split(/[\n&{}]/).at(-1);
   const call=/(?:^|[=(\[+,\-])\s*((?:fr|rt|sum|int|pm)(?: .*)?)$/.exec(line);
   if(call&&call[1].length<=512&&domain(text,at,lang)){
+   if(/=(?:fr|rt|sum|int) /.test(call[1])){
+    const value=complete(call[1]);
+    if(value)return {from:at-call[1].length,to:at,parts:[value]};
+   }
    const parts=parse(call[1]);
    if(parts&&read('$'+parts.join('')+'$',1)){
     return {from:at-call[1].length,to:at,parts};
@@ -139,4 +143,21 @@ function plan(text,at,lang='markdown'){
   if(p)return {from:p.from,to:at,parts:[p.insert]};
  }
 }
-module.exports={plan,forms};
+// Only an observed, fully filled named call may commit on exit. Never
+// infer the boundary of the last argument from a pause or a plus sign.
+function complete(raw){
+ if(raw.length>512||!/^(?:fr|rt|sum|int) /.test(raw)||/[?\\{}]|(?:^| )pm /.test(raw))return;
+ const calls=raw.split(/=(?=(?:fr|rt|sum|int) )/);
+ const values=[];
+ for(const call of calls){
+  // Shared vocabulary resolves these index aliases on explicit Tab.
+  if(/(?:^| )sum [a-z]\d+ |\boo\b/.test(call))return;
+  const parts=parse(call);
+  if(!parts||parts.includes(null))return;
+  const value=parts.join('');
+  if(/[a-zA-Z]{3}/.test(value.replace(/\\[a-zA-Z]+/g,''))||!read('$'+value+'$',1))return;
+  values.push(value);
+ }
+ return values.join('=');
+}
+module.exports={plan,forms,complete};

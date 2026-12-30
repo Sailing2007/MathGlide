@@ -92,7 +92,22 @@ function watch(v,ctx,load){
   }
   return edits;
  }
- function flush(next){
+ function compact(job,state,text){
+  if(!state.auto||!job.compact)return;
+  const {compact:from,end:to}=job;
+  if(!/[$={]/.test(text[from-1]||'')||calls.mathAt(text,job.editor.document.languageId,from,to,to)===undefined)return;
+  const value=require('./notation.cjs').complete(text.slice(from,to));
+  if(value)return {from,to,value};
+ }
+ function withPrefix(job,state,text,whole){
+  const edits=whole.from===job.start?[]:editsFor(job,state,text).filter(e=>e.to<=whole.from);
+  return [...edits,whole];
+ }
+ function ready(editor,text,at,state){
+  return pending?.editor===editor&&pending.version===editor.document.version&&
+   pending.end===at&&!!compact(pending,state,text);
+ }
+ function flush(next,field=false){
   const job=pending;
   reset();
   if(!job)return;
@@ -102,8 +117,10 @@ function watch(v,ctx,load){
      doc.offsetAt(doc.lineAt(doc.lineCount-1).range.end)>250000)return;
   const text=doc.getText(),state=load(doc);
   const parsed=job.call&&state.auto?calls.scan(text,job.start,end):undefined;
-  if(parsed?.active&&!next){pending=job;return;}
-  const edits=editsFor(job,state,text,parsed);
+  if((parsed?.active||job.compact&&state.auto)&&!next){pending=job;return;}
+  const whole=field&&compact(job,state,text);
+  if(field&&!whole)return;
+  const edits=whole?withPrefix(job,state,text,whole):editsFor(job,state,text,parsed);
   if(!edits.length)return;
   const at=edits.reduce((pos,e)=>e.to<=end?pos+e.value.length-(e.to-e.from):pos,end);
   return editor.edit(b=>{
@@ -152,6 +169,10 @@ function watch(v,ctx,load){
   if(job.end-job.start>1024)return reset();
   if(pair)job.closers.push({ch:text[1],at});
   job.tail=(job.tail+text[0]).slice(-10);
+  if(!job.compact&&text===' '){
+   const match=/(?:^|=)((?:fr|rt|sum|int) )$/.exec(job.tail);
+   if(match)job.compact=job.end-match[1].length;
+  }
   if(/(?:fr|rt|sum|int)\($/.test(job.tail))job.call=true;
   if(!job.prior&&!timer&&!(job.call&&text===')')&&!/(?:;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|vv|sr|cb|xx|[a-z]{2}\()$/.test(job.tail))return;
   clearTimeout(timer);
@@ -169,7 +190,7 @@ function watch(v,ctx,load){
    if(at===pending.end+1){
     const closer=doc.getText(new v.Range(doc.positionAt(at-1),doc.positionAt(at)));
     // The inline exit handler consumes the same immutable burst.
-    if(closer==='$'&&timer)return;
+    if(closer==='$'&&(timer||pending.compact))return;
     if(/^[)\]}]$/.test(closer)||pending.closers.at(-1)?.ch===closer){
      if(pending.closers.at(-1)?.ch===closer)pending.closers.pop();
      pending.end=at;
@@ -205,11 +226,14 @@ function watch(v,ctx,load){
  // Transfer a pending expansion to the verified inline exit transaction.
  function take(editor,text,bounds){
   const job=pending;
-  if(!timer||job?.editor!==editor||job.version!==editor.document.version||
+  if(!timer&&!job?.compact||job?.editor!==editor||job.version!==editor.document.version||
      job.end!==bounds.inner_end||text[job.end]!=='$')return [];
   reset();
-  return editsFor(job,load(editor.document),text).filter(e=>e.from>=bounds.inner_start&&e.to<=job.end);
+  const state=load(editor.document);
+  const whole=compact(job,state,text);
+  if(whole)return withPrefix(job,state,text,whole);
+  return editsFor(job,state,text).filter(e=>e.from>=bounds.inner_start&&e.to<=job.end);
  }
- return {prepend,flush,take,waiting:editor=>pending?.editor===editor&&!!timer};
+ return {prepend,flush,take,ready,waiting:editor=>pending?.editor===editor&&!!timer};
 }
 module.exports={compile,plan,hits,watch};

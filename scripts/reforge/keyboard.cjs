@@ -19,7 +19,7 @@ async function connect(){
 }
 const names={Tab:['Tab',9],Escape:['Escape',27],Enter:['Enter',13],ArrowRight:['ArrowRight',39],ArrowLeft:['ArrowLeft',37],ArrowDown:['ArrowDown',40],Backspace:['Backspace',8]};
 const punctuation={'`':['Backquote',192],';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
-async function key(send,token){
+function stroke(token){
  if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
  const parts=token.split(':'),letter=parts.pop();
  const shifted='!@#$%^&*()_+{}<>~',normal='1234567890-=[],.`';
@@ -27,7 +27,10 @@ async function key(send,token){
  const raw=shifted.includes(letter)?normal[shifted.indexOf(letter)]:letter.toLowerCase();
  const [code,vk]=names[letter]||punctuation[raw]||[(/\d/.test(raw)?'Digit':'Key')+raw.toUpperCase(),raw.toUpperCase().charCodeAt(0)];
  const modifiers=(shift?8:0)|(parts.includes('ctrl')?2:0)|(parts.includes('cmd')?4:0)|(parts.includes('alt')?1:0);
- const p={key:letter,code,windowsVirtualKeyCode:vk,modifiers};
+ return {key:letter,code,windowsVirtualKeyCode:vk,modifiers};
+}
+async function key(send,token){
+ const p=stroke(token),{key:letter,modifiers}=p;
  await send('Input.dispatchKeyEvent',{...p,type:'rawKeyDown'});
  if(!(modifiers&7)&&(letter.length===1||letter==='Enter')){
   const text=letter==='Enter'?'\r':letter;
@@ -82,6 +85,8 @@ exports.run=async()=>{
    const events=[],focused=v.window.state.focused,t=performance.now();
    const tick=what=>events.push([Math.round(performance.now()-t),what,state(e).slice(-75)]);
    const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick(['edit',...ev.contentChanges.map(c=>[c.rangeOffset,c.rangeLength,c.text.slice(0,12)])]);});
+   const focus=v.window.onDidChangeWindowState(w=>tick(['focus',w.focused]));
+   const selection=v.window.onDidChangeTextEditorSelection(ev=>{if(ev.textEditor===e)tick(['caret',ev.kind]);});
    for(const token of keys){
     tick(token);
     if(token.leave){
@@ -101,13 +106,22 @@ exports.run=async()=>{
       if(token.preedit)await send('Input.imeSetComposition',{text:token.preedit,selectionStart:token.preedit.length,selectionEnd:token.preedit.length});
       else await send('Input.insertText',{text:token.text});
      }else await key(send,token);
-     if(pace)await wait(pace);
+     if(pace&&!(mode==='cold'&&token==='ctrl:/'))await wait(pace);
     }
    }
    await wait(440);
-   sub.dispose();const actual=state(e);
+   sub.dispose();focus.dispose();selection.dispose();const actual=state(e);
+   const cost=['handoff','burst'].includes(mode)?keys.filter(x=>typeof x==='string').reduce((a,k)=>{
+    const {modifiers,key}=stroke(k);
+    a.keys++;
+    if(modifiers&8)a.shift++;
+    if(modifiers&2)a.ctrl++;
+    if(key==='Tab')a.tabs++;
+    if(key===' ')a.spaces++;
+    return a;
+   },{keys:0,shift:0,ctrl:0,tabs:0,spaces:0}):undefined;
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
-   rows.push({name,pace,focused,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
+   rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
   }
   if(mode==='search'){
@@ -133,6 +147,67 @@ exports.run=async()=>{
    await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
    await label('fr',/Manual|手动/);
    await label(';m',/Manual|手动/);
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='cold'){
+   for(let i=0;i<4;i++){
+    await trial('fraction-'+i,'故 $q+x_i|$',['ctrl:/','y',80,...'+1','Tab','+','z','ArrowRight',{text:'成立'}],'故 $q+\\frac{x_i}{y+1}+z$ 成立|',35);
+   }
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='handoff'||mode==='burst'){
+   for(const pace of mode==='burst'?[5,10]:[15,30]){
+    for(let i=0;i<3;i++){
+     await trial('split-'+pace+'-'+i,'故 $q+x_i|$',['ctrl:/',...'y+1','Tab','+','z','ArrowRight',{text:'成立'}],'故 $q+\\frac{x_i}{y+1}+z$ 成立|',pace);
+     await trial('direct-'+pace+'-'+i,'$|$',[...'fr rt x y','ArrowRight',{text:'成立'}],'$\\frac{\\sqrt{x}}{y}$ 成立|',pace);
+     if(mode==='burst'){
+      await trial('compact-'+pace+'-'+i,'$|$',[...'fr rt x y','Tab','+','z'],'$\\frac{\\sqrt{x}}{y}+z|$',pace);
+      await trial('calls-'+pace+'-'+i,'$|$',[...'fr(rt(x),y)+z'],'$\\frac{\\sqrt{x}}{y}+z|$',pace);
+     }
+     await trial('fields-'+pace+'-'+i,'$|$',[...'fr','Tab',...'rt','Tab','x','Tab','y','Tab','+','z'],'$\\frac{\\sqrt{x}}{y}+z|$',pace);
+    }
+   }
+   if(mode==='burst'){
+    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+    return;
+   }
+   const end=['ArrowRight',{text:'成立'}];
+   const whole=(name,keys,body,pace=45)=>trial(name,'故|',['ctrl:m',...keys,...end],'故 $'+body+'$ 成立|',pace);
+   const body='\\frac{\\sqrt{x}}{y}';
+   const forms={calls:[...'fr(rt(x),y)'],compact:[...'fr rt x y','Tab'],fields:[...'fr','Tab',...'rt','Tab','x','Tab','y','Tab']};
+   for(const [name,keys] of Object.entries(forms)){
+    await whole('exit-'+name,keys,body);
+    await whole('continue-'+name,[...keys,'+','z'],body+'+z');
+    const rhs=name==='fields'?[...'rt','Tab','z','Tab']:name==='calls'?[...'rt(z)']:[...'rt z','Tab'];
+    await whole('equal-'+name,[...keys,'=',...rhs],body+'=\\sqrt{z}');
+   }
+   await whole('exit-auto',[...'fr rt x y'],body);
+   await whole('equal-auto',[...'fr rt x y=rt z'],body+'=\\sqrt{z}');
+   await whole('prefix-auto',[...'q=fr rt x y'],'q='+body);
+   await whole('equal-tab',[...'fr rt x y=rt z','Tab'],body+'=\\sqrt{z}');
+   await whole('sum-auto',[...'sum i=1 n 1/i'],'\\sum_{i=1}^{n} \\frac{1}{i}');
+   await whole('simple-auto',[...'fr x y'],'\\frac{x}{y}');
+   await whole('simple-shortcut',['x','ctrl:/','y','Tab'],'\\frac{x}{y}');
+   await whole('simple-calls',[...'fr(x,y)'],'\\frac{x}{y}');
+   await whole('exit-hint',[...'fr x y',{hint:'退出并展开'}],'\\frac{x}{y}');
+   await whole('prefix-symbol',[...';a=fr x y'],'\\alpha =\\frac{x}{y}');
+   await whole('paused-auto',[...'fr xsr',240,...' rt y'],'\\frac{x^{2}}{\\sqrt{y}}');
+   await whole('auto-limits',[...'int 0 1 rt x'],'\\int_{0}^{1} \\sqrt{x}');
+   await trial('ctrl-l','$|$',[...'fr rt x y','ctrl:l',{text:'成立'}],'$'+body+'$ 成立|');
+   await whole('incomplete',[...'fr rt x'],'fr rt x');
+   await whole('literal',[...'x/y'],'x/y');
+   await whole('pasted',[{text:'fr x y'}],'fr x y');
+   await trial('existing','$fr x y|$',end,'$fr x y$ 成立|');
+   await trial('undo','$|$',[...'fr rt x y','ArrowRight',250,'cmd:z'],'$fr rt x y$|');
+   await trial('reenter','$|$',[...'fr rt x y','ArrowRight',220,'ctrl:shift:l','ctrl:shift:l','+','a'],'$\\frac{\\sqrt{x}}{y+a|}$');
+   for(const pace of [25,140]){
+    await trial('nested-compact-'+pace,'$|$',[...'fr','Tab',...'rt x','Tab','y','Tab','+','z'],'$'+body+'+z|$',pace);
+    await trial('single-r-'+pace,'$|$',[...'fr','Tab','r','Tab','f','Tab','+','z'],'$\\frac{r}{f}+z|$',pace);
+   }
+   await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
+   await whole('disabled',[...'fr x y'],'fr x y');
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
