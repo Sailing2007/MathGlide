@@ -32,8 +32,40 @@ function greek(text,at,lang){
 function prepare(text,anchor,active,lang,op,fresh=false){
  if(text.length>250000||![anchor,active].every(i=>Number.isInteger(i)&&i>=0&&i<=text.length))return;
  if(op==='alter')return alter(text,anchor,active,lang);
+ if((op==='slash'||op==='fr')&&anchor===active){
+  const match=/(?:^|[$=+,\-({\[])\s*([A-Za-z0-9;]+)$/.exec(text.slice(Math.max(0,active-512),active));
+  const raw=match?.[1];
+  if(raw?.includes(';')){
+   const value=require('./greek.cjs').expand(raw);
+   if(!value)return;
+   const from=active-raw.length,end=from+value.length;
+   const wrapped=base(text.slice(0,from)+value+text.slice(active),end,end,lang,'fr');
+   if(wrapped?.from===from&&wrapped.to===end)return {...wrapped,to:active};
+   return;
+  }
+ }
+ // Ctrl+/ can consume a complete compact root as one numerator.
+ // Reuse the ordinary fraction reader to verify the exact operand and
+ // keep the result reproducible if the denominator outruns insertion.
+ if(op==='fr'&&anchor===active&&/(?:^|[$=+,\-({\[\s])rt /.test(text.slice(Math.max(0,active-512),active))){
+  const root=base(text,anchor,active,lang,'write');
+  if(root&&text.startsWith('rt ',root.from)&&root.to===active){
+   const value=require('./notation.cjs').complete(text.slice(root.from,active));
+   if(value&&!value.includes('=')&&value.startsWith('\\sqrt{')&&value===root.parts.join('')){
+    const expanded=text.slice(0,root.from)+value+text.slice(active);
+    const end=root.from+value.length;
+    const wrapped=base(expanded,end,end,lang,'fr');
+    if(wrapped?.from===root.from&&wrapped.to===end)return {...wrapped,to:active};
+   }
+  }
+ }
  if(op==='slash'){
-  if(anchor!==active||!/[a-zA-Z0-9}]/.test(text[active-1]||''))return;
+  if(anchor===active&&text[active-1]==='/'&&/[$=+,(\s{]/.test(text[active-2]||'')){
+   const probe=text.slice(0,active-1)+'fr'+text.slice(active);
+   const empty=base(probe,active+1,active+1,lang,'write');
+   if(empty?.from===active-1)return {...empty,to:active};
+  }
+  if(anchor!==active||!/[a-zA-Z0-9})\]']/.test(text[active-1]||''))return;
   // Leave pending shorthand literal until the explicit commit.
   if(base(text,anchor,active,lang,'write'))return;
   const p=base(text,anchor,active,lang,'fr');
@@ -46,7 +78,8 @@ function prepare(text,anchor,active,lang,op,fresh=false){
    const empty=base(probe,active,active,lang,'write');
    if(empty?.from===active-2)return empty;
   }
-  if(text.slice(Math.max(0,active-512),active).split(/[{}$\n]/).at(-1).includes(';;'))return greek(text,active,lang);
+  const line=text.slice(Math.max(0,active-512),active).split(/[$\n]/).at(-1);
+  if(line.includes(';;')&&!/(?:^|[=(\[+,\-\s])(?:fr|rt|sum|int|pm) /.test(line))return greek(text,active,lang);
   const p=base(text,anchor,active,lang,'write');
   if(op==='tab'&&p){
    const s=text.slice(p.from,p.to);

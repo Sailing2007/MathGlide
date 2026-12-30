@@ -27,16 +27,16 @@ function create(v,ctx,show=()=>{}){
    if(!p||p.doc!==e.document||!e.contentChanges.length)return;
    const [d]=e.contentChanges;
    if(e.reason||e.contentChanges.length!==1||d.rangeLength||p.doc.version!==p.version+1||
-      d.rangeOffset!==p.split+p.tail.length||!/^[A-Za-z0-9+.-]$/.test(d.text)||p.tail.length>=64)return reset();
+      d.rangeOffset!==p.split+p.tail.length||!/^[A-Za-z0-9;+.-]$/.test(d.text)||p.tail.length>=64)return reset();
    p.tail+=d.text;p.version++;
   }),{dispose:reset});
- function run(op,commit){
+ function run(op,commit,wrapper){
   reset();
   const editor=v.window.activeTextEditor;
   if(!editor.selection.isEmpty)return commit();
   const doc=editor.document,split=doc.offsetAt(editor.selection.active),source=doc.getText();
   if(source[split]!=='$'||source[split+1]==='$'||source[split-1]==='$')return commit();
-  const p=pending={editor,doc,source,split,last:split,op,lang:doc.languageId,tail:'',version:doc.version};
+  const p=pending={editor,doc,source,split,last:split,op,wrapper,lang:doc.languageId,tail:'',version:doc.version};
   p.done=commit().then(async result=>{
    p.result=result;
    // The version refusal and the document delta travel separately. Keep
@@ -60,10 +60,11 @@ function create(v,ctx,show=()=>{}){
    if(language!==lang||end!==at||text.length>250000||text[at]!=='$'||
       text.slice(0,at)!==source.slice(0,split)+tail)return;
    const before=text.slice(0,split)+text.slice(at);
-   const original=prepare(before,split,split,lang,op);
+   const original=p.wrapper??prepare(before,split,split,lang,op);
    if(!original||original.from>=split||original.to!==split||
       original.parts.filter(x=>x===null).length!==1)return;
-   return {from:original.from,to:at,parts:original.parts.map(x=>x===null?tail:x)};
+   const value=tail.replace(/;{1,2}[A-Za-z](?:j?\d+)?[A-Za-z]*/g,code=>require('./greek.cjs').expand(code)??code);
+   return {from:original.from,to:at,parts:original.parts.map(x=>x===null?value:x)};
   }
   // Freeze the denominator on Tab, before awaiting insertSnippet. The
   // transaction observes subsequent input from this exact boundary.

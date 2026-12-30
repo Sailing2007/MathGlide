@@ -232,8 +232,8 @@ function expandTyped(prefix,input,suffix,lang='markdown'){
 for(const [code,value] of auto){
     const entry=catalogItems.find(e=>e.label===code);
     strict.equal(usageRow(entry,code).copy,code);
-    const [input,expected]=({
-        vv:['Bvv','\\boldsymbol{B}'],sr:['xsr','x^{2}'],cb:['ycb','y^{3}'],
+    const [input,expected]=symbols.accents.has(code)?['B'+code,value.slice(0,-1)+'B}']:({
+        sr:['xsr','x^{2}'],cb:['ycb','y^{3}'],
         nabla:['nabla**','\\nabla \\cdot '],xx:['nablaxx','\\nabla \\times ']
     })[code]??(/^[a-z]+$/.test(code)?[code+'(x)',value.trim()+'(x)']:[code+'B',value+'B']);
     for(const lang of ['markdown','quarto','latex']){
@@ -243,6 +243,35 @@ for(const [code,value] of auto){
         for(const [prefix,suffix] of [['plain ',''],['$\\text{','}$'],['$\\ce{','}$'],['$\\operatorname{','}$']])
             strict.equal(expandTyped(prefix,input,suffix,lang),prefix+input+suffix,lang+' protected '+code);
     }
+}
+for(const [code,value] of auto){
+    if(!code.startsWith(';'))continue;
+    const greek=require('../src/reforge/greek.cjs');
+    strict.equal(greek.expand(code),value.trimEnd());
+    for(const lang of ['markdown','quarto','latex']){
+        for(const raw of [code+'0I',code+'j0I']){
+            const latex=value.trimEnd()+'_{0}I';
+            strict.equal(expandTyped('$',raw,'$',lang),'$'+latex+'$');
+            const line='$'+raw+'$',end=line.length-1;
+            const wrapped=symbols.fraction(line,end,lang,'slash',symbols.plan(line,lang,auto,symbols.hits(line,1,end)));
+            strict.equal(wrapped?.parts.join(''),'\\frac{'+latex+'}{}',raw);
+            strict.equal(require('../src/reforge/notation.cjs').complete('fr '+raw+' 2;pr'),'\\frac{'+latex+'}{2\\pi r}');
+        }
+    }
+    const text='$fr '+code+'0I 2;pr$';
+    const change=require('../src/reforge/core.cjs').prepare(text,text.length-1,text.length-1,'markdown','tab');
+    strict.equal(change?.parts.join(''),'\\frac{'+value.trimEnd()+'_{0}I}{2\\pi r}',code);
+}
+for(const code of symbols.accents){
+    const value=auto.get(code);
+    strict(value?.endsWith('{}'),code);
+    strict.equal(expandTyped('$',';a'+code,'$'),'$'+value.slice(0,-1)+'\\alpha}$',code);
+    strict.equal(expandTyped('$','xy'+code,'$'),'$xy'+code+'$',code);
+}
+for(const [raw,expected] of [[';a+;b','\\alpha +\\frac{\\beta}{}'],['xsr','\\frac{x^{2}}{}'],['Bvv','\\frac{\\boldsymbol{B}}{}'],['x12','\\frac{x_{12}}{}']]){
+    const text='$'+raw+'$',at=text.length-1;
+    const change=symbols.fraction(text,at,'markdown','slash',symbols.plan(text,'markdown',auto,symbols.hits(text,1,at)));
+    strict.equal(change?.parts.join(''),expected,raw);
 }
 console.log('Automatic symbol codes',auto.size);
 

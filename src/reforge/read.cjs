@@ -2,8 +2,10 @@
 const {scanContext}=require('./context.cjs');
 const {names:layouts}=require('./layout.cjs');
 const roles=new Map([['frac',['num','den']],['tfrac',['num','den']],['dfrac',['num','den']],
- ['sqrt',['radicand']],['binom',['top','bottom']],['vec',['vector']],['hat',['accent']],['overline',['bar']]]);
+ ['sqrt',['radicand']],['binom',['top','bottom']],['boldsymbol',['vector']],['vec',['vector']],['hat',['accent']],['overline',['bar']]]);
+for(const accent of ['ddot','tilde','widehat','widetilde'])roles.set(accent,['accent']);
 const symbols=new Set(('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau phi psi chi omega Delta Gamma Omega Sigma Phi Pi Theta partial nabla infty sum prod int lim sin cos tan log ln exp cdot times pm le ge').split(' '));
+for(const name of require('./greek.cjs').names)symbols.add(name);
 const gapRoles=new Set(['num','den','radicand','top','bottom']);
 const pairs=new Map([['(',')'],['[',']'],['\\left(','\\right)'],['\\left[','\\right]']]);
 for(const [left,right] of [['|','|'],['\\{','\\}'],['\\langle','\\rangle'],['\\lVert','\\rVert'],
@@ -102,6 +104,8 @@ function read(text,at,lang='markdown'){
  }
  function atom(level){
   const a=base(level);
+  // TeX primes belong to the preceding atom. Keep their original spelling.
+  while(i<end&&text[i]==="'")i++;
   while(i<end&&['_','^'].includes(text[i])){
    const side=text[i++];
    if(a.scripts.some(f=>f.role===side))fail();

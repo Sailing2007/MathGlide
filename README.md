@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.8** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.9** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -31,7 +31,16 @@ Open a Markdown file and type `Let ` with a trailing space.
 Let $\frac{x_{i}^{2}}{\sqrt{y_{j}}}+z$.
 ```
 
-Prefer to build a fraction as you go? Type `x`, press **Ctrl+/**, type `y+1` and press **Tab**. Continue with `+z` to get `\frac{x}{y+1}+z`. A plain slash stays literal by default.
+Prefer to build a fraction as you go? Type `x`, press **Ctrl+/**, type `y+1` and press **Tab**. Continue with `+z` to get `\frac{x}{y+1}+z`. With the built-in snippets, `x/y` followed by **Tab** also works. Use **Alt+/** for a literal slash or disable `ultraSnips.autoFraction.enabled`.
+
+### From a fraction back to prose
+
+Type `;m0I/2;pr` in inline math and press **Tab** to finish the denominator. The result is `\frac{\mu_{0}I}{2\pi r}`. Press **Tab** again at the closing `$` to return to prose.
+
+- Alternatively, type `fr ;mj0I 2;pr` and press **Tab**. The numeric index ends at `0`. To include `I` in the index, write `;mj{0I}`.
+- Append `hat`, `bar`, `ddot`, `avec` or `vv` to one letter. For example, `xhat` gives `\hat{x}` and `;avv` gives `\boldsymbol{\alpha}`.
+- `x12` becomes `x_{12}` automatically. Type primes directly. After `f'(x)`, pressing `/` uses the entire derivative as the numerator. Both `sq(x)` and `rt(x)` produce a square root. Plain `sq` followed by **Tab** still gives `\square`.
+- For a square root in the numerator, type `rt x` and press **Ctrl+/** to start the denominator.
 
 ## Shorthand
 
@@ -46,7 +55,7 @@ Use spaces to separate arguments. Press **Tab** to expand.
 | `int 0 1 dt/1+t^2` | `\int_{0}^{1} \frac{dt}{1+t^2}` |
 | `pm a b c d` | `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` |
 
-Run **MathGlide: Find snippet** from the Command Palette to search by name. For an empty fraction, use `//` and **Tab**. Move between fields with **Tab** and **Shift+Tab**. Tab also expands common codes inside fields. Press **Ctrl+;** to request expansion explicitly, including when the suggestion list is visible.
+Run **MathGlide: Find snippet** from the Command Palette to search by name. For an empty fraction, type `//` to start in the numerator. Move between fields with **Tab** and **Shift+Tab**. Tab also expands common codes inside fields. Press **Ctrl+;** to request expansion explicitly, including when the suggestion list is visible.
 
 ### Write a derivation across rows
 
@@ -102,7 +111,7 @@ Keep typing through operators and function calls. In an active snippet, **Tab** 
 | `(x+y)cb` | `(x+y)^{3}` |
 | `(nablaxxBvv)**Svv` | `(\nabla \times \boldsymbol{B})\cdot \boldsymbol{S}` |
 
-The opening parenthesis triggers functions such as `sin`, `log` and `exp`. Search shows **Auto**, the required context, or **Manual**. With the built-in snippets, typing `**` in math gives `\cdot`. Greek codes such as `;m` and `;;f` give `\mu` and `\varphi`. Undo once to restore the original input. Pasted strings and unfinished calls such as `fr ;m x` stay literal. Turn off `ultraSnips.autoSymbols` to expand everything manually.
+The opening parenthesis triggers functions such as `sin`, `log` and `exp`. Search shows **Auto**, the required context, or **Manual**. With the built-in snippets, typing `**` in math gives `\cdot`. Greek codes such as `;m` and `;;f` give `\mu` and `\varphi`. Undo once to restore the original input. Pasted strings stay literal. Inside a pending argument, a Greek command may temporarily end in `{}` to separate it from the next letter. Turn off `ultraSnips.autoSymbols` to disable automatic symbols and parenthesized calls.
 
 Type `Bvv**Svv` straight through to get `\boldsymbol{B}\cdot \boldsymbol{S}`. The `vv` suffix expands after a single letter. On its own, `vv` followed by **Tab** opens an empty vector field.
 
@@ -115,6 +124,8 @@ oint   S   Bvv**dvec   S
 This produces `\oint_{S} \boldsymbol{B}\cdot \mathrm{d}\boldsymbol{S}`.
 
 ### Return to a matrix or piecewise function
+
+In an empty `bmatrix`, press **a Tab b Enter c Tab d Shift+Enter** to write two rows and leave the matrix. Outside an active snippet, **Tab** at a cell end prefers existing cells. At the end of the first row or a shorter new row, it adds `&`. **Enter** starts a row and **Shift+Enter** leaves the environment.
 
 In display math, type `mat2x3` and press **Tab** for two rows and three columns. Use `pmat2` for a square matrix in parentheses, `det2` for a determinant, `cases2` for a piecewise function and `align2` for two equations. Type `mat2` or `cases2` on the right of an equation and press **Tab** to nest it.
 

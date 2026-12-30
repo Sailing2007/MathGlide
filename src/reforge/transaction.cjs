@@ -1,14 +1,14 @@
 'use strict';
 // R02–03, R11. A plan is tied to the original editor and selection. Unknown outcomes never authorize a second edit.
 const {prepare,rewrite}=require('./core.cjs');
-function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prepend){
+function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prepend,wrapper){
  const editor=v.window.activeTextEditor;
  if(!editor||editor.selections.length!==1)return;
  const doc=editor.document,{version,languageId}=doc,text=doc.getText();
  const [anchor,active]=[editor.selection.anchor,editor.selection.active].map(p=>doc.offsetAt(p));
  const plan=(source,end)=>{
   if(op==='tab'&&item)return item(source,end,languageId);
-  const basic=prepare(source,anchor,end,languageId,op,ticket?.editor===editor&&ticket.doc===doc&&ticket.version===version&&ticket.at===end);
+  const basic=wrapper?{...wrapper}:prepare(source,anchor,end,languageId,op,ticket?.editor===editor&&ticket.doc===doc&&ticket.version===version&&ticket.at===end);
   return basic&&library?.resolve?library.resolve(basic,source,anchor,end,op):basic;
  };
  const change=op==='menu'?rewrite(text,anchor,active,languageId,item):
@@ -70,7 +70,12 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     if(opening){
      // One refused empty template. Only observed literal keys may move
      // before its first stop. No search, inferred split or selection edit.
-     if(!math)await new Promise(resolve=>setTimeout(resolve,4));
+     // Refusal, document change and caret updates cross independently.
+     // Stop waiting as soon as the first verified append is visible.
+     for(let n=0;n<6&&!invalid&&valid()&&live();n++){
+      if(math&&doc.offsetAt(editor.selection.active)===active+math.length)break;
+      await new Promise(resolve=>setTimeout(resolve,4));
+     }
      if(!math||invalid||!valid()||!live()||doc.version!==revision||editor.selections.length!==1||
         !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==active+math.length||
         doc.getText()!==text.slice(0,active)+math+text.slice(active))return 'unknown';

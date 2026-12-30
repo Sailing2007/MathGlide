@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -505,6 +505,16 @@
         "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && ultraSnips.reforge.math && ultraSnips.reforge.cellEnd && !editorHasSelection && !inSnippetMode && !editorTabMovesFocus && !inlineSuggestionVisible && !inlineEditIsVisible && !tabShouldAcceptInlineEdit && !tabShouldJumpToInlineEdit"
       },
       {
+        "key": "enter",
+        "command": "ultraSnips.reforge.matrixNewline",
+        "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && ultraSnips.reforge.math && ultraSnips.reforge.gridEnd && !editorHasSelection && !inSnippetMode && !editorTabMovesFocus && !inlineSuggestionVisible && !inlineEditIsVisible && !tabShouldAcceptInlineEdit && !tabShouldJumpToInlineEdit"
+      },
+      {
+        "key": "shift+enter",
+        "command": "ultraSnips.reforge.matrixExit",
+        "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && ultraSnips.reforge.math && ultraSnips.reforge.gridEnd && !editorHasSelection && !inSnippetMode && !editorTabMovesFocus && !inlineSuggestionVisible && !inlineEditIsVisible && !tabShouldAcceptInlineEdit && !tabShouldJumpToInlineEdit"
+      },
+      {
         "key": "tab",
         "command": "ultraSnips.reforge.tab",
         "args": {
@@ -690,8 +700,7 @@
           "default": true,
           "scope": "resource",
           "order": 30,
-          "markdownDescription": "%ultraSnips.autoFraction.enabledHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.autoFraction.enabledHelp%"
         },
         "ultraSnips.autoFraction.symbol": {
           "type": "string",
@@ -742,8 +751,7 @@
           "default": true,
           "scope": "resource",
           "order": 40,
-          "markdownDescription": "%ultraSnips.matrixShortcuts.enabledHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.matrixShortcuts.enabledHelp%"
         },
         "ultraSnips.matrixShortcuts.environments": {
           "type": "array",
@@ -760,12 +768,15 @@
             "vmatrix",
             "Vmatrix",
             "array",
+            "aligned",
+            "gathered",
+            "split",
+            "smallmatrix",
             "matrix"
           ],
           "scope": "resource",
           "order": 41,
-          "markdownDescription": "%ultraSnips.matrixShortcuts.environmentsHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.matrixShortcuts.environmentsHelp%"
         },
         "ultraSnips.matrixShortcuts.macros": {
           "type": "array",
@@ -785,8 +796,7 @@
           "default": true,
           "scope": "resource",
           "order": 50,
-          "markdownDescription": "%ultraSnips.tabOut.enabledHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.tabOut.enabledHelp%"
         },
         "ultraSnips.tabOut.closingSymbols": {
           "type": "array",
@@ -809,8 +819,7 @@
           ],
           "scope": "resource",
           "order": 51,
-          "markdownDescription": "%ultraSnips.tabOut.closingSymbolsHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.tabOut.closingSymbolsHelp%"
         },
         "ultraSnips.tabOut.exitEquationOnlyAtEndOfLine": {
           "type": "boolean",

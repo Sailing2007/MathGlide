@@ -9,9 +9,12 @@ const en=!vscode.env.language.toLowerCase().startsWith("zh");
 const ui=(zh:string,translation:string)=>en?translation:zh;
 
 function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
+	if(code==="'"){return ui("原生导数记号","Native prime");}
+	if(code==="/"||code==="//"){return ui("直接输入","Type directly");}
+	if(code==="sq(x)"){return ui("闭合括号自动展开","Auto on closing parenthesis");}
 	if(auto&&["fr","rt","sum","int"].includes(code)){return ui("自动 · (参数) 或行内填完退出 · Tab","Auto · (args) or exit filled inline math · Tab");}
 	if(!auto?.has(code)){return ui("手动 · Tab","Manual · Tab");}
-	if(code==="vv"){return ui("单字母后自动 · 单独按 Tab","Auto after one letter · Tab alone");}
+	if(auto.get(code)?.endsWith("{}")){return ui("单字母后自动 · 单独按 Tab","Auto after one letter · Tab alone");}
 	if(code==="sr"||code==="cb"){return ui("变量、数字或右括号后自动","Auto after a variable, number or closing bracket");}
 	if(code==="nabla"){return ui("接 xx 或 ** 自动","Auto before xx or **");}
 	if(code==="xx"){return ui("接在 nabla 或向量后自动","Auto after nabla or a bold vector");}

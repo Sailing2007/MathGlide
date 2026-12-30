@@ -117,6 +117,11 @@ function choices(text,anchor,active,lang='markdown',back){
  return out.map(x=>decorate(text,t,x));
 }
 function move(key,title,p){return {key,title,a:p,b:p,kind:'移动'};}
+function inlineExit(c,at){
+ const b=c.mathBounds;
+ if(c.kind==='inlineMath'&&b?.closed&&at===b.inner_end&&b.inner_start<at&&
+    !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)return b.outer_end;
+}
 function jump(s,key,cycle=false){
  const {text,active,anchor,lang,items,prev}=s;
  if(active!==anchor||text.length>250000)return;
@@ -138,9 +143,8 @@ function jump(s,key,cycle=false){
   if(field?.closed&&field.inner_end===active&&['text','operatorname'].includes(field.name)&&
      b?.closed&&field.outer_end<=b.inner_end&&!c.comment&&!c.inlineCode&&!c.codeBlock&&text[active]==='}')
    return move('l','退出文字参数',field.outer_end);
-  if(c.kind==='inlineMath'&&b?.closed&&active===b.inner_end&&b.inner_start<active&&
-     !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)
-   return move('l','回到正文',b.outer_end);
+  const end=inlineExit(c,active);
+  if(end!==undefined)return move('l','回到正文',end);
  }
  const layout=layoutAt(text,active,lang,key);
  if(s.routes&&(key==='l'||key==='backward')){
@@ -236,4 +240,4 @@ function validate(text,a,b,lang,item){
  const after=scope(text.slice(0,from)+insert+text.slice(to),item.b,lang)?.tree;
  return !!after&&after.from===before.from&&after.to===before.to+insert.length-(to-from);
 }
-module.exports={canResume,scope,preview,choices,validate,jump,holes,marker};
+module.exports={inlineExit,canResume,scope,preview,choices,validate,jump,holes,marker};

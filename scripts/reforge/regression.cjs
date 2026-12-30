@@ -1,7 +1,7 @@
 const v=require('vscode'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const cmd=v.commands.executeCommand,cases=require('./cases.json');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-let api,menuKeys;
+let api,menuKeys,historyKeys;
 const keys={
  '回':['jumpToPrevSnippetPlaceholder',2],'进':['ultraSnips.reforge.advance',2],'空':['ultraSnips.reforge.hole',2],'↷':['redo',3],
 
@@ -49,6 +49,19 @@ async function key(c){
   }finally{if(api.menu)session.picker.hide();}
  }
  const spec=keys[c];
+ // Send the workbench shortcut to this test window. A global undo
+ // command may have no focused editor when the window is in the background.
+ if(c==='↶'||c==='↷'){
+  const doc=v.window.activeTextEditor.document,version=doc.version;
+  await cmd('workbench.action.focusActiveEditorGroup');
+  await delay(220);
+  const focus=await historyKeys.focus();
+  await historyKeys.press(c==='↷');
+  for(let n=0;n<40&&doc.version===version;n++)await delay(10);
+  await delay(30);
+  if(doc.version===version)throw Error('History event missing '+JSON.stringify([focus,await historyKeys.focus(),doc.fileName]));
+  return;
+ }
  if(!spec&&!v.window.state.focused)await cmd('workbench.action.focusActiveEditorGroup');
  const status=spec?await cmd(spec[0],...spec.slice(2)):await cmd('type',{text:c});
  return status;
@@ -187,8 +200,10 @@ exports.run=async()=>{
    await cmd('workbench.action.revertAndCloseActiveEditor');
   }
   const e=await open('$x|$');
-  await cmd('ultraSnips.reforge.toggle');await cmd('ultraSnips.reforge.slash');
+  await cmd('ultraSnips.reforge.slash');
   assert.equal(state(e).marked,'$\\frac{x}{|}$');
+  await cmd('ultraSnips.reforge.toggle');await cmd('ultraSnips.reforge.slash');
+  assert.equal(state(e).marked,'$\\frac{x}{/|}$');
   await cmd('ultraSnips.reforge.toggle');guards.push('toggle');
   await cmd('workbench.action.revertAndCloseActiveEditor');
  }
@@ -196,6 +211,7 @@ exports.run=async()=>{
 };
 const execute=exports.run;
 exports.run=async()=>{
- try{await execute();}
+ try{historyKeys=await require('./keyboard.cjs').historyKeys();await execute();}
  catch(e){fs.writeFileSync(path.join(process.env.LAB_DIR,'failure.txt'),String(e.stack));throw e;}
+ finally{historyKeys?.close();}
 };

@@ -34,7 +34,7 @@ for(const mode of modes){
   const env={...process.env,LAB_DIR:tmp,LAB_MODE:mode,LAB_IDS:JSON.stringify(ids)};
   if(mode==='regression')Object.assign(env,{GLIDE_RESULTS:path.join(tmp,'result.json')});
   delete env.ELECTRON_RUN_AS_NODE;
-  const result=cp.spawnSync(bin,[...base,'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--extensionDevelopmentPath='+harness,'--extensionTestsPath='+path.resolve(mode==='regression'?'regression.cjs':'keyboard.cjs')],{env,encoding:'utf8',maxBuffer:8e6,timeout:155000});
+  const result=cp.spawnSync(bin,[...base,'--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--extensionDevelopmentPath='+harness,'--extensionTestsPath='+path.resolve(mode==='regression'?'regression.cjs':'keyboard.cjs')],{env,encoding:'utf8',maxBuffer:8e6,timeout:300000});
   if(result.status!==0||!fs.existsSync(path.join(tmp,'result.json'))){
    if(fs.existsSync(path.join(tmp,'failure.txt')))console.log(fs.readFileSync(path.join(tmp,'failure.txt'),'utf8'));
    console.log(mode,result.status,result.error?.message,(result.stderr+result.stdout).split('\n').filter(line=>!line.includes('ChatModelSelection')).slice(-38).join('\n').slice(-3000));process.exitCode=1;continue;

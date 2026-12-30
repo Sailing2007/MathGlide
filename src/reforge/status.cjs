@@ -51,7 +51,7 @@ function shorthand(head,frame,map=parameterLabels){
   const current=frame(head);
   if(current&&!forms.has(current.code))return guide(current.code,current.index);
  }
- const raw=head.split(/[{}\n&]/).at(-1).trimStart();
+ const raw=require('./greek.cjs').normalize(head).split(/[{}\n&]/).at(-1).trimStart();
  const first=/(?:^|[+=(,\-]) *(fr|rt|sum|int|pm)(?= |$)/.exec(raw);
  if(!first)return '';
  const words=raw.slice(first.index+first[0].length-first[1].length).split(' ');

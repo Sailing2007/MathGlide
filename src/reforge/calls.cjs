@@ -2,7 +2,7 @@
 const {forms}=require('./notation.cjs');
 const {scanContext}=require('./context.cjs');
 const pairs={'(':')','[':']','{':'}'};
-const name=/(?<![A-Za-z0-9_\\;])(fr|rt|sum|int)$/;
+const name=/(?<![A-Za-z0-9_\\;])(fr|rt|sq|sum|int)$/;
 
 // Read only the observed keystrokes. A native auto-paired ')' to the
 // right of the caret is not a completed argument. Keep nested edits
@@ -15,7 +15,8 @@ function scan(text,start,end){
   if(ch==='\\'){i++;continue;}
   if(pairs[ch]){
    if(stack.length>=48)return {roots};
-   const code=ch==='('&&name.exec(text.slice(Math.max(0,i-4),i))?.[1];
+   const alias=ch==='('&&name.exec(text.slice(Math.max(0,i-4),i))?.[1];
+   const code=alias==='sq'?'rt':alias;
    const item={close:pairs[ch]};
    if(code&&i-code.length>=start){
     const from=i-code.length;

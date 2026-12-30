@@ -15,7 +15,7 @@ const {scanContext}=require('./context.cjs');
 const {showCatalog}=require('../editor/picker.ts');
 const {catalog}=require('../core/catalog.ts');
 
-function create(ctx,status,refresh){
+function create(ctx,status,refresh,slash){
  const log=v.window.createOutputChannel('MathGlide');
  const repo=new SnippetRepository(log);
  let active;
@@ -25,6 +25,11 @@ function create(ctx,status,refresh){
   const custom=v.workspace.isTrusted&&!!(config.snippets.source.trim()||config.snippets.files.some(x=>x.trim()));
   const state=active={doc,config,custom};
   if(!config.enabled||!config.snippets.enabled)return state;
+  const options=v.workspace.getConfiguration('ultraSnips',doc);
+  if(!custom&&options.get('matrixShortcuts.enabled'))
+   state.grids=new Set(options.get('matrixShortcuts.environments'));
+  if(!custom&&options.get('tabOut.enabled'))
+   state.closing=new Set(options.get('tabOut.closingSymbols'));
   state.ready=repo.get(doc,config).then(bundle=>{
    if(repo.isCurrent(bundle)){
     state.bundle=bundle;
@@ -141,6 +146,9 @@ function create(ctx,status,refresh){
   if(!state.custom){
    for(const [label,description,preview,sample] of [
     ['fr','分式 / Fraction','\\frac{□}{□}','fr x y'],
+    ...(slash()?[['/','斜线分式 / Auto fraction','\\frac{x}{□}','x/'],['//','空分式 / Empty fraction','\\frac{□}{□}','//']]:[]),
+    ["'","导数 / Prime","f'(x)","f'(x)"],
+    ...(state.auto?[['sq(x)','平方根 / Square root','\\sqrt{x}','sq(x)']]:[]),
     ['rt','根号 / Square root','\\sqrt{□}','rt x']
    ])entries.push({label,description,preview,examples:[sample],group:'公式结构/分式与根式',terms:description,aliases:[]});
   }
@@ -157,7 +165,7 @@ function create(ctx,status,refresh){
  for(const [name,command] of Object.entries(aliases))register(name,()=>v.commands.executeCommand('ultraSnips.reforge.'+command));
  for(const {command} of ctx.extension.packageJSON.contributes.commands){
   const name=command.slice('ultraSnips.'.length);
-  if(name.startsWith('reforge.')||name in aliases||['find','reloadSnippets','openSettings','toggleEnabled'].includes(name))continue;
+  if(name.startsWith('reforge.')||name in aliases||['matrixCell','matrixNewline','matrixExit','find','reloadSnippets','openSettings','toggleEnabled'].includes(name))continue;
   register(name,()=>v.window.showInformationMessage(v.env.language.startsWith('zh')?
    'MathGlide 2 已停用该命令。请在命令面板搜索 MathGlide。':
    'This command was retired in MathGlide 2. Search the Command Palette for MathGlide.'));

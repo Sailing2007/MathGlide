@@ -18,7 +18,7 @@ async function connect(){
  return {send,close:()=>ws.close()};
 }
 const names={Tab:['Tab',9],Escape:['Escape',27],Enter:['Enter',13],ArrowRight:['ArrowRight',39],ArrowLeft:['ArrowLeft',37],ArrowDown:['ArrowDown',40],Backspace:['Backspace',8]};
-const punctuation={'`':['Backquote',192],';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
+const punctuation={"'":['Quote',222],'`':['Backquote',192],';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
 function stroke(token){
  if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
  const parts=token.split(':'),letter=parts.pop();
@@ -38,6 +38,12 @@ async function key(send,token){
  }
  await send('Input.dispatchKeyEvent',{...p,type:'keyUp'});
 }
+exports.historyKeys=async()=>{
+ const wire=await connect();
+ await wire.send('Page.bringToFront',{});
+ const mod=process.platform==='darwin'?'cmd:':'ctrl:';
+ return {close:wire.close,focus:async()=> (await wire.send('Runtime.evaluate',{expression:"[document.activeElement?.className,document.querySelector('.monaco-dialog-box')?.textContent?.slice(0,140),document.querySelector('.quick-input-widget')?.offsetWidth]",returnByValue:true})).result.value,press:redo=>key(wire.send,mod+(redo?'shift:z':'z'))};
+};
 const rows=[],extensions={};
 let seq=0;
 function state(e){
@@ -111,7 +117,7 @@ exports.run=async()=>{
    }
    await wait(440);
    sub.dispose();focus.dispose();selection.dispose();const actual=state(e);
-   const cost=['handoff','burst'].includes(mode)?keys.filter(x=>typeof x==='string').reduce((a,k)=>{
+   const cost=['handoff','burst','compose'].includes(mode)?keys.filter(x=>typeof x==='string').reduce((a,k)=>{
     const {modifiers,key}=stroke(k);
     a.keys++;
     if(modifiers&8)a.shift++;
@@ -142,11 +148,98 @@ exports.run=async()=>{
    await label('sin',/before \(|接 \(/);
    await label('xx',/nabla/);
    for(const code of ['fr','rt','sum','int'])await label(code,/Auto|自动/);
+   await label('/',/directly|直接/);
+   await label('sq',/Manual|手动/);
+   await label('sq(x)',/Auto|自动/);
    await label('oint',/Manual|手动/);
    await label('mk',/Manual|手动/);
    await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
    await label('fr',/Manual|手动/);
    await label(';m',/Manual|手动/);
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='writing'){
+   const copies='$x_1/y_1+@2 3|$';
+   await trial('copies-undo',copies,['ctrl:;',220,'cmd:z'],copies);
+   await trial('copies-redo',copies,['ctrl:;',220,'cmd:z',220,'cmd:shift:z'],'$\\frac{x_1}{y_1}+\\frac{x_2}{y_2}+\\frac{x_3}{y_3}|$');
+   const grid=(s,after='')=>'$$\n\\begin{bmatrix}\n'+s+'\n\\end{bmatrix}'+after+'\n$$';
+   const row=' \\\\\n';
+   await trial('accent','$|$',[...'xhat+ybar+qddot+Bavec+;avv'],'$\\hat{x}+\\overline{y}+\\ddot{q}+\\vec{B}+\\boldsymbol{\\alpha}|$');
+   await trial('accent-pause','$|$',[...';a',260,...'vv+z'],'$\\boldsymbol{\\alpha}+z|$');
+   await trial('accent-undo','$|$',[...'xhat',260,'cmd:z'],'$xhat|$');
+   await trial('slash-power','$|$',[...'xsr/y','Tab','+','z'],'$\\frac{x^{2}}{y}+z|$');
+   await trial('slash-greek','$|$',[...';a+;b/y','Tab','+','z'],'$\\alpha +\\frac{\\beta}{y}+z|$');
+   await trial('slash-after-pause','$|$',[...';m',260,...'/y','Tab','+','z'],'$\\frac{\\mu}{y}+z|$');
+   await trial('sqrt-call','$|$',[...'sq(x12)+z'],'$\\sqrt{x_{12}}+z|$');
+   await trial('square','$|$',[...'sq','Tab','+','y'],'$\\square +y|$');
+   await trial('grow',grid('|'),['a','Tab','b','Enter','c','Tab','d','shift:Enter','+','z'],grid('a & b'+row+'c & d','+z|'));
+   await trial('grow-undo',grid('a|'),['Tab',250,'cmd:z'],grid('a|'));
+   await trial('resume',grid('a| & b'+row+'c & d'),['Tab','Tab','Tab','Tab','+','z'],grid('a & b'+row+'c & d','+z|'));
+   await trial('tab-pair','$f([x|])$',['Tab','+','y','Tab','+','z'],'$f([x]+y)+z|$');
+   await trial('tab-sized','$\\left(x|\\right)$',['Tab','+','z'],'$\\left(x\\right)+z|$');
+   await trial('tab-pair-prose','$f(n|)$',['Tab','Tab',{text:'且为'}],'$f(n)$ 且为|');
+   await trial('subscripts','$|$',[...'x12+y3I+;m0I+;p2r'],'$x_{12}+y_{3}I+\\mu_{0}I+\\pi_{2}r|$');
+   await trial('slow-scripts','$|$',[...'x12+;m01I'],'$x_{12}+\\mu_{01}I|$',170);
+   await trial('script-undo','$|$',[...'x1',270,'cmd:z'],'$x1|$');
+   await trial('script-undo-step','$|$',[...'x1',270,'2',270,'cmd:z'],'$x_{1}2|$');
+   await trial('native-scripts','$|$',[...'x^2+v_2+abc123+\\log2'],'$x^2+v_2+abc123+\\log2|$');
+   await trial('sum-ratio','$|$',[...'sum i=1 n aji/bji','Tab'],'$\\sum_{i=1}^{n} \\frac{a_{i}}{b_{i}}|$');
+   await trial('integral','$|$',[...'int 0 1 dt/1+t^2','Tab'],'$\\int_{0}^{1} \\frac{dt}{1+t^2}|$');
+   await trial('fraction-prime',"$f''|$",['/','x','Tab'],"$\\frac{f''}{x}|$");
+   await trial('direct-undo','$|$',[...';m0I/2;pr',300,'cmd:z'],'$\\frac{\\mu_{0}I}{2;pr|}$');
+   await trial('direct-pause','$|$',[...';m',250,...'0I/2;p',250,'r','Tab','+','z'],'$\\frac{\\mu_{0}I}{2\\pi r}+z|$');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='suite'){
+   const lhs='\\boldsymbol{B}(r)=',rhs='\\frac{\\mu_{0}I}{2\\pi r}';
+   const line=s=>'$'+lhs+s+'$';
+   const align=s=>'$$\n\\begin{aligned}\n'+lhs.replace('=',' &= ')+s+' \\\\\n&= z\n\\end{aligned}\n$$';
+   const words='设单位长度上绕组匝数为 ',han={text:'且为'};
+   for(const pace of [20,145]){
+    await trial('direct-'+pace,line('|'),[...';m0I/2;pr','Tab','+','z'],line(rhs+'+z|'),pace);
+    await trial('empty-'+pace,'$|$',[...'//x','Tab','y','Tab','+','z'],'$\\frac{x}{y}+z|$',pace);
+    await trial('field-'+pace,line('|'),[...'fr ;mj0I 2;pr','Tab','+','z'],line(rhs+'+z|'),pace);
+    await trial('auto-'+pace,line('|'),[...'fr ;m0I 2;pr','ArrowRight',han],line(rhs)+' 且为|',pace);
+    await trial('grid-'+pace,align('|'),[...'fr ;mj0I 2;pr','Tab'],align(rhs+'|'),pace);
+    await trial('turns-'+pace,words+'$|$',['n','Tab',han],words+'$n$ 且为|',pace);
+    await trial('slash-'+pace,'$|$',['x','/','y','Tab','+','z'],'$\\frac{x}{y}+z|$',pace);
+   }
+   await trial('full', '$|$',[...'\\boldsymbol{B}(r)=fr ;mj0I 2;pr','Tab','Tab',han],line(rhs)+' 且为|');
+   await trial('pause',line('|'),[...'fr ;m',250,...'j0I 2;p',250,'r','Tab'],line(rhs+'|'));
+   await trial('group',line('|'),[...'fr ;mj{0I}',...' 2;pr','Tab'],line('\\frac{\\mu_{0I}}{2\\pi r}|'));
+   await trial('new-turns',words+'|',['ctrl:m','n','Tab',han],words+'$n$ 且为|');
+   await trial('existing-turns',words+'$n|$',['Tab',han],words+'$n$ 且为|');
+   await trial('turns-tex','\\(n|\\)',['Tab','+'],'\\(n\\)+|',40,'tex');
+   await trial('turns-quarto',words+'$n|$',['Tab',han],words+'$n$ 且为|',40,'qmd');
+   await trial('prime','$|$',[..."f'(x)",'/','y','Tab','+','z'],"$\\frac{f'(x)}{y}+z|$");
+   await trial('prime-only','$|$',[..."f''(x)+g'(x)"],"$f''(x)+g'(x)|$");
+   await trial('literal','$x|$',['alt:/','y'],'$x/y|$');
+   await trial('slash-undo','$x|$',['/',220,'cmd:z'],'$x|$');
+   await trial('slash-reopen','$x|$',['/','y','Tab','ctrl:shift:l','+','z','Tab'],'$\\frac{x}{y+z}|$');
+   await trial('slash-pair','$(a+b)|$',['/','c','Tab'],'$\\frac{(a+b)}{c}|$');
+   await trial('inside','$\\frac{|}{}$',[...';mj0I','Tab',...'2;pr','Tab'],'$'+rhs+'|$');
+   await trial('plain','|',[..."n/x';m"],"n/x';m|");
+   await trial('text','$\\text{|}$',[...'x/y ;m'],'$\\text{x/y ;m|}$');
+   await trial('pasted','$|$',[{text:'fr ;mj0I 2;pr'}],'$fr ;mj0I 2;pr|$');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='compose'){
+   for(const pace of [5,10,15,35,120]){
+    for(const [route,keys] of [
+     ['wrap',[...'rt x','ctrl:/','y','Tab']],
+     ['fields',[...'fr','Tab',...'rt','Tab','x','Tab','y','Tab']],
+     ['compact',[...'fr rt x y','Tab']],
+     ['calls',[...'fr(rt(x),y)']]
+    ])await trial(route+'-'+pace,'$|$',[...keys,'+','z'],'$\\frac{\\sqrt{x}}{y}+z|$',pace);
+   }
+   await trial('term','$q+|$',[...'rt x+1','ctrl:/','y','Tab','+','z'],'$q+\\frac{\\sqrt{x+1}}{y}+z|$');
+   await trial('undo','$|$',[...'rt x','ctrl:/',220,'cmd:z'],'$rt x|$');
+   await trial('reopen','$|$',[...'rt x','ctrl:/','y','Tab','ctrl:shift:l','+','a','ctrl:l','+','b'],'$\\frac{\\sqrt{x}}{y+a}+b|$');
+   await trial('inline','故|',['ctrl:m',...'rt x','ctrl:/','y','Tab','ArrowRight',{text:'成立'}],'故 $\\frac{\\sqrt{x}}{y}$ 成立|');
+   await trial('word','$|$',[...'sort x','ctrl:/','y','Tab'],'$\\frac{sort x}{y}|$');
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
@@ -197,7 +290,7 @@ exports.run=async()=>{
    await whole('auto-limits',[...'int 0 1 rt x'],'\\int_{0}^{1} \\sqrt{x}');
    await trial('ctrl-l','$|$',[...'fr rt x y','ctrl:l',{text:'成立'}],'$'+body+'$ 成立|');
    await whole('incomplete',[...'fr rt x'],'fr rt x');
-   await whole('literal',[...'x/y'],'x/y');
+   await whole('literal',['x','alt:/','y'],'x/y');
    await whole('pasted',[{text:'fr x y'}],'fr x y');
    await trial('existing','$fr x y|$',end,'$fr x y$ 成立|');
    await trial('undo','$|$',[...'fr rt x y','ArrowRight',250,'cmd:z'],'$fr rt x y$|');
@@ -258,6 +351,7 @@ exports.run=async()=>{
    const math=s=>'$$\n\\begin{aligned}\nx &= '+s+' \\\\\n&= y\n\\end{aligned}\n$$';
    const fraction=s=>math('\\frac{'+s+'}{}');
    for(const pace of [20,155]){
+    await trial('direct-'+pace,math('|'),[...';m0I/2;pr','Tab','+','z'],math('\\frac{\\mu_{0}I}{2\\pi r}+z|'),pace);
     await trial('field-'+pace,math('|'),[...'fr','Tab',';','m','Tab','b','Tab'],math('\\frac{\\mu }{b}|'),pace);
     await trial('paren-'+pace,math('|'),[...'fr','Tab','(',...'sin(;a)',')','Tab','b','Tab'],math('\\frac{(\\sin(\\alpha ))}{b}|'),pace);
     await trial('functions-'+pace,math('|'),[...'sin(x)sr+cos(x)sr<=1'],math('\\sin(x)^{2}+\\cos(x)^{2}\\le 1|'),pace);
@@ -504,7 +598,7 @@ exports.run=async()=>{
    for(const pace of [10,5]){
     for(let j=0;j<3;j++){
      await trial('multi-'+pace+'-'+j,'$q+x_i|$',['ctrl:/',...'y+1','Tab','+','z','ArrowRight','.'],'$q+\\frac{x_i}{y+1}+z$.|',pace);
-     await trial('slash-'+pace+'-'+j,'$x|$',['ctrl:shift:/',150,'/','y','Tab','ArrowRight','.','ctrl:shift:/',150],'$\\frac{x}{y}$.|',pace);
+     await trial('slash-'+pace+'-'+j,'$x|$',['/','y','Tab','ArrowRight','.'],'$\\frac{x}{y}$.|',pace);
     }
    }
    for(const pace of [35,20]){
@@ -572,7 +666,7 @@ exports.run=async()=>{
   await trial('latex','$|$',[...'fr a b','Tab','ArrowRight','.'],'$\\frac{a}{b}$.|',45,'tex');
   await trial('quarto','Hi |',inline,'Hi $x_{i}^{2}$.|',55,'qmd');
   await trial('list','- one\n- two|',['Enter','a'],['md','combined','daily'].includes(mode)?'- one\n- two\n- a|':'- one\n- two\na|');
-  await trial('toggle','$a|$',['ctrl:shift:/',150,'/','b','Tab','ArrowRight','.'],'$\\frac{a}{b}$.|');
+  await trial('toggle','$a|$',['/','b','Tab','ArrowRight','.'],'$\\frac{a}{b}$.|');
   await trial('text fast','x|',['/','b'],'x/b|');
   await trial('exit fast','$a|$',['ctrl:shift:/',150,'/','b'],'$a/b|$');
   await trial('ime','题|',['ctrl:m','x','ArrowRight','.'],'题数 $x$.|');
@@ -583,7 +677,7 @@ exports.run=async()=>{
   if(mode==='daily'||mode==='combined'){
    await trial('return','$|$',[...'fr','Tab','x','Tab','y','shift:Tab','ArrowRight','+','1','Tab','Tab','ArrowRight','.'],'$\\frac{x+1}{y}$.|');
    await trial('braces','$x|$',['_','{','i','ArrowRight','+','y'],'$x_{i}+y|$');
-   await trial('dollar','$a|$',['ctrl:shift:/',140,'alt:/','b','ctrl:shift:/'],'$a/b|$');
+   await trial('dollar','$a|$',['alt:/','b'],'$a/b|$');
    await trial('change-list','- first\n- two|',['Tab','shift:Tab'],'- first\n- two|');
    await trial('markdown-math','- first\n- $x|$',[...'jik2','Tab','ArrowRight','.'],'- first\n- $x_{i}^{2}$.|');
    for(let i=1;i<=4;i++){

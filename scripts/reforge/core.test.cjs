@@ -219,7 +219,7 @@ test('mixed long-document edits agree with the full scanner at arbitrary offsets
 
 // Exercise the failure path deterministically, including Tab arriving before
 // VS Code replies. No production delay or alternate keyboard handler.
-function interrupted(op='fr'){
+function interrupted(op='fr',source='$q+x_i$'){
  const {v,doc,editor}=setup(),handlers={},messages=[];
  const listen=k=>fn=>{handlers[k]=fn;return {dispose(){}};};
  v.window.onDidChangeActiveTextEditor=listen('switch');
@@ -227,12 +227,12 @@ function interrupted(op='fr'){
  v.workspace={onDidChangeTextDocument:listen('change')};
  v.SnippetString=class{appendText(){} appendTabstop(){}};
  v.Range=class{constructor(a,b){this.a=a;this.b=b;}};
- doc.text='$q+x_i$';
+ doc.text=source;
  const caret=at=>{
   editor.selection={anchor:at,active:at,isEmpty:true};editor.selections=[editor.selection];
   handlers.select?.({textEditor:editor,selections:editor.selections});
  };
- caret(6);
+ caret(source.length-1);
  const fraction=require('../../src/reforge/denominator.cjs').create(v,{subscriptions:[]},x=>messages.push(x));
  let answer;
  editor.insertSnippet=()=>new Promise((resolve,reject)=>{answer=x=>x==='throw'?reject(Error()):resolve(x);});
@@ -762,7 +762,7 @@ test('exit commits only a complete compact call and preserves argument arithmeti
 });
 
 test('a refused field insertion carries only verified keys before the first stop',async()=>{
- for(const failure of ['none','undo','paste','moved','unknown','superseded','second refusal']){
+ for(const failure of ['none','delayed','undo','paste','moved','unknown','superseded','second refusal']){
   const {v,doc,editor}=setup();
   let notify;
   const sub={dispose(){}};
@@ -781,6 +781,14 @@ test('a refused field insertion carries only verified keys before the first stop
   editor.insertSnippet=async(snippet,range)=>{
    calls.push([snippet.value,range.a,range.b]);
    if(calls.length===1){
+    if(failure==='delayed'){
+     setTimeout(()=>{
+      doc.text='$frr$';doc.version++;
+      notify({document:doc,contentChanges:[{rangeOffset:3,rangeLength:0,text:'r'}]});
+      caret(4);
+     },10);
+     return false;
+    }
     const text=failure==='paste'?'rt':'r';
     doc.text='$fr'+text+'$';doc.version++;
     notify({document:doc,reason:failure==='undo'?1:undefined,contentChanges:[{rangeOffset:3,rangeLength:0,text}]});
@@ -793,8 +801,101 @@ test('a refused field insertion carries only verified keys before the first stop
   };
   const run=stage(v,'tab',undefined,undefined,()=>failure!=='superseded'||!calls.length,library);
   const result=await run();
-  assert.equal(result==='applied',failure==='none',failure);
-  assert.equal(calls.length,['none','second refusal'].includes(failure)?2:1,failure);
+  assert.equal(result==='applied',['none','delayed'].includes(failure),failure);
+  assert.equal(calls.length,['none','delayed','second refusal'].includes(failure)?2:1,failure);
   if(calls.length===2)assert.deepEqual(calls[1],['\\\\frac{r$1\\}{$2\\}$0',1,4]);
  }
 });
+
+test('explicit fraction consumes a complete root and preserves selections and relation boundaries',()=>{
+ for(const lang of ['markdown','quarto','latex']){
+  assert.equal(apply('$q+rt x+1|$','fr',lang),'$q+\\frac{\\sqrt{x+1}}{□}$');
+  assert.equal(apply('$rt xsr|$','fr',lang),'$\\frac{\\sqrt{x^{2}}}{□}$');
+  assert.equal(apply('$rt x=y|$','fr',lang),'$rt x=\\frac{y}{□}$');
+  assert.equal(apply('$«rt x»$','fr',lang),'$\\frac{rt x}{□}$');
+  assert.equal(apply('$sort x|$','fr',lang),'$\\frac{sort x}{□}$');
+  assert.equal(apply('rt x|','fr',lang),undefined);
+  assert.equal(apply('$\\text{rt x|}$','fr',lang),undefined);
+ }
+});
+
+test('a denominator typed ahead of Ctrl+/ preserves the entire compact root',async()=>{
+ const {v,doc,answer,append,fraction,done}=interrupted('fr','$q+rt x+1$');
+ append('y');
+ answer(false);
+ assert.equal(await done,'refused');
+ const plan=fraction.take();
+ assert(plan);
+ assert.equal(await stage(v,'tab',undefined,plan,plan.valid)(),'applied');
+ assert.equal(doc.text,'$q+\\frac{\\sqrt{x+1}}{y}$');
+});
+
+test('Greek factors keep trailing variables outside numeric indices',()=>{
+ const lhs='\\boldsymbol{B}(r)=';
+ for(const lang of ['markdown','quarto','latex']){
+  for(const raw of ['fr ;mj0I 2;pr','fr ;m0I 2;pr','fr \\mu{}j0I 2\\pi{}r']){
+   const line='$'+lhs+raw+'|$';
+   assert.equal(apply(line,'tab',lang),'$'+lhs+'\\frac{\\mu_{0}I}{2\\pi r}$');
+  }
+  assert.equal(apply('$fr xj0I y12|$','tab',lang),'$\\frac{x_{0}I}{y_{12}}$');
+  assert.equal(apply('$fr xj{0I} y12|$','tab',lang),'$\\frac{x_{0I}}{y_{12}}$');
+  assert.equal(apply('$fr ;mj{0I} 2;pr|$','tab',lang),'$\\frac{\\mu_{0I}}{2\\pi r}$');
+  assert.equal(apply('$'+lhs+';m0I|$','slash',lang),'$'+lhs+'\\frac{\\mu_{0}I}{□}$');
+  assert.equal(apply("$f''(x)|$",'slash',lang),"$\\frac{f''(x)}{□}$");
+  assert.equal(apply('$sq|$','tab',lang),undefined);
+  for(const raw of ['plain ;m0I|',...(lang==='latex'?[]:['\x60$;m0I|$\x60']),'$\\text{;m0I|}$','$fr ;m0I|$','$;J0I|$'])
+   assert.equal(apply(raw,'slash',lang),undefined,raw);
+ }
+});
+test('an overtaking Greek denominator retains the slash boundary',async()=>{
+ const {v,doc,answer,append,fraction,done}=interrupted('slash');
+ for(const key of '2;pr')append(key);
+ const plan=fraction.take();
+ answer(false);
+ assert.equal(await done,'refused');
+ assert.equal(await stage(v,'tab',undefined,plan,plan.valid)(),'applied');
+ assert.equal(doc.text,'$q+\\frac{x_i}{2\\pi r}$');
+});
+
+for(const outcome of ['refused','late','unknown','undo','move','replacement']){
+ test('idle accent overtaken by next key: '+outcome,async()=>{
+  const callbacks={},ctx={subscriptions:[]},on=key=>fn=>{callbacks[key]=fn;};
+  const doc={text:'$$',version:1,languageId:'markdown',lineCount:1,getText(){return this.text;},
+   positionAt:n=>({line:0,character:n}),offsetAt:p=>p.character,lineAt:()=>({text:doc.text,range:{end:doc.positionAt(doc.text.length)}})};
+  const editor={document:doc};
+  const v={window:{activeTextEditor:editor,onDidChangeActiveTextEditor:on('editor'),onDidChangeTextEditorSelection:on('select')},
+   workspace:{onDidChangeTextDocument:on('change'),onDidChangeConfiguration:on('config')},
+   Range:class{constructor(a,b){this.start=a;this.end=b;}}};
+  const symbols=require('../../src/reforge/symbols.cjs');
+  const watcher=symbols.watch(v,ctx,()=>({auto:new Map([['hat','\\hat{}'],['bar','\\overline{}']])}));
+  function caret(at){
+   editor.selection={active:doc.positionAt(at),isEmpty:true};editor.selections=[editor.selection];
+   callbacks.select({textEditor:editor,selections:editor.selections});
+  }
+  function type(text,reason,rangeLength=0){
+   const at=doc.text.length-1-rangeLength;
+   doc.text=doc.text.slice(0,at)+text+'$';doc.version++;
+   callbacks.change({document:doc,reason,contentChanges:[{rangeOffset:at,rangeLength,text}]});
+   caret(doc.text.length-1);
+  }
+  caret(1);
+  for(const c of 'xhat+')type(c);
+  let reply;
+  editor.edit=()=>new Promise((resolve,reject)=>{reply=outcome==='unknown'?reject:resolve;});
+  const first=watcher.flush();
+  if(outcome!=='late')type('y',outcome==='undo'?1:undefined,outcome==='replacement'?1:0);
+  if(outcome==='move'){caret(1);caret(doc.text.length-1);}
+  reply(false);
+  assert.equal(await first,false);
+  if(outcome==='late'){
+   assert(!watcher.waiting(editor));
+   type('y');
+  }
+  const edits=[];
+  editor.edit=async fn=>{fn({replace:(range,value)=>edits.push([range.start.character,range.end.character,value])});return false;};
+  await watcher.flush();
+  assert.deepEqual(edits,['refused','late'].includes(outcome)?[[1,5,'\\hat{x}']]:[]);
+  assert(!watcher.waiting(editor));
+  ctx.subscriptions.at(-1).dispose();
+ });
+}

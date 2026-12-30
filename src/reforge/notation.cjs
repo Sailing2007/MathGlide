@@ -2,24 +2,25 @@
 const {scanContext}=require('./context.cjs');
 const {read,domain}=require('./read.cjs');
 const reuse=require('./copies.cjs');
-const greek=new Map(Object.entries({
- a:'alpha',b:'beta',g:'gamma',d:'delta',e:'epsilon',z:'zeta',h:'eta',q:'theta',i:'iota',
- k:'kappa',l:'lambda',m:'mu',n:'nu',x:'xi',p:'pi',r:'rho',s:'sigma',t:'tau',
- u:'upsilon',f:'phi',c:'chi',y:'psi',w:'omega',D:'Delta',S:'Sigma',G:'Gamma',L:'Lambda',O:'Omega'
-}));
+const {expand,normalize}=require('./greek.cjs');
 // Odd positions are arguments. Missing arguments are native snippet stops.
 // Text nodes never become snippet source or commands.
 const forms=new Map(Object.entries({
  fr:['\\frac{','}{','}'],rt:['\\sqrt{','}'],sum:['\\sum_{','}^{','} ',''],
  int:['\\int_{','}^{','} ',''],pm:['\\begin{pmatrix} ',' & ',' \\\\ ',' & ',' \\end{pmatrix}']
 }));
-function atom(s){
+function atom(s,argument=false){
  if(/[+=-]/.test(s)){
   const terms=s.split(/([+=-])/);
-  const expanded=terms.map((x,i)=>i%2||!x?x:atom(x));
+  const expanded=terms.map((x,i)=>i%2||!x?x:atom(x,argument));
   return expanded.includes(undefined)?undefined:expanded.join('');
  }
- if(!s||!/^[a-zA-Z0-9;_+^=().-]+$/.test(s))return;
+ if(s.includes(';'))return expand(s);
+ if(argument){
+  const index=/^([a-zA-Z])(?:j\{([a-zA-Z0-9]+)\}|j?(\d+))([a-zA-Z]?)$/.exec(s);
+  if(index)return index[1]+'_{'+(index[2]||index[3])+'}'+index[4];
+ }
+ if(!s||!/^[a-zA-Z0-9_+^=().'-]+$/.test(s))return;
  const power=/^([a-zA-Z])(sr|cb)$/.exec(s);
  if(power)return power[1]+(power[2]==='sr'?'^{2}':'^{3}');
  const scripted=/^([a-zA-Z])(?:j([a-jl-zA-Z0-9]+))?(?:k([a-zA-Z0-9]+))?$/.exec(s);
@@ -28,8 +29,7 @@ function atom(s){
   if(s.length>2&&!/^[jk]$/.test(base))
    return base+(sub?'_{'+sub+'}':'')+(power?'^{'+power+'}':'');
  }
- const expanded=s.replace(/;([a-zA-Z])(?![a-zA-Z])/g,(full,key)=>greek.has(key)?'\\'+greek.get(key):full);
- if(!expanded.includes(';'))return expanded;
+ return s;
 }
 function parse(input){
  const tokens=input.split(' ');
@@ -58,7 +58,7 @@ function parse(input){
    if(!a||extra.length||b===undefined)return;
    return ['\\frac{',a,'}{',b,'}'];
   }
-  const literal=atom(s);
+  const literal=atom(s,depth>0);
   if(literal!==undefined)return [literal];
  }
  const out=take(0);
@@ -72,6 +72,17 @@ function plan(text,at,lang='markdown'){
  if(!b?.closed||at>b.inner_end||at<b.inner_start||b.inner_end-b.inner_start>8192||
     ctx.mode.textEnv||ctx.mode.snippetlessEnv||ctx.comment||ctx.inlineCode||ctx.codeBlock)return;
  const head=text.slice(b.inner_start,at);
+ // Paused Greek symbols have a TeX control-word terminator. Keep original
+ // offsets and normalize only the argument string, never the document.
+ const tail=head.slice(-520).split(/[\n&]/).at(-1);
+ const named=/(?:^|[=(\[+,\-\s])((?:fr|rt|sum|int|pm) .*)$/.exec(tail)?.[1];
+ if(named&&/[;\\{]/.test(named)&&named.length<=512&&
+    (at===b.inner_end||/^[\s&}\])$\\]/.test(text[at]))&&domain(text,at,lang)){
+  const raw=normalize(named);
+  const parts=parse(raw);
+  if(parts&&read('$'+parts.join('')+'$',1))return {from:at-named.length,to:at,parts};
+ }
+
  // A pending sibling, open parenthesis or later row cannot invalidate a
  // self-contained named call. Never take an operand from the surrounding text.
  if((at===b.inner_end||/^[\s&}\])$\\]/.test(text[at]))&&
@@ -146,7 +157,8 @@ function plan(text,at,lang='markdown'){
 // Only an observed, fully filled named call may commit on exit. Never
 // infer the boundary of the last argument from a pause or a plus sign.
 function complete(raw){
- if(raw.length>512||!/^(?:fr|rt|sum|int) /.test(raw)||/[?\\{}]|(?:^| )pm /.test(raw))return;
+ raw=normalize(raw);
+ if(raw.length>512||!/^(?:fr|rt|sum|int) /.test(raw)||/[?\\]|(?:^| )pm /.test(raw))return;
  const calls=raw.split(/=(?=(?:fr|rt|sum|int) )/);
  const values=[];
  for(const call of calls){

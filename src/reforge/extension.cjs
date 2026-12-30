@@ -1,12 +1,13 @@
 const v=require('vscode'),{stage}=require('./transaction.cjs');
+const {inlineExit,canResume}=require('./actions.cjs');
 const {layoutAt}=require('./layout.cjs');
 const {scanContext,clear:clearScan}=require('./context.cjs');
 exports.activate=ctx=>{
  const {create,hint}=require('./status.cjs');
  const status=create(v,ctx);
  const {create:library,proseTrigger}=require('./library.cjs');
- const load=library(ctx,status,()=>{cache=undefined;scope();});
- const symbols=require('./symbols.cjs').watch(v,ctx,load);
+ const load=library(ctx,status,()=>{cache=undefined;scope();},()=>fast);
+ const symbols=require('./symbols.cjs').watch(v,ctx,load,()=>fraction.offered);
  const spacing=require('./spacing.cjs').create(v,ctx,symbols.take);
  const fraction=require('./denominator.cjs').create(v,ctx,visible=>{
   status.preview(visible?'分母已输入 · Tab 确认分式 · 移动取消':'');
@@ -14,11 +15,16 @@ exports.activate=ctx=>{
  });
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.cancelFraction',fraction.reset));
  const api=require('./menu.cjs').activate(ctx,status,fraction.reset,load);
- let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,cache;
+ let fast=false,override;
+ function syncSlash(editor){
+  const next=override??v.workspace.getConfiguration("ultraSnips",editor?.document).get("autoFraction.enabled",true);
+  if(fast!==next){fast=next;void v.commands.executeCommand("setContext","ultraSnips.reforge.fast",fast);}
+ }
+ let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,gridEnd=false,cache;
  function scope(){
   const e=v.window.activeTextEditor;
-  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,help='',bounds,spacingText;
-  if(cache?.editor!==e){status.clear();clearScan();}
+  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,grid=false,help='',bounds,spacingText;
+  if(cache?.editor!==e){status.clear();clearScan();syncSlash(e);}
   if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
      e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
   cache=e?{editor:e,version:e.document.version,lang:e.document.languageId,sel:e.selections.length===1?e.selection:null}:undefined;
@@ -39,12 +45,13 @@ exports.activate=ctx=>{
      canExpand=canInsert&&config.snippets.enabled&&(proseTrigger(text,at,state.line)||
       text[at-1]==='$'&&text[at]==='$'&&text[at-2]!=='$'&&text[at+1]!=='$');
      if(next&&config.snippets.enabled&&!state.custom){
-      // Prime the two-key template prefix, but keep ordinary field
-      // transitions native. Check the actual trigger again on dispatch.
+      // Prime before the final key so a fast iint + Tab cannot skip the
+      // template while VS Code is still updating the keybinding context.
       canNest=symbols.waiting(e)||!!state.nested?.(text,at)||
-       /(?:^|[^A-Za-z0-9_\\])[fr]$/.test(text.slice(Math.max(0,at-2),at));
+       /(?:[a-zA-Z]{2}|;|(?:^|[^A-Za-z0-9_\\])[fr])$/.test(text.slice(Math.max(0,at-2),at));
       const layout=c.environments.length?layoutAt(text,d.offsetAt(p),d.languageId):undefined;
       atEnd=layout?.cell?.end===d.offsetAt(p);
+      grid=atEnd&&!!state.grids?.has(layout.env.name.replace(/\*$/,''));
       if(config.parameterHints!=='off'){
        help=hint(text,at,bounds,state,layout);
        if(bounds.mode==='inlineMath'&&at===bounds.inner_end&&text[at]==='$'&&d.languageId!=='latex'&&
@@ -62,6 +69,7 @@ exports.activate=ctx=>{
   spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText,gaps);
   status.guide(help);
   if(next!==enabled){enabled=next;void v.commands.executeCommand('setContext','ultraSnips.reforge.math',next);}
+  if(gridEnd!==grid){gridEnd=grid;void v.commands.executeCommand('setContext','ultraSnips.reforge.gridEnd',grid);}
   if(cellEnd!==atEnd){cellEnd=atEnd;void v.commands.executeCommand('setContext','ultraSnips.reforge.cellEnd',cellEnd);}
   if(nested!==canNest){nested=canNest;void v.commands.executeCommand('setContext','ultraSnips.reforge.nestedTrigger',nested);}
   if(trigger!==canExpand){trigger=canExpand;void v.commands.executeCommand('setContext','ultraSnips.reforge.proseTrigger',trigger);}
@@ -69,7 +77,8 @@ exports.activate=ctx=>{
  }
  scope();
  ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(scope),
-  v.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('ultraSnips')){cache=undefined;fraction.reset();spacing.reset();scope();}}),
+  v.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('ultraSnips')){if(e.affectsConfiguration('ultraSnips.autoFraction.enabled'))override=undefined;cache=undefined;fraction.reset();spacing.reset();scope();}}),
+  v.workspace.onDidOpenTextDocument(doc=>{if(doc===v.window.activeTextEditor?.document){cache=undefined;scope();}}),
   v.window.onDidChangeTextEditorSelection(e=>{if(e.textEditor===v.window.activeTextEditor)scope();}),
   // Content events can still carry the previous caret. Avoid toggling the
   // key context at that stale position while a selection update is pending.
@@ -109,15 +118,39 @@ exports.activate=ctx=>{
    ticket={editor,doc,at,version:doc.version};
    return true;
   }));
- let fast=false;
- const sync=()=>v.commands.executeCommand('setContext','ultraSnips.reforge.fast',fast);
- void sync();
+
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.toggle',async()=>{
-  fraction.reset();fast=!fast;await sync();
+  fraction.reset();override=!fast;syncSlash(v.window.activeTextEditor);
   status.message(fast?'斜线建分式 · Option + / 输入字面斜线':'斜线按原文输入',2200);
  }));
  const typeSlash=()=>v.commands.executeCommand('type',{text:'/'});
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.literal',typeSlash));
+ function gridAction(command,auto=false){
+  const editor=v.window.activeTextEditor;
+  if(!editor||editor.selections.length!==1||!editor.selection.isEmpty)return;
+  const doc=editor.document,state=load(doc),at=doc.offsetAt(editor.selection.active);
+  if(!state.grids)return;
+  const source=doc.getText(),layout=layoutAt(source,at,doc.languageId);
+  if(layout?.cell?.end!==at||!state.grids.has(layout.env.name.replace(/\*$/,'')))return;
+  const {env,cell,index}=layout;
+  if(command==='matrixExit'){
+   const pos=doc.positionAt(env.after);
+   editor.selection=new v.Selection(pos,pos);
+   editor.revealRange(editor.selection);
+   return true;
+  }
+  // Prefer existing cells. Grow a free first row or an incomplete row.
+  if(auto&&(index!==env.cells.length-1||cell.empty||
+     cell.row>1&&!env.cells.some(c=>c.row===cell.row-1&&c.col>cell.col)))return;
+  const line=doc.lineAt(editor.selection.active).text;
+  const row=' \\\\'+(source.slice(env.start,env.after).includes('\n')?'\n'+line.match(/^[ \t]*/)[0]:' ');
+  const insert=command==='matrixCell'?' & ':row;
+  return editor.edit(b=>b.insert(editor.selection.active,insert));
+ }
+ for(const command of ['matrixCell','matrixNewline','matrixExit']){
+  for(const prefix of ['ultraSnips.','ultraSnips.reforge.'])
+   ctx.subscriptions.push(v.commands.registerCommand(prefix+command,()=>gridAction(command)));
+ }
  let request=0;
  for(const op of ['write','fr','rt','alter','slash','tab']){
   const run=async(args)=>{
@@ -132,6 +165,7 @@ exports.activate=ctx=>{
    if(!editor||!['markdown','quarto','latex'].includes(editor.document.languageId))return false;
    const state=load(editor.document);
    if(!state.config.enabled)return false;
+   if(op==='slash'&&(state.custom||!state.config.snippets.enabled))return typeSlash();
    const nestedTab=op==='tab'&&args?.nested;
    const fallback=()=>v.commands.executeCommand(nestedTab?'jumpToNextSnippetPlaceholder':'tab');
    if(nestedTab){
@@ -152,15 +186,46 @@ exports.activate=ctx=>{
    }
    const useLibrary=!continuation&&(op==='tab'||op==='write');
    if(useLibrary&&!state.config.snippets.enabled)return op==='tab'?fallback():false;
+   // A lone variable has no built-in expansion. Avoid waiting for the
+   // catalogue or dispatching a second command before an IME commit.
+   const moveTo=end=>{
+    const pos=editor.document.positionAt(end);
+    editor.selection=new v.Selection(pos,pos);
+    editor.revealRange(editor.selection);
+    return true;
+   };
+   if(!continuation&&op==='tab'&&!nestedTab&&state.closing&&editor.selections.length===1&&editor.selection.isEmpty){
+    const doc=editor.document,at=doc.offsetAt(editor.selection.active),text=doc.getText();
+    if(text.length<=250000&&/^[a-zA-Z0-9]$/.test(text[at-1]||'')&&
+       (text[at]==='$'||text.startsWith('\\)',at))){
+     const c=scanContext(text,at,{language:doc.languageId==='latex'?'latex':'markdown'});
+     const end=inlineExit(c,at);
+     if(end&&at-c.mathBounds.inner_start===1){clear();return moveTo(end);}
+    }
+   }
    if(useLibrary&&!state.bundle){
     const {document,selection}=editor,version=document.version;
     await state.ready;
     if(editor!==v.window.activeTextEditor||document.version!==version||!selection.isEqual(editor.selection)||
        editor.selections.length!==1||state!==load(document))return false;
    }
+   if(op==='tab'&&!nestedTab&&!continuation&&symbols.waiting(editor)&&!state.custom){
+    const doc=editor.document,text=doc.getText(),at=doc.offsetAt(editor.selection.active);
+    const code=state.nested?.(text,at);
+    if(text[at]==='}'&&(!code||state.auto?.has(code))){
+     const submitted=symbols.flush(()=>{
+      const source=doc.getText(),p=doc.offsetAt(editor.selection.active);
+      if(canResume(source,p,doc.languageId,layoutAt(source,p,doc.languageId)?.cell))
+       return v.commands.executeCommand('ultraSnips.reforge.advance');
+      return true;
+     });
+     if(submitted)return submitted;
+    }
+   }
    const fields=useLibrary||!state.custom&&(args?.nested||op==='fr'||op==='rt');
    const valid=continuation?.valid??(op==='tab'?()=>id===request:undefined);
-   const commit=stage(v,op,ticket,continuation,valid,fields?state:undefined,spacing,args?.nested===true,symbols.prepend);clear();
+   const wrapper=(op==='fr'||op==='slash')&&editor.selection.isEmpty?symbols.wrap(editor,state,op):undefined;
+   const commit=stage(v,op,ticket,continuation,valid,fields?state:undefined,spacing,args?.nested===true,symbols.prepend,wrapper);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
    if(!commit&&op==='slash')return typeSlash();
@@ -169,13 +234,25 @@ exports.activate=ctx=>{
      const doc=editor.document,at=doc.offsetAt(editor.selection.active);
      const source=doc.getText();
      const cell=layoutAt(source,at,doc.languageId)?.cell;
+     const context=scanContext(source,at,{language:doc.languageId==='latex'?'latex':'markdown'});
+     const inline=state.closing&&inlineExit(context,at);
+     if(inline)return moveTo(inline);
+     if(cell?.end===at){
+      const added=gridAction('matrixCell',true);
+      if(added)return added;
+     }
      if(cell?.end===at||
-        require('./actions.cjs').canResume(source,at,doc.languageId,cell))
+        canResume(source,at,doc.languageId,cell))
       return v.commands.executeCommand('ultraSnips.reforge.advance');
+     if(state.closing&&context.mathBounds?.closed&&at<context.mathBounds.inner_end&&
+        !context.comment&&!context.codeBlock&&!context.inlineCode&&!context.mode.textEnv&&!context.mode.snippetlessEnv){
+      const end=require('../core/features.ts').findTabOutTarget(source,at,context.mathBounds,state.closing,true);
+      if(end>at&&end<=context.mathBounds.inner_end)return moveTo(end);
+     }
     }
     return fallback();
    }
-   const result=!commit?'unsupported':op==='fr'||op==='slash'?await fraction.run(op,commit):await commit();
+   const result=!commit?'unsupported':op==='fr'||op==='slash'?await fraction.run(op,commit,wrapper):await commit();
    if(result==='refused'&&(fraction.offered||id!==request)){
     return false;
    }
