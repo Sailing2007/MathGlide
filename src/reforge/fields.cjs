@@ -26,6 +26,28 @@ function locate(parent,text,from,to){
  if(current<0||from<parent.from+tabstops[0].from)return;
  return {current,cut,insert,tabstops};
 }
+// Materialize pending symbols and the next caret in one native edit.
+// Preserve a following empty argument only if its stop matches exactly.
+function finish(parent,text,end,edits){
+ if(!edits.length)return;
+ const from=edits[0].from;
+ const match=locate(parent,text,from,end);
+ if(!match)return;
+ const tail=match.insert.slice(match.cut);
+ const next=match.tabstops[match.current+1];
+ const advance=tail==='}{}'&&match.current===match.tabstops.length-3&&
+  next.from===match.cut+2&&next.to===next.from;
+ if(!advance&&(match.current!==match.tabstops.length-2||!/^[}\])]{1,32}$/.test(tail)))return;
+ let value='',at=from;
+ for(const e of edits){
+  if(e.from<at||e.to<e.from||e.to>end)return;
+  value+=text.slice(at,e.from)+e.value;
+  at=e.to;
+ }
+ value+=text.slice(at,end);
+ if(advance)return {from,to:end+tail.length,value:value+'}{',afterStop:'}'};
+ return {from,to:end+tail.length,value:value+tail};
+}
 function join(parent,child,text,from,to){
  if(!linear(child))return;
  let match=locate(parent,text,from,to),closing='';
@@ -54,4 +76,4 @@ function join(parent,child,text,from,to){
  for(const s of tail)stops.push({...s,from:s.from+shift,to:s.to+shift,index:[stops.length]});
  return {insert:child.insert+closing+insert.slice(cut),tabstops:stops};
 }
-module.exports={fields,join,linear,locate};
+module.exports={fields,finish,join,linear,locate};

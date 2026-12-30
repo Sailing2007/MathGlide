@@ -899,3 +899,64 @@ for(const outcome of ['refused','late','unknown','undo','move','replacement']){
   ctx.subscriptions.at(-1).dispose();
  });
 }
+
+test('remember outer stops when the first field changed before acknowledgement',async()=>{
+ for(const outcome of ['accepted','unknown','undo','paste','moved','superseded']){
+  const {v,doc,editor}=setup();
+  let notify,remembered=0,writes=0;
+  const sub={dispose(){}};
+  v.workspace={onDidChangeTextDocument:fn=>{notify=fn;return sub;}};
+  v.window.onDidChangeActiveTextEditor=()=>sub;
+  v.SnippetString=class{};
+  const caret=at=>{editor.selection={anchor:at,active:at,isEmpty:true};editor.selections=[editor.selection];};
+  doc.text='$fr$';caret(3);
+  const state={prepareFields(c){c.snippet='\\\\frac{$1\\}{$2\\}$0';c.remember=()=>remembered++;}};
+  editor.insertSnippet=async()=>{
+   writes++;
+   function edit(rangeOffset,rangeLength,text,reason){
+    doc.text=doc.text.slice(0,rangeOffset)+text+doc.text.slice(rangeOffset+rangeLength);
+    doc.version++;
+    notify({document:doc,reason,contentChanges:[{rangeOffset,rangeLength,text}]});
+   }
+   edit(1,2,'\\frac{}{}');
+   if(outcome==='paste')edit(7,0,'rt');
+   else{edit(7,0,'r');edit(8,0,'t',outcome==='undo'?1:undefined);}
+   caret(outcome==='moved'?7:9);
+   return outcome==='unknown'?undefined:true;
+  };
+  const run=stage(v,'tab',undefined,undefined,()=>outcome!=='superseded'||!writes,state);
+  const result=await run();
+  assert.equal(writes,1);assert.equal(remembered,outcome==='accepted'?1:0,outcome);
+  assert.equal(result==='applied',outcome==='accepted');
+ }
+});
+test('display exit requires a closed nonempty formula with only padding left',()=>{
+ const {displayExit}=require('../../src/reforge/actions.cjs');
+ const {scanContext}=require('../../src/reforge/context.cjs');
+ for(const [marked,exit] of [['$$\n\\boxed{x}|\n$$',true],['\\[x|\\]',true],['$$x|+y$$',false],['$$\n|\n$$',false],['$$x|',false],['$$x| % note\n$$',false]]){
+  const at=marked.indexOf('|'),text=marked.replace('|','');
+  assert.equal(displayExit(scanContext(text,at,{language:'latex'}),at,text),exit?text.length:undefined,marked);
+ }
+});
+
+test('only the exact final field may consume the remaining closers',()=>{
+ const {fields,finish}=require('../../src/reforge/fields.cjs');
+ const parent={from:1,trailing:1,template:fields(['\\frac{',null,'}{',null,'}'])};
+ const text='$\\frac{x}{2;pr}$',end=text.length-2;
+ const edits=[{from:end-3,to:end-1,value:'\\pi '}];
+ assert.deepEqual(finish(parent,text,end,edits),{from:end-3,to:end+1,value:'\\pi r}'});
+ for(const bad of [text.replace('r}', 'r+z}'),text.replace('frac','sqrt'),text+'$'])
+  assert.equal(finish(parent,bad,end,edits),undefined);
+ assert.equal(finish(parent,text,end,[...edits,...edits]),undefined);
+});
+
+test('symbol Tab enters only the untouched next empty argument',()=>{
+ const {fields,finish}=require('../../src/reforge/fields.cjs');
+ const parent={from:1,trailing:1,template:fields(['\\frac{',null,'}{',null,'}'])};
+ const plan=text=>finish(parent,text,9,[{from:7,to:9,value:'\\pi '}]);
+ assert.deepEqual(plan('$\\frac{;p}{}$'),{from:7,to:12,value:'\\pi }{',afterStop:'}'});
+ for(const text of ['$\\frac{;p}{b}$','$\\frac{;p}{ }$','$\\frac{;p}{}+x$'])
+  assert.equal(plan(text),undefined);
+ parent.template.tabstops[1].from--;
+ assert.equal(plan('$\\frac{;p}{}$'),undefined);
+});

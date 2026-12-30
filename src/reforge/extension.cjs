@@ -1,5 +1,5 @@
 const v=require('vscode'),{stage}=require('./transaction.cjs');
-const {inlineExit,canResume}=require('./actions.cjs');
+const {displayExit,inlineExit,canResume}=require('./actions.cjs');
 const {layoutAt}=require('./layout.cjs');
 const {scanContext,clear:clearScan}=require('./context.cjs');
 exports.activate=ctx=>{
@@ -35,6 +35,7 @@ exports.activate=ctx=>{
     if(text.length<=250000){
      const c=scanContext(text,d.offsetAt(p),{language:d.languageId==='latex'?'latex':'markdown'});
      bounds=c.mathBounds;
+     cache.context=inputContext(c,text,d.offsetAt(p));
      gaps=config.spaceAfterInlineMath;
      if(gaps||state.auto)spacingText=text;
      canInsert=c.kind==='text'&&!c.mathBounds&&!c.comment&&!c.inlineCode&&!c.codeBlock;
@@ -47,7 +48,7 @@ exports.activate=ctx=>{
      if(next&&config.snippets.enabled&&!state.custom){
       // Prime before the final key so a fast iint + Tab cannot skip the
       // template while VS Code is still updating the keybinding context.
-      canNest=symbols.waiting(e)||!!state.nested?.(text,at)||
+      canNest=text[at-1]==='{'&&text[at]==='}'||symbols.waiting(e)||!!state.nested?.(text,at)||
        /(?:[a-zA-Z]{2}|;|(?:^|[^A-Za-z0-9_\\])[fr])$/.test(text.slice(Math.max(0,at-2),at));
       const layout=c.environments.length?layoutAt(text,d.offsetAt(p),d.languageId):undefined;
       atEnd=layout?.cell?.end===d.offsetAt(p);
@@ -75,6 +76,26 @@ exports.activate=ctx=>{
   if(trigger!==canExpand){trigger=canExpand;void v.commands.executeCommand('setContext','ultraSnips.reforge.proseTrigger',trigger);}
   if(canInsert!==prose){prose=canInsert;void v.commands.executeCommand('setContext','ultraSnips.reforge.prose',canInsert);}
  }
+ // Other editor integrations may need the same classification while
+ // their own document mirror lags. Return only a label, never source text.
+ function inputContext(c,text,at){
+  if(c.comment||c.codeBlock||c.inlineCode||c.mode.snippetlessEnv)return 'prose';
+  if(c.mode.textEnv)return 'text';
+  if(c.mathBounds?.closed)return 'math';
+  if(c.kind==='text'&&text.slice(at-1,at+1)==='$$'&&text[at-2]!=='$'&&
+     text[at-2]!=='\\'&&text[at+1]!=='$')return 'math';
+  return 'prose';
+ }
+ ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.inputContext',()=>{
+  scope();
+  if(cache?.context)return cache.context;
+  const e=v.window.activeTextEditor;
+  if(!e||e.selections.length!==1||e.selection.isEmpty||!['markdown','quarto','latex'].includes(e.document.languageId))return 'prose';
+  const d=e.document,at=d.offsetAt(e.selection.start);
+  if(!load(d).config.enabled||d.lineCount>12000||d.offsetAt(d.lineAt(d.lineCount-1).range.end)>250000)return 'prose';
+  const text=d.getText();
+  return inputContext(scanContext(text,at,{language:d.languageId==='latex'?'latex':'markdown'}),text,at);
+ }));
  scope();
  ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(scope),
   v.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('ultraSnips')){if(e.affectsConfiguration('ultraSnips.autoFraction.enabled'))override=undefined;cache=undefined;fraction.reset();spacing.reset();scope();}}),
@@ -175,11 +196,11 @@ exports.activate=ctx=>{
     // Recheck the live source. The context key can lag behind the
     // last keystroke or an idle expansion.
     if(code==='call'&&text[at]==='}'){
-     const submitted=symbols.flush(fallback,true);
+     const submitted=symbols.flush(fallback,true,true);
      if(submitted)return submitted;
     }
     if(!code||state.auto?.has(code)&&/^[;*!<>=~-]/.test(code)){
-     const submitted=symbols.flush(fallback);
+     const submitted=symbols.flush(fallback,false,true);
      if(submitted)return submitted;
      if(!code)return fallback();
     }
@@ -222,8 +243,8 @@ exports.activate=ctx=>{
      if(submitted)return submitted;
     }
    }
-   const fields=useLibrary||!state.custom&&(args?.nested||op==='fr'||op==='rt');
-   const valid=continuation?.valid??(op==='tab'?()=>id===request:undefined);
+   const fields=useLibrary||!state.custom&&(args?.nested||op==='fr'||op==='rt'||op==='slash');
+   const valid=continuation?.valid??(op==='tab'||op==='slash'?()=>id===request:undefined);
    const wrapper=(op==='fr'||op==='slash')&&editor.selection.isEmpty?symbols.wrap(editor,state,op):undefined;
    const commit=stage(v,op,ticket,continuation,valid,fields?state:undefined,spacing,args?.nested===true,symbols.prepend,wrapper);clear();
    if(continuation&&!commit)return false;
@@ -237,6 +258,8 @@ exports.activate=ctx=>{
      const context=scanContext(source,at,{language:doc.languageId==='latex'?'latex':'markdown'});
      const inline=state.closing&&inlineExit(context,at);
      if(inline)return moveTo(inline);
+     const display=state.closing&&displayExit(context,at,source);
+     if(display)return moveTo(display);
      if(cell?.end===at){
       const added=gridAction('matrixCell',true);
       if(added)return added;

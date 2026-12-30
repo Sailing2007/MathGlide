@@ -9,7 +9,7 @@ const {matchFirstSnippet,canMatchAnySnippetTrigger}=require('../core/snippets.ts
 const {createFunctionAdapter,normalizeReplacementEol}=require('../editor/edits.ts');
 const {parameterPath}=require('../core/parameters.ts');
 const {formulaInput}=require('../editor/notation.ts');
-const {fields,join,linear,locate}=require('./fields.cjs');
+const {fields,finish,join,linear,locate}=require('./fields.cjs');
 const {toVscodeSnippet}=require('../core/vscodeSnippet.ts');
 const {scanContext}=require('./context.cjs');
 const {showCatalog}=require('../editor/picker.ts');
@@ -54,6 +54,7 @@ function create(ctx,status,refresh,slash){
    for(const error of bundle.errors)log.appendLine(error);
   }).catch(err=>log.appendLine(String(err)));
   let parent;
+  state.finishField=(text,end,edits)=>finish(parent,text,end,edits);
   state.resetFields=()=>{parent=undefined;};
   state.fieldHint=(text,from,to)=>{
    const match=locate(parent,text,from,to);

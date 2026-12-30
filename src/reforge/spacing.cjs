@@ -26,6 +26,18 @@ function create(v,ctx,take){
    reset();
   }
   const changed=change?.doc===doc&&change.version===version;
+  // IME commit, deletion and retyping can outlive the original exit
+  // event. Recheck only the delimiter touching the newly inserted word.
+  if(gaps&&changed&&change.word&&change.end===at&&
+     (text[change.start-1]==='$'||text.slice(change.start-2,change.start)==='\\)')){
+   const b=scanContext(text,change.start-1,{language:'markdown'}).mathBounds;
+   if(b?.closed&&b.mode==='inlineMath'&&b.outer_end===change.start&&b.inner_start<b.inner_end){
+    pending={editor,doc,version,at:change.start,tail:text.slice(change.start,at),edits:[],gaps,inner:b.inner_start};
+    change=inside=undefined;
+    schedule(pending);
+    return;
+   }
+  }
   const exited=inside?.editor===editor&&inside.version===version&&inside.at===at;
   // VS Code may coalesce the selection inside a just-filled formula
   // with the move across its closing dollar, even with the first Han edit.
@@ -106,8 +118,17 @@ function create(v,ctx,take){
    const [d]=e.contentChanges;
    const p=pending;
    if(!p){
+    // The host can report several Han edits before the next selection.
+    // Keep offsets until that event instead of copying the whole phrase.
+    if(change?.word&&change.doc===doc&&change.version+1===doc.version&&
+       d.rangeOffset>=change.start&&d.rangeOffset+d.rangeLength<=change.end&&
+       !/[\r\n$]/.test(d.text)&&(d.rangeOffset>change.start||han.test(d.text))){
+     change.end+=d.text.length-d.rangeLength;
+     change.version++;
+     return;
+    }
     if(change?.doc===doc&&change.version+1===doc.version&&!d.rangeLength&&
-       !/[\r\n]/.test(d.text)&&han.test(d.text)&&(change.tail?.length||0)+d.text.length<=128){
+       !/[\r\n]/.test(d.text)&&han.test(d.text)){
      const exit=change.exit??d.rangeOffset;
      const pos=doc.positionAt(exit);
      if((change.end===exit||change.end===exit-1)&&d.rangeOffset===exit+(change.tail?.length||0)&&
@@ -116,7 +137,13 @@ function create(v,ctx,take){
       return;
      }
     }
-    change=d.text?{doc,version:doc.version,start:d.rangeOffset,end:d.rangeOffset+d.text.length}:undefined;
+    let word=false;
+    if(han.test(d.text)&&!/[\r\n$]/.test(d.text)&&d.rangeOffset){
+     const pos=doc.positionAt(d.rangeOffset);
+     const before=doc.lineAt(pos.line).text.slice(Math.max(0,pos.character-2),pos.character);
+     word=before.endsWith('$')||before==='\\)';
+    }
+    change=d.text?{doc,version:doc.version,start:d.rangeOffset,end:d.rangeOffset+d.text.length,word}:undefined;
     return;
    }
    if(doc!==p.doc||doc.version!==p.version+1)return reset();
@@ -135,13 +162,15 @@ function create(v,ctx,take){
     schedule(p);
     return;
    }
-   if(!d.rangeLength&&d.rangeOffset===p.at+p.tail.length)p.tail+=d.text;
-   else if(!han.test(p.tail)&&d.rangeOffset===p.at&&d.rangeLength===p.tail.length)p.tail=d.text;
-   else return reset();
+   // An IME can replace only a suffix of its preedit or commit a word
+   // in several edits. Do not authorize any change to the math itself.
+   const offset=d.rangeOffset-p.at;
+   if(offset<0||offset+d.rangeLength>p.tail.length)return reset();
+   p.tail=p.tail.slice(0,offset)+d.text+p.tail.slice(offset+d.rangeLength);
    p.version++;
-   if(p.tail.length>128||/[\r\n]/.test(p.tail))return reset();
+   if(/[\r\n]/.test(p.tail))return reset();
    // Pinyin can arrive as multiple edits before the IME commits Han text.
-   if(!p.edits.length&&!han.test(p.tail)&&p.left===undefined&&!/^[a-zA-Z']{0,48}$/.test(p.tail))return reset();
+   if(!p.edits.length&&!han.test(p.tail)&&p.left===undefined&&!/^[a-zA-Z']*$/.test(p.tail))return reset();
    schedule(p);
   }),{dispose:reset});
  return {track,reset,hold,gaps};

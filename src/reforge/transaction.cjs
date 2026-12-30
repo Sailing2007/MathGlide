@@ -22,21 +22,30 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
  // Tab fixes the end of the input. Journal only literal, disjoint
  // continuations. Never infer a split by searching the final document.
  function watchExit(){
-  if(op!=='tab'||anchor!==active||change.target||!v.workspace)return;
+  const emptySlash=op==='slash'&&text.slice(from,active)==='/'&&text[active]==='$'&&parts.filter(x=>x===null).length===2;
+  if(op!=='tab'&&!emptySlash||anchor!==active||change.target||!v.workspace)return;
   // Carrying outer fields extends the replacement past the actual key.
-  const opening=!library?.custom&&active<=to&&/^(fr|rt)$/.test(text.slice(from,active))&&
+  const opening=!library?.custom&&active<=to&&(emptySlash||/^(fr|rt)$/.test(text.slice(from,active)))&&
    /^\\(?:frac|sqrt)\{/.test(insert)&&change.snippet?.includes('$1');
   if(!opening&&(active!==to||text[to]!=='$'||text[to+1]==='$'||parts.includes(null)||change.snippet))return;
-  let invalid=false,math='',prose='',revision=version;
+  // The first field can receive input before insertSnippet resolves.
+  // Preserve the outer stops only for an acknowledged, exact insertion
+  // followed by contiguous first-field keys. This path never writes.
+  const firstStop=opening?from+insert.indexOf('{')+1:undefined;
+  let inserted=false,invalid=false,math='',prose='',revision=version;
   const subs=[
    v.window.onDidChangeActiveTextEditor(()=>{invalid=true;}),
    v.workspace.onDidChangeTextDocument(e=>{
     if(e.document!==doc||!e.contentChanges.length||invalid)return;
     const [d]=e.contentChanges;
+    if(opening&&revision===version&&!e.reason&&e.contentChanges.length===1&&
+       doc.version===version+1&&d.rangeOffset===from&&d.rangeLength===to-from&&d.text===insert){
+     inserted=true;revision++;return;
+    }
     if(e.reason||e.contentChanges.length!==1||d.rangeLength||doc.version!==++revision||
        math.length+prose.length+d.text.length>64){invalid=true;return;}
     if(opening){
-     if(d.rangeOffset!==active+math.length||!/^[a-zA-Z0-9]$/.test(d.text)||math.length>=8)invalid=true;
+     if(d.rangeOffset!==(inserted?firstStop:active)+math.length||!/^[a-zA-Z0-9]$/.test(d.text)||math.length>=8)invalid=true;
      else math+=d.text;
      return;
     }
@@ -56,6 +65,10 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     const pos=doc.offsetAt(sel.active);
     // Batched notifications can lag behind several appends. Allow only
     // forward positions within the journal, then verify the final caret.
+    if(inserted){
+     if(pos<firstStop||pos>firstStop+math.length||pos<last)invalid=true;
+     last=pos;return;
+    }
     if(pos<last||pos>active+math.length+(opening?0:1)+prose.length)invalid=true;
     last=pos;
    }));
@@ -66,7 +79,16 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
   const release=spacing?.hold(editor);
   return {
    dispose(){for(const sub of subs)sub.dispose();release?.();},
+   received(){
+    if(!inserted||!math||invalid||!valid()||!live()||doc.version!==revision||
+       editor.selections.length!==1||!editor.selection.isEmpty||
+       doc.offsetAt(editor.selection.active)!==firstStop+math.length||
+       doc.getText()!==after.slice(0,firstStop)+math+after.slice(firstStop))return false;
+    change.remember?.();
+    return true;
+   },
    async finish(){
+    if(inserted)return 'unknown';
     if(opening){
      // One refused empty template. Only observed literal keys may move
      // before its first stop. No search, inferred split or selection edit.
@@ -161,8 +183,9 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
      ok=await editor.insertSnippet(snippet,range);
     }else ok=await editor.edit(b=>b.replace(range,insert));
    }catch{ok=undefined;}
-   if(ok===false&&(op==='fr'||op==='slash'))return 'refused';
    if(ok===false&&exit)return await exit.finish();
+   if(ok===false&&(op==='fr'||op==='slash'))return 'refused';
+   if(ok===true&&exit?.received())return 'applied';
   }finally{exit?.dispose();}
   if(!live())return 'unknown';
   const actual=doc.getText();

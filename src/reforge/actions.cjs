@@ -117,6 +117,15 @@ function choices(text,anchor,active,lang='markdown',back){
  return out.map(x=>decorate(text,t,x));
 }
 function move(key,title,p){return {key,title,a:p,b:p,kind:'移动'};}
+// Display math often has a line break before the closing delimiter.
+// Never skip a later term, alignment row or a comment.
+function displayExit(c,at,text){
+ const b=c.mathBounds;
+ if(c.kind!=='blockMath'||!b?.closed||at<=b.inner_start||at>b.inner_end||
+    c.comment||c.inlineCode||c.codeBlock||c.mode.textEnv||c.mode.snippetlessEnv||
+    !['$$','\\[\\]','\\begin{equation}','\\begin{equation*}'].includes(b.delimiter))return;
+ if(!text.slice(at,b.inner_end).trim()&&text.slice(b.inner_start,at).trim())return b.outer_end;
+}
 function inlineExit(c,at){
  const b=c.mathBounds;
  if(c.kind==='inlineMath'&&b?.closed&&at===b.inner_end&&b.inner_start<at&&
@@ -240,4 +249,4 @@ function validate(text,a,b,lang,item){
  const after=scope(text.slice(0,from)+insert+text.slice(to),item.b,lang)?.tree;
  return !!after&&after.from===before.from&&after.to===before.to+insert.length-(to-from);
 }
-module.exports={inlineExit,canResume,scope,preview,choices,validate,jump,holes,marker};
+module.exports={displayExit,inlineExit,canResume,scope,preview,choices,validate,jump,holes,marker};

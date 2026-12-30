@@ -109,7 +109,8 @@ exports.run=async()=>{
     }else if(typeof token==='number')await wait(token);
     else {
      if(typeof token==='object'){
-      if(token.preedit)await send('Input.imeSetComposition',{text:token.preedit,selectionStart:token.preedit.length,selectionEnd:token.preedit.length});
+      if(token.batch)await e.edit(b=>b.insert(e.selection.active,token.batch));
+      else if(token.preedit)await send('Input.imeSetComposition',{text:token.preedit,selectionStart:token.preedit.length,selectionEnd:token.preedit.length});
       else await send('Input.insertText',{text:token.text});
      }else await key(send,token);
      if(pace&&!(mode==='cold'&&token==='ctrl:/'))await wait(pace);
@@ -156,6 +157,57 @@ exports.run=async()=>{
    await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
    await label('fr',/Manual|手动/);
    await label(';m',/Manual|手动/);
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='phrases'){
+   for(const n of [1,2,3,4,5,8,12,16,31,48,49,63,64,127,128,129,256,513]){
+    const phrase='比较实验中的应力分布'.repeat(n).slice(0,n);
+    await trial('batch-'+n,'若 $n|$',['Tab',{batch:phrase}],'若 $n$ '+phrase+'|');
+    if(n<=16)await trial('compose-'+n,'若 $n|$',['ArrowRight',{preedit:'bijiao'},{text:phrase}],'若 $n$ '+phrase+'|');
+   }
+   await trial('parts','若 $n$|',[{batch:'比较'},{batch:'三次'},{batch:'不同实验结果。'}],'若 $n$ 比较三次不同实验结果。|',5);
+   await trial('marked','若 $n|$',['Tab',{preedit:'bi'},{preedit:"bi'jiao"},{text:'比较一下，结果如下。'}],'若 $n$ 比较一下，结果如下。|');
+   await trial('delete-all','$x$待比较|',['Backspace','Backspace','Backspace',{batch:'新的实验结果'}],'$x$ 新的实验结果|');
+   await trial('manual-gap','$n$ |',[{batch:'比较一下'}],'$n$ 比较一下|');
+   await trial('native','$n$|',[{batch:'comparison'}],'$n$comparison|');
+   await trial('mixed','$n$|',[{batch:'比较 A 与 B。'}],'$n$ 比较 A 与 B。|');
+   await trial('batch-paste','|',[{batch:'若$n$比较'}],'若$n$比较|');
+   await trial('double','$$n$$|',[{batch:'比较'}],'$$n$$比较|');
+   await trial('inline-code','\x60$n$|\x60',[{batch:'比较'}],'\x60$n$比较|\x60');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
+  }
+  if(mode==='materials'){
+   const block=s=>'$$\n'+s+'\n$$';
+   const box='\\boxed{\\sigma_{1}\\le [\\sigma ]}';
+   const stress='\\sigma_{1}-\\nu(\\sigma_{2}+\\sigma_{3})';
+   const prose='对于各向同性的材料，广义胡克定律给出：$\\varepsilon_{1}= \\frac{'+stress+'}{E}$ 而单相拉伸实验中：$\\varepsilon_{lim}=\\frac{\\sigma_{lim}}{E}';
+   const word={text:'比较'},ime=[{preedit:'bi'},{preedit:'bijiao'},word];
+   for(const [id,keys] of [['tab',['Tab',word]],['arrow',['ArrowRight',word]],['ime',['Tab',...ime]],
+    ['imm',['Tab',{text:'比'},{text:'较'}]],['redo-word',['Tab',word,240,'Backspace','Backspace',{text:'比'}]],
+    ['redo-space',['Tab',word,240,'Backspace','Backspace','Backspace',...ime]]]){
+    await trial('hooke-'+id,prose+'|$',keys,prose+'$ '+(id==='redo-word'?'比':'比较')+'|');
+   }
+   await trial('already-out',prose+'$|',ime,prose+'$ 比较|');
+   await trial('erase',prose+'$比较|',['Backspace','Backspace',{text:'比'}],prose+'$ 比|');
+   await trial('han-batch','$n|$',['Tab',{batch:'比较实验结果'}],'$n$ 比较实验结果|');
+   await trial('no-punctuation','$n$|',[{text:'，比较'}],'$n$，比较|');
+   await trial('no-paste','|',[{batch:prose+'$比较'}],prose+'$比较|');
+   await trial('no-code','\x60$n$|\x60',[word],'\x60$n$比较|\x60');
+   await trial('box',block(box+'|'),['Tab'],block(box)+'|');
+   await trial('box-inside',block(box.slice(0,-1)+'|}'),['Tab','Tab'],block(box)+'|');
+   await trial('display','$$x|$$',['Tab'],'$$x$$|');
+   await trial('tex-display','\\[x|\\]',['Tab'],'\\[x\\]|',40,'tex');
+   await trial('tex-second','\\[x|\\]',['Tab'],'\\[x\\]|',40,'tex');
+   await trial('remain',block('a|+b'),['Tab'],block('a   |+b'));
+   for(const pace of [20,155])await trial('less-'+pace,block(stress+'|'),[...' <[\\sigma ]'.trim()],block(stress+'<[\\sigma ]|'),pace);
+   await trial('less-bare',block('x|'),['<'],block('x<|'));
+   await trial('less-le',block('x|'),[...'<=y'],block('x\\le y|'));
+   await trial('less-old',block('x|>y'),['<','b'],block('x<b|>y'));
+   await trial('less-code','\x60x|\x60',['<','b'],'\x60x<b|\x60');
+   await trial('paste-pair',block('x|'),[{text:'<a>'}],block('x<a>|'));
+   await trial('undo-gap','$n|$',['Tab',...ime,300,'cmd:z'],'$n$|');
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
@@ -353,6 +405,7 @@ exports.run=async()=>{
    for(const pace of [20,155]){
     await trial('direct-'+pace,math('|'),[...';m0I/2;pr','Tab','+','z'],math('\\frac{\\mu_{0}I}{2\\pi r}+z|'),pace);
     await trial('field-'+pace,math('|'),[...'fr','Tab',';','m','Tab','b','Tab'],math('\\frac{\\mu }{b}|'),pace);
+    await trial('both-fields-'+pace,math('|'),[...'fr','Tab',';','m','Tab',';','p','Tab','+','z'],math('\\frac{\\mu }{\\pi }+z|'),pace);
     await trial('paren-'+pace,math('|'),[...'fr','Tab','(',...'sin(;a)',')','Tab','b','Tab'],math('\\frac{(\\sin(\\alpha ))}{b}|'),pace);
     await trial('functions-'+pace,math('|'),[...'sin(x)sr+cos(x)sr<=1'],math('\\sin(x)^{2}+\\cos(x)^{2}\\le 1|'),pace);
     await trial('curl-'+pace,math('|'),[...'(nablaxxBvv)**Svv'],math('(\\nabla \\times \\boldsymbol{B})\\cdot \\boldsymbol{S}|'),pace);
@@ -534,7 +587,7 @@ exports.run=async()=>{
    await trial('punctuation','$x|$',['ArrowRight',{text:'，'},han],'$x$，成立|');
    await trial('manual','$x|$',['ArrowRight',' ',han],'$x$ 成立|');
    await trial('undo','$x|$',['ArrowRight',han,150,'cmd:z'],'$x$|');
-   await trial('no-exit','$x$|',[han],'$x$成立|');
+   await trial('no-exit','$x$|',[han],'$x$ 成立|');
    await trial('just-exit','$x|$',['ArrowRight'],'$x$|');
    for(const pace of [10,5])await trial('rapid-'+pace,'故 $q+x_i|$',['ctrl:/',...'y+1','Tab','+','z','ArrowRight',han],'故 $q+\\frac{x_i}{y+1}+z$ 成立|',pace);
    await v.workspace.getConfiguration('ultraSnips').update('spaceAfterInlineMath',false,v.ConfigurationTarget.Global);

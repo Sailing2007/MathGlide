@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.9** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.10** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -32,6 +32,8 @@ Let $\frac{x_{i}^{2}}{\sqrt{y_{j}}}+z$.
 ```
 
 Prefer to build a fraction as you go? Type `x`, press **Ctrl+/**, type `y+1` and press **Tab**. Continue with `+z` to get `\frac{x}{y+1}+z`. With the built-in snippets, `x/y` followed by **Tab** also works. Use **Alt+/** for a literal slash or disable `ultraSnips.autoFraction.enabled`.
+
+Press **Tab** after the last term of display math to move past the closing `$$`, even on the next line. Inside brackets or `\boxed{…}`, press **Tab** to leave the current pair first. In Markdown math, typing `x<[y]` removes the editor’s automatic `>` and keeps existing comparisons intact.
 
 ### From a fraction back to prose
 
@@ -162,7 +164,7 @@ On macOS, Ctrl means Control. With VSCode Neovim in Insert mode, use **Ctrl+Alt*
 Search Settings for `@ext:zhengze.mathglide`.
 
 - `ultraSnips.parameterHints` shows the current argument in the status bar. Set it to `off` to hide hints.
-- `ultraSnips.spaceAfterInlineMath` separates adjacent Han characters and inline math in Markdown and Quarto. It also handles Chinese text entered after leaving the formula.
+- `ultraSnips.spaceAfterInlineMath` separates adjacent Han characters and inline math in Markdown and Quarto. It also handles phrases typed or retyped immediately after the closing delimiter.
 - `ultraSnips.snippets.files` sets a custom collection in place of bundled triggers. Review these files before trusting them. They can run JavaScript. Restricted Mode uses the bundled collection.
 
 ## Contributing

@@ -144,7 +144,8 @@ function watch(v,ctx,load,held){
   // Markdown may have inserted <> in one change. Only remove a matching
   // closer we actually observed, never an existing comparison or tag.
   for(const [i,pair] of job.closers.slice().reverse().entries()){
-   if(pair.ch==='>'&&text[job.end+i]==='>'&&edits.some(e=>e.from===pair.at&&text.slice(e.from,e.to)==='<='))
+   if(pair.ch==='>'&&text[pair.at]==='<'&&text[job.end+i]==='>'&&
+      calls.mathAt(text,job.editor.document.languageId,pair.at,job.end+i+1,pair.at)!==undefined)
     edits.push({from:job.end+i,to:job.end+i+1,value:''});
   }
   return edits;
@@ -164,7 +165,7 @@ function watch(v,ctx,load,held){
   return pending?.editor===editor&&pending.version===editor.document.version&&
    pending.end===at&&!!compact(pending,state,text);
  }
- function flush(next,field=false){
+ function flush(next,field=false,nested=false){
   const job=pending;
   if(job?.submitting||held?.())return;
   reset();
@@ -199,6 +200,17 @@ function watch(v,ctx,load,held){
    if(job.script?.base&&(tail==='j'||Array.from(accents).some(name=>name.startsWith(tail))))pending=job;
    return;
   }
+  const final=nested&&state.finishField?.(text,end,edits);
+  if(final){
+   const range=new v.Range(doc.positionAt(final.from),doc.positionAt(final.to));
+   const snippet=new v.SnippetString().appendText(final.value);
+   if(final.afterStop)snippet.appendTabstop(1).appendText(final.afterStop);
+   snippet.appendTabstop(0);
+   return editor.insertSnippet(snippet,range,{keepWhitespace:true}).then(ok=>{
+    if(ok&&!final.afterStop&&doc.version===version+1)state.resetFields();
+    return ok;
+   },()=>false);
+  }
   const at=edits.reduce((pos,e)=>e.to<=end?pos+e.value.length-(e.to-e.from):pos,end);
   // Keep observing single-character appends while an idle edit is
   // crossing the extension-host boundary. Only a definite refusal may
@@ -226,6 +238,11 @@ function watch(v,ctx,load,held){
    if(!ok||editor!==v.window.activeTextEditor||doc.version!==version+1||editor.selections.length!==1||
       !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==at)return false;
    if(next)return next();
+   // Removing just the Markdown closer must not interrupt a slow <=.
+   if(edits.every(e=>e.from>=end&&e.value==='')){
+    pending={...job,version:doc.version,closers:job.closers.filter(pair=>pair.ch!=='>')};
+    return true;
+   }
    if(partial){
     pending={...job,version:doc.version,end:at,tail:doc.getText().slice(Math.max(job.start,at-10),at)};
     return true;
@@ -284,7 +301,7 @@ function watch(v,ctx,load,held){
    job.submitting=false;
   }
   if(job.submitting)return;
-  if(!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
+  if(text!=='<>'&&!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
      !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|xx|[a-z]{2}\()$/.test(job.tail))return;
   clearTimeout(timer);
   timer=setTimeout(()=>flush(),110);

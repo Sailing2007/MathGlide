@@ -17,7 +17,7 @@
 
 在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
 
-本页介绍 `main` 分支的 **2.9** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+本页介绍 `main` 分支的 **2.10** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
 
 ## 写出第一句话
 
@@ -32,6 +32,8 @@
 ```
 
 也可以边想边写。在公式里写 `x`，按 **Ctrl+/**，写 `y+1`，按 **Tab**，再接着写 `+z`，就得到 `\frac{x}{y+1}+z`。使用内置词库时，直接写 `x/y` 再按 **Tab** 也可以。**Alt+/** 输入字面斜线。关闭 `ultraSnips.autoFraction.enabled` 可恢复普通斜线。
+
+在独立公式的最后一项后按 **Tab** 可以越过下一行的 `$$`。在括号或 `\boxed{…}` 内，先按 **Tab** 离开当前括号。Markdown 公式中输入 `x<[y]` 时，MathGlide 会移除编辑器自动配对的 `>`，已有的比较符号保持原样。
 
 ### 从物理量写到正文
 
@@ -163,7 +165,7 @@ macOS 的 Ctrl 指 Control 键。使用 VSCode Neovim 时，在 Insert 模式下
 在设置中搜索 `@ext:zhengze.mathglide`。
 
 - `ultraSnips.parameterHints` 在底栏显示当前参数。设为 `off` 可关闭提示。
-- `ultraSnips.spaceAfterInlineMath` 控制 Markdown 和 Quarto 中的中文间距。写完 `中文$x$` 会得到 `中文 $x$`。退出公式后再输入汉字也会补一格。标点、行尾和已有空格不会多补。
+- `ultraSnips.spaceAfterInlineMath` 控制 Markdown 和 Quarto 中的中文间距。写完 `中文$x$` 会得到 `中文 $x$`。紧跟结束符输入中文词句或删除后重打也会补一格。标点、行尾和已有空格不会多补。
 - `ultraSnips.snippets.files` 指定自定义词库，替代内置触发器。片段可执行 JavaScript，请先核查来源。受限工作区使用内置词库。
 
 ## 参与贡献
