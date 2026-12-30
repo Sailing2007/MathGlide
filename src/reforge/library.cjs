@@ -136,7 +136,15 @@ function create(ctx,status,refresh){
  register('find',async()=>{
   const ed=v.window.activeTextEditor;if(!ed)return;
   const state=load(ed.document);await state.ready;
-  if(state===active&&ed===v.window.activeTextEditor&&state.bundle)showCatalog(catalog(state.bundle.snippets),repo.templates,undefined,state.auto);
+  if(state!==active||ed!==v.window.activeTextEditor||!state.bundle)return;
+  const entries=catalog(state.bundle.snippets);
+  if(!state.custom){
+   for(const [label,description,preview,sample] of [
+    ['fr','分式 / Fraction','\\frac{□}{□}','fr x y'],
+    ['rt','根号 / Square root','\\sqrt{□}','rt x']
+   ])entries.push({label,description,preview,examples:[sample],group:'公式结构/分式与根式',terms:description,aliases:[]});
+  }
+  showCatalog(entries,repo.templates,undefined,state.auto);
  });
  register('reloadSnippets',()=>{repo.clear();invalidate();status.message('MathGlide · 词库缓存已清除');});
  register('openSettings',()=>v.commands.executeCommand('workbench.action.openSettings','@ext:zhengze.mathglide'));

@@ -1,5 +1,5 @@
 'use strict';
-const {scanContext}=require('./context.cjs');
+const calls=require('./calls.cjs');
 const functions=new Set('sin cos tan asin acos atan sinh cosh tanh cot sec csc exp ln log det'.split(' '));
 const punctuation=/^(?:;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->)$/;
 
@@ -35,12 +35,11 @@ function plan(text,lang,auto,candidates,frame,prior){
   let from=to-code.length;
   if(!auto.has(code)||text.slice(from,to)!==code||text[from-1]==='\\'||
      code[0]===';'&&text[from-1]===';')continue;
-  const c=scanContext(text,to,{language:lang==='latex'?'latex':'markdown'});
-  if(!c.mathBounds?.closed||from<c.mathBounds.inner_start||c.mode.textEnv||c.mode.snippetlessEnv||
-     c.comment||c.inlineCode||c.codeBlock||c.macros.some(m=>['ce','pu','label','ref','operatorname'].includes(m.name)))continue;
-  const head=text.slice(Math.max(c.mathBounds.inner_start,text.lastIndexOf('\n',from)+1,from-512),to);
+  const start=calls.mathAt(text,lang,from,to,to);
+  if(start===undefined)continue;
+  const head=text.slice(Math.max(start,text.lastIndexOf('\n',from)+1,from-512),to);
   if(/(?:^|[=(\[+,\-\s])(?:fr|rt|sum|int|pm) [^&{}]*$/.test(head)||frame?.(head))continue;
-  const prev=edits.at(-1)??prior,before=text.slice(Math.max(c.mathBounds.inner_start,from-80),from);
+  const prev=edits.at(-1)??prior,before=text.slice(Math.max(start,from-80),from);
   const boundary=prev?.to===from||!/[A-Za-z0-9_\\]$/.test(before);
   let value=auto.get(code);
   if(functions.has(code)){
@@ -69,11 +68,16 @@ function plan(text,lang,auto,candidates,frame,prior){
 function watch(v,ctx,load){
  let pending,timer;
  function reset(){clearTimeout(timer);timer=pending=undefined;}
- function editsFor(job,state,text){
+ function editsFor(job,state,text,parsed){
   const list=hits(text,job.start,job.end);
   if(!state.auto||list.length>64)return [];
   const prior=job.prior;
-  const edits=plan(text,job.editor.document.languageId,state.auto,list,state.frame,prior);
+  let edits=plan(text,job.editor.document.languageId,state.auto,list,state.frame,prior);
+  if(job.call){
+   const {roots,active}=parsed??calls.scan(text,job.start,job.end);
+   if(active)return [];
+   edits=calls.merge(text,job.editor.document.languageId,roots,edits);
+  }
   // A Greek command at a cell boundary reused the following whitespace.
   // If a letter is typed before that space, separate it from the command.
   if(prior&&/^[A-Za-z]/.test(text.slice(job.start,job.end))){
@@ -96,7 +100,10 @@ function watch(v,ctx,load){
   if(editor!==v.window.activeTextEditor||doc.version!==version||editor.selections.length!==1||
      !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==end||
      doc.offsetAt(doc.lineAt(doc.lineCount-1).range.end)>250000)return;
-  const text=doc.getText(),edits=editsFor(job,load(doc),text);
+  const text=doc.getText(),state=load(doc);
+  const parsed=job.call&&state.auto?calls.scan(text,job.start,end):undefined;
+  if(parsed?.active&&!next){pending=job;return;}
+  const edits=editsFor(job,state,text,parsed);
   if(!edits.length)return;
   const at=edits.reduce((pos,e)=>e.to<=end?pos+e.value.length-(e.to-e.from):pos,end);
   return editor.edit(b=>{
@@ -145,12 +152,15 @@ function watch(v,ctx,load){
   if(job.end-job.start>1024)return reset();
   if(pair)job.closers.push({ch:text[1],at});
   job.tail=(job.tail+text[0]).slice(-10);
-  if(!job.prior&&!timer&&!/(?:;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|vv|sr|cb|xx|[a-z]{2}\()$/.test(job.tail))return;
+  if(/(?:fr|rt|sum|int)\($/.test(job.tail))job.call=true;
+  if(!job.prior&&!timer&&!(job.call&&text===')')&&!/(?:;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|vv|sr|cb|xx|[a-z]{2}\()$/.test(job.tail))return;
   clearTimeout(timer);
   timer=setTimeout(()=>flush(),110);
  }
  ctx.subscriptions.push(v.workspace.onDidChangeTextDocument(changed),
-  v.window.onDidChangeActiveTextEditor(reset),v.workspace.onDidChangeConfiguration(reset),
+  v.window.onDidChangeActiveTextEditor(reset),v.workspace.onDidChangeConfiguration(e=>{
+   if(e.affectsConfiguration('ultraSnips'))reset();
+  }),
   v.window.onDidChangeTextEditorSelection(e=>{
    if(pending?.editor!==e.textEditor)return;
    if(e.selections.length!==1||!e.selections[0].isEmpty)return reset();
@@ -158,9 +168,16 @@ function watch(v,ctx,load){
    if(at===pending.end)return;
    if(at===pending.end+1){
     const closer=doc.getText(new v.Range(doc.positionAt(at-1),doc.positionAt(at)));
+    // The inline exit handler consumes the same immutable burst.
+    if(closer==='$'&&timer)return;
     if(/^[)\]}]$/.test(closer)||pending.closers.at(-1)?.ch===closer){
      if(pending.closers.at(-1)?.ch===closer)pending.closers.pop();
-     pending.end=at;return;
+     pending.end=at;
+     if(pending.call&&closer===')'){
+      clearTimeout(timer);
+      timer=setTimeout(()=>flush(),110);
+     }
+     return;
     }
    }
    reset();
@@ -185,8 +202,14 @@ function watch(v,ctx,load){
   if(child)change.template={...child,insert:prefix+child.insert,tabstops:child.tabstops.map(
    t=>({...t,from:t.from+prefix.length,to:t.to+prefix.length}))};
  }
- // Leave ordinary field navigation entirely native. A round trip to the
- // extension host on every Tab lets subsequent keys enter the old field.
- return {prepend,flush,waiting:editor=>pending?.editor===editor&&!!timer};
+ // Transfer a pending expansion to the verified inline exit transaction.
+ function take(editor,text,bounds){
+  const job=pending;
+  if(!timer||job?.editor!==editor||job.version!==editor.document.version||
+     job.end!==bounds.inner_end||text[job.end]!=='$')return [];
+  reset();
+  return editsFor(job,load(editor.document),text).filter(e=>e.from>=bounds.inner_start&&e.to<=job.end);
+ }
+ return {prepend,flush,take,waiting:editor=>pending?.editor===editor&&!!timer};
 }
 module.exports={compile,plan,hits,watch};

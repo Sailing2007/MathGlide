@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.6** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.7** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -69,9 +69,26 @@ $$
 
 Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. For a cross product, `xx` expands automatically after `nabla` or a single bold vector. On its own, use `xx` and **Tab**.
 
+### Writing nested expressions
+
+Type `fr(rt(x+1),fr(a,b))+z` straight through in math mode, without spaces or **Tab**.
+
+```latex
+\frac{\sqrt{x+1}}{\frac{a}{b}}+z
+```
+
+Commas separate arguments at the same level. The outer closing parenthesis commits the whole expression, so `f(a,b)` stays together in `fr(f(a,b),y)`. This works with `fr(x,y)`, `rt(x)`, `sum(i=1,n,x)` and `int(0,1,x)`. The status bar shows the current argument.
+
+To fill one field at a time, type `fr` **Tab** `rt` **Tab** `x`.
+
+- Press **Tab** to go straight to the denominator. Type `y` and press **Tab** to continue outside the fraction.
+- Press **→** to leave just the root. Type `+z` in the numerator, then press **Tab** for the denominator.
+
+After reopening the file, **Tab** still advances at the end of a root or fraction field. Matching abbreviations expand first. Use **Ctrl+L** to move explicitly and **Ctrl+Shift+L** to go back.
+
 ### Which codes expand automatically?
 
-Keep typing through operators and function calls. In an active snippet, **Tab** after an automatic symbol moves to the next field. A template such as `fr` still opens with **Tab**.
+Keep typing through operators and function calls. In an active snippet, **Tab** after an automatic symbol moves to the next field.
 
 | Type without Tab or spaces | LaTeX |
 | --- | --- |

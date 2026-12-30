@@ -65,6 +65,26 @@ function stops(t,text,p){
  if(t.to>p&&/^\s+$/.test(text.slice(p,t.to)))out.forward=t.to;
  return out;
 }
+// Arrowing out of a placeholder can end VS Code's native snippet session.
+// Only resume at a verified argument end, never in arbitrary braces.
+function canResume(text,at,lang,cell){
+ if(!/^[)\]]*}/.test(text.slice(at,at+16)))return false;
+ if(cell){
+  if(at<cell.lo||at>=cell.end||!domain(text,at,lang))return false;
+  const local=text.slice(cell.lo,cell.end);
+  if(local.includes('\\begin')||local.includes('$'))return false;
+  text='$'+local+'$';
+  at-=cell.lo-1;
+ }
+ const tree=read(text,at,lang);
+ if(!tree)return false;
+ for(let p=at;tree.closers.has(p);p++){
+  const field=tree.closers.get(p);
+  if(['num','den','radicand','top','bottom'].includes(field.role))return true;
+  if(field.role!=='body'||field.owner.to!==p+1)break;
+ }
+ return false;
+}
 function choices(text,anchor,active,lang='markdown',back){
  const s=scope(text,active,lang);
  if(!s)return [];
@@ -77,6 +97,19 @@ function choices(text,anchor,active,lang='markdown',back){
   return text.slice(from,to)===source.slice(from,to);
  });
  if(same){
+  // A completed child at the very end of a numerator has no more
+  // input of its own. Match the native snippet's next editable stop.
+  for(let p=active;t.closers.has(p);p++){
+   const field=t.closers.get(p);
+   if(p>active&&['num','top'].includes(field.role)&&field.owner.args[1]){
+    const next=move('l','下一参数',field.owner.args[1].to);
+    const index=out.findIndex(x=>x.key==='l');
+    if(index<0)out.push(next);
+    else out[index]=next;
+    break;
+   }
+   if(!['radicand','den','bottom','body'].includes(field.role)||field.owner.to!==p+1)break;
+  }
   const {forward}=stops(t,text,active);
   if(!out.some(x=>x.key==='l')&&forward>active)out.push(move('l','到下一个结构位置',forward));
 
@@ -194,4 +227,4 @@ function validate(text,a,b,lang,item){
  const after=scope(text.slice(0,from)+insert+text.slice(to),item.b,lang)?.tree;
  return !!after&&after.from===before.from&&after.to===before.to+insert.length-(to-from);
 }
-module.exports={scope,preview,choices,validate,jump,holes,marker};
+module.exports={canResume,scope,preview,choices,validate,jump,holes,marker};

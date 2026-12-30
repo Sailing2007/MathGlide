@@ -30,7 +30,7 @@ function join(parent,child,text,from,to){
  if(!linear(child))return;
  let match=locate(parent,text,from,to),closing='';
  // Paired parentheses typed inside the field belong before the unchanged
- // outer tail. Preserve them and keep the child exit inside the pair.
+ // outer tail. Carry them along with the remaining fields.
  if(!match&&parent){
   let left=text.slice(Math.max(parent.from,from-256),from);
   while(closing.length<12&&/^[)\]]$/.test(text[to+closing.length]||'')){
@@ -47,9 +47,9 @@ function join(parent,child,text,from,to){
  const {current,cut,insert,tabstops}=match;
  const tail=tabstops.slice(current+1);
  const stops=child.tabstops.slice();
- // When the final value already reaches the exit, Tab goes straight on.
+ // Only the outer session needs an exit. Never discard a selected value.
  const last=stops.at(-1);
- if(last.from===last.to&&stops.at(-2).to===last.from)stops.pop();
+ if(last.from===last.to)stops.pop();
  const shift=child.insert.length+closing.length-cut;
  for(const s of tail)stops.push({...s,from:s.from+shift,to:s.to+shift,index:[stops.length]});
  return {insert:child.insert+closing+insert.slice(cut),tabstops:stops};

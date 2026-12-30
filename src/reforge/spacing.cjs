@@ -4,20 +4,20 @@ const han=/^\p{Script=Han}/u;
 
 // One candidate at the active caret. Typing inside a formula authorizes
 // its left gap. Crossing the closing delimiter arms the right one.
-function create(v,ctx){
+function create(v,ctx,take){
  let inside,pending,change,timer;
  const busy=new Set();
  function reset(){
   clearTimeout(timer);
   inside=pending=change=undefined;
  }
- function track(editor,at,bounds,text){
+ function track(editor,at,bounds,text,gaps=true){
   if(!text||!['markdown','quarto'].includes(editor.document.languageId))return reset();
   const doc=editor.document,version=doc.version;
   if(pending){
    // Content notifications can precede several intermediate caret updates.
    const p=pending;
-   if(p.shifted&&at===p.at-1)return;
+   if(p.shifted&&at===p.at-p.shifted)return;
    p.shifted=false;
    if(p.editor===editor&&p.version===version&&at>=p.at&&at<=p.at+p.tail.length){
     if(at===p.at+p.tail.length)schedule(p);
@@ -27,14 +27,22 @@ function create(v,ctx){
   }
   const changed=change?.doc===doc&&change.version===version;
   const exited=inside?.editor===editor&&inside.version===version&&inside.at===at;
-  const closed=changed&&change.end===at&&text[at-1]==='$';
+  // VS Code may coalesce the selection inside a just-filled formula
+  // with the move across its closing dollar, even with the first Han edit.
+  const tail=changed?change.tail||'':'';
+  if(tail&&at!==change.exit+tail.length)return;
+  at-=tail.length;
+  const closed=changed&&(change.end===at||change.end===at-1)&&text[at-1]==='$';
   if(exited||closed){
    const b=exited?inside.bounds:scanContext(text,at-1,{language:'markdown'}).mathBounds;
    if(b?.closed&&b.mode==='inlineMath'&&b.outer_end===at&&b.inner_end>b.inner_start){
     const start=b.outer_start;
+    if(!exited&&change.end===at-1&&change.start<b.inner_start)return reset();
     const edited=changed&&change.start>=start&&change.end<=at;
-    const left=edited&&/\p{Script=Han}$/u.test(text.slice(Math.max(0,start-2),start))?start:undefined;
-    pending={editor,doc,version,at,tail:'',left};
+    const left=gaps&&edited&&/\p{Script=Han}$/u.test(text.slice(Math.max(0,start-2),start))?start:undefined;
+    const edits=take?.(editor,text,b)??[];
+    if(!gaps&&!edits.length)return reset();
+    pending={editor,doc,version,at,tail,left,edits,gaps,inner:b.inner_start};
     inside=change=undefined;
     schedule(pending);
     return;
@@ -54,16 +62,16 @@ function create(v,ctx){
  }
  function gaps(editor,at,tail){
   const p=pending;
-  if(p?.editor===editor&&p.version===editor.document.version&&p.at===at&&p.tail===tail)
+  if(p?.editor===editor&&p.version===editor.document.version&&p.at===at&&p.tail===tail&&p.gaps)
    return {left:p.left,right:han.test(tail)};
  }
  function schedule(p){
   clearTimeout(timer);
-  if(p.left===undefined&&!han.test(p.tail))return;
+  if(!p.edits.length&&p.left===undefined&&!han.test(p.tail))return;
   if(/^[a-zA-Z']+$/.test(p.tail))return; // Possible IME preedit.
   if(Array.from(busy).some(t=>t.editor===p.editor))return;
   if(p.doc.offsetAt(p.editor.selection.active)===p.at+p.tail.length)
-   timer=setTimeout(()=>insert(p),24);
+   timer=setTimeout(()=>insert(p),p.edits.length?90:24);
  }
  function insert(p){
   if(pending!==p)return;
@@ -71,28 +79,57 @@ function create(v,ctx){
   if(v.window.activeTextEditor!==editor||editor.document!==doc||doc.isClosed||doc.version!==version||
      editor.selections.length!==1||!editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==at+tail.length||
      doc.getText(new v.Range(doc.positionAt(at),doc.positionAt(at+tail.length)))!==tail)return reset();
-  const right=han.test(tail);
-  // Keep listening after a left-only edit for text typed after a pause.
-  p.leading=!tail&&left!==undefined;
+  const changes=p.edits.slice();
+  if(left!==undefined)changes.push({from:left,to:left,value:' '});
+  if(p.gaps&&han.test(tail))changes.push({from:at,to:at,value:' '});
+  // A delayed Han commit may follow a left gap or an inline expansion.
+  if(!tail&&p.gaps)p.leading=changes;
   void editor.edit(b=>{
-   if(left!==undefined)b.insert(doc.positionAt(left),' ');
-   if(right)b.insert(doc.positionAt(at),' ');
-  },{undoStopBefore:false,undoStopAfter:true}).then(()=>{},()=>{});
+   for(const e of changes)b.replace(new v.Range(doc.positionAt(e.from),doc.positionAt(e.to)),e.value);
+  },{undoStopBefore:!!p.edits.length,undoStopAfter:true}).then(()=>{},()=>{});
  }
  ctx.subscriptions.push(v.window.onDidChangeActiveTextEditor(reset),
   v.workspace.onDidChangeTextDocument(e=>{
    const doc=e.document;
    if(doc!==v.window.activeTextEditor?.document||!e.contentChanges.length)return;
-   if(e.reason||e.contentChanges.length!==1)return reset();
+   if(e.reason)return reset();
+   if(pending?.leading&&doc===pending.doc&&doc.version===pending.version+1){
+    const p=pending;
+    if(p.leading.length===e.contentChanges.length&&p.leading.every(x=>e.contentChanges.some(
+     d=>d.rangeOffset===x.from&&d.rangeLength===x.to-x.from&&d.text===x.value))){
+     p.shifted=p.leading.reduce((n,x)=>n+x.value.length-(x.to-x.from),0);
+     p.at+=p.shifted;p.version++;p.left=p.leading=undefined;p.edits=[];
+     return;
+    }
+   }
+   if(e.contentChanges.length!==1)return reset();
    const [d]=e.contentChanges;
    const p=pending;
    if(!p){
+    if(change?.doc===doc&&change.version+1===doc.version&&!d.rangeLength&&
+       !/[\r\n]/.test(d.text)&&han.test(d.text)&&(change.tail?.length||0)+d.text.length<=128){
+     const exit=change.exit??d.rangeOffset;
+     const pos=doc.positionAt(exit);
+     if((change.end===exit||change.end===exit-1)&&d.rangeOffset===exit+(change.tail?.length||0)&&
+        doc.lineAt(pos.line).text[pos.character-1]==='$'){
+      change={...change,version:doc.version,exit,tail:(change.tail||'')+d.text};
+      return;
+     }
+    }
     change=d.text?{doc,version:doc.version,start:d.rangeOffset,end:d.rangeOffset+d.text.length}:undefined;
     return;
    }
    if(doc!==p.doc||doc.version!==p.version+1)return reset();
-   if(p.leading&&d.rangeOffset===p.left&&!d.rangeLength&&d.text===' '){
-    p.at++;p.version++;p.left=undefined;p.leading=false;p.shifted=true;
+   // The arrow can cross '$' before a held Tab replacement lands.
+   // Rebase only the exact suffix of this same inline formula.
+   if(!p.tail&&!p.edits.length&&Array.from(busy).some(t=>t.editor===p.editor)&&
+      d.rangeLength&&d.rangeOffset>=p.inner&&d.rangeOffset+d.rangeLength===p.at-1&&
+      d.text&&!/[$\r\n]/.test(d.text)){
+    const delta=d.text.length-d.rangeLength;
+    const pos=doc.positionAt(p.at+delta);
+    if(doc.lineAt(pos.line).text[pos.character-1]!=='$')return reset();
+    p.at+=delta;p.shifted=delta;p.version++;
+    schedule(p);
     return;
    }
    if(!d.rangeLength&&d.rangeOffset===p.at+p.tail.length)p.tail+=d.text;
@@ -101,7 +138,7 @@ function create(v,ctx){
    p.version++;
    if(p.tail.length>128||/[\r\n]/.test(p.tail))return reset();
    // Pinyin can arrive as multiple edits before the IME commits Han text.
-   if(!han.test(p.tail)&&p.left===undefined&&!/^[a-zA-Z']{0,48}$/.test(p.tail))return reset();
+   if(!p.edits.length&&!han.test(p.tail)&&p.left===undefined&&!/^[a-zA-Z']{0,48}$/.test(p.tail))return reset();
    schedule(p);
   }),{dispose:reset});
  return {track,reset,hold,gaps};

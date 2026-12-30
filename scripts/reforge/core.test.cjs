@@ -557,7 +557,7 @@ test('nested templates carry only exact, untouched, sequential stops',()=>{
  const child=fields(['\\sqrt{',null,'}']);
  const merged=join(parent,child,'$Lrt &= R$',2,4);
  assert.equal(merged.insert,'\\sqrt{} &= R');
- assert.deepEqual(merged.tabstops.map(s=>s.from),[6,7,11,12]);
+ assert.deepEqual(merged.tabstops.map(s=>s.from),[6,11,12]);
  for(const source of ['$Zrt &= R$','$Lrt &+ R$','$Lrt &= xR$','$Lrt &= R$!']){
   assert.equal(join(parent,child,source,2,4),undefined);
  }
@@ -660,10 +660,81 @@ test('a nested child keeps paired closers before the untouched outer arguments',
  const root=fields(['\\sqrt{',null,'}']);
  const merged=join(parent,root,'$L([rt]) &= R$',4,6);
  assert.equal(merged.insert,'\\sqrt{}]) &= R');
- assert.deepEqual(merged.tabstops.map(t=>t.from),[6,7,13,14]);
+ assert.deepEqual(merged.tabstops.map(t=>t.from),[6,13,14]);
  for(const source of ['$L([rt)] &= R$','$L([rt]) &= zR$','$L([rt]) &+ R$','$Lxxrt]) &= R$'])
   assert.equal(join(parent,root,source,4,6),undefined,source);
 });
 test('compact powers are resolved once by the enclosing call',()=>{
  assert.equal(apply('$(fr xsr ycb|)$','tab'),'$(\\frac{x^{2}}{y^{3}})$');
+});
+
+test('only full, balanced structure calls in the typed math span can commit',()=>{
+ const calls=require('../../src/reforge/calls.cjs');
+ function write(text,start=0,end=text.length){
+  const {roots}=calls.scan(text,start,end);
+  for(const e of calls.merge(text,'markdown',roots,[]).reverse())
+   text=text.slice(0,e.from)+e.value+text.slice(e.to);
+  return text;
+ }
+ for(const raw of ['fr(x)','rt(a,b)','int(f)','fr(x, )','fr(,x)','fr(rt(x),)','fr(rt(x),y',
+    'fr(rt(a,b),y)','fr([x),y)','fr(1,2,3)','fr(a&b,c)','fr(x,\\text{fr(a,b)})',
+    'afr(a,b)','x_rt(a)','\\rt(x)','\\operatorname{rt(x)}','\\text{rt(x)}','\\ce{rt(x)}','\\label{rt(x)}']){
+  const text='$'+raw+'$';
+  assert.equal(write(text),text);
+ }
+ for(const text of ['rt(x)','\x60$rt(x)$\x60','$$\n% rt(x)\n$$','$rt(x)'])assert.equal(write(text),text);
+ assert.equal(write('$rt(x)$',2),'$rt(x)$');
+ assert.equal(write('$rt(x)$',1,5),'$rt(x)$');
+ assert.equal(write('$fr(f(a,b),rt(x_{i,j}))+rt(z)$'),'$\\frac{f(a,b)}{\\sqrt{x_{i,j}}}+\\sqrt{z}$');
+ const invalid='$fr(;a,)$';
+ assert.deepEqual(calls.merge(invalid,'markdown',calls.scan(invalid,1,invalid.length-1).roots,
+  [{from:4,to:6,value:'\\alpha '}]),[]);
+ const raw='fr(rt(x),';
+ assert.equal(calls.scan(raw,0,raw.length).active.index,1);
+});
+test('coalesced exit after an inline replacement still authorizes both gaps',()=>{
+ for(const sequence of ['merged','normal','arrow-first']){
+  const {v,editor,doc}=setup();
+  let change;
+  v.window.onDidChangeActiveTextEditor=()=>{};
+  v.workspace={onDidChangeTextDocument:fn=>{change=fn;}};
+  doc.positionAt=n=>({line:0,character:n});
+  doc.lineAt=()=>doc;
+  const spacing=require('../../src/reforge/spacing.cjs').create(v,{subscriptions:[]});
+  const release=spacing.hold(editor);
+  if(sequence==='arrow-first'){
+   doc.text='故$rt x$';
+   edit(5,0,'x');
+   spacing.track(editor,7,undefined,doc.text);
+  }
+  doc.text='故$\\sqrt{x}$';
+  const exit=doc.text.length;
+  function edit(rangeOffset,rangeLength,text){
+   doc.version++;
+   change({document:doc,contentChanges:[{rangeOffset,rangeLength,text}]});
+  }
+  edit(2,4,'\\sqrt{x}');
+  if(sequence==='normal')spacing.track(editor,exit,undefined,doc.text);
+  doc.text+='成';
+  edit(exit,0,'成');
+  doc.text+='立';
+  edit(exit+1,0,'立');
+  spacing.track(editor,exit+2,undefined,doc.text);
+  assert.deepEqual(spacing.gaps(editor,exit,'成立'),{left:1,right:true});
+  spacing.reset();
+  release();
+ }
+});
+
+test('display padding stays outside a wrapped operand',()=>{
+ assert.equal(apply('$$\n  x+y|\n$$','fr'),'$$\n  x+\\frac{y}{□}\n$$');
+ assert.equal(apply('$$\n  x+y|\n$$','rt'),'$$\n  \\sqrt{x+y}\n$$');
+ assert.equal(apply('$$\nx+\ny|\n$$','fr'),undefined);
+});
+test('only verified structure ends recover field Tab',()=>{
+ const {canResume}=require('../../src/reforge/actions.cjs');
+ for(const input of ['$\\frac{(x|)}{b}$','$\\sqrt{x|}$','$\\binom{a}{x|}$'])
+  assert(canResume(input.replace('|',''),input.indexOf('|'),'markdown'),input);
+ for(const input of ['$\\text{x|}$','$\\foo{x|}$','$\\frac{x|+z}{y}$','$\\sqrt{x|$','$(x|)$'])
+  assert(!canResume(input.replace('|',''),input.indexOf('|'),'markdown'),input);
 });

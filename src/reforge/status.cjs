@@ -75,6 +75,10 @@ function shorthand(head,frame,map=parameterLabels){
 function hint(text,at,b,state={},layout){
  if(!b||!b.closed||b.inner_start>at||b.inner_end<at||b.inner_end-b.inner_start>8192)return '';
  const source=text.slice(b.inner_start,b.inner_end),p=at-b.inner_start;
+ if(state.auto&&source.includes('(')){
+  const call=require('./calls.cjs').scan(source,Math.max(0,p-1024),p).active;
+  if(call&&call.index<forms.get(call.code).length-1)return guide(call.code,call.index)+'  ·  '+(call.index<forms.get(call.code).length-2?', 下一项':') 结束');
+ }
  const short=shorthand(source.slice(0,p),state.frame,state.guides);
  if(short)return short;
  const fieldHint=state.fieldHint?.(text,at,at);

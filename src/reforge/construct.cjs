@@ -16,13 +16,15 @@ function address(text,tree,lo,hi,op){
   return lo;
  }
  if(field.from===hi&&field.to===hi)return hi;
- if(last<0||field.to!==hi)return;
- const content=text.slice(field.from,hi);
+ if(last<0||field.to!==hi&&(field.role!=='formula'||text.slice(hi,field.to).trim()))return;
+ // Ignore display padding outside the expression, never inside it.
+ const startAt=field.role==='formula'?field.from+text.slice(field.from,hi).search(/\S/):field.from;
+ const content=text.slice(startAt,hi);
  if(/[\r\n]/.test(content))return;
  // Delimiters between top-level atoms only. Never inspect nested arguments.
- let from=field.from;
+ let from=startAt;
  for(let i=0;i<=last;i++){
-  const before=i?field.items[i-1].to:field.from;
+  const before=i?field.items[i-1].to:startAt;
   const gap=text.slice(before,field.items[i].from);
   if(!/^[ \t]*(?:[=+,\-<>]|\\(?:leq?|geq?|neq?|approx|equiv|sim|to))?[ \t]*$/.test(gap))return;
   if(/[=,<>\\]/.test(gap)||op==='fr'&&/[+-]/.test(gap))from=field.items[i].from;

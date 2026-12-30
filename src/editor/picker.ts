@@ -9,6 +9,7 @@ const en=!vscode.env.language.toLowerCase().startsWith("zh");
 const ui=(zh:string,translation:string)=>en?translation:zh;
 
 function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
+	if(auto&&["fr","rt","sum","int"].includes(code)){return ui("自动 · (参数) 或 Tab","Auto · (args) or Tab");}
 	if(!auto?.has(code)){return ui("手动 · Tab","Manual · Tab");}
 	if(code==="vv"){return ui("单字母后自动 · 单独按 Tab","Auto after one letter · Tab alone");}
 	if(code==="sr"||code==="cb"){return ui("变量、数字或右括号后自动","Auto after a variable, number or closing bracket");}

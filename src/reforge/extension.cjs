@@ -7,7 +7,7 @@ exports.activate=ctx=>{
  const {create:library,proseTrigger}=require('./library.cjs');
  const load=library(ctx,status,()=>{cache=undefined;scope();});
  const symbols=require('./symbols.cjs').watch(v,ctx,load);
- const spacing=require('./spacing.cjs').create(v,ctx);
+ const spacing=require('./spacing.cjs').create(v,ctx,symbols.take);
  const fraction=require('./denominator.cjs').create(v,ctx,visible=>{
   status.preview(visible?'分母已输入 · Tab 确认分式 · 移动取消':'');
   void v.commands.executeCommand('setContext','ultraSnips.reforge.denominator',visible);
@@ -18,7 +18,7 @@ exports.activate=ctx=>{
  let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,cache;
  function scope(){
   const e=v.window.activeTextEditor;
-  let next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,help='',bounds,spacingText;
+  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,help='',bounds,spacingText;
   if(cache?.editor!==e){status.clear();clearScan();}
   if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
      e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
@@ -30,7 +30,8 @@ exports.activate=ctx=>{
     if(text.length<=250000){
      const c=scanContext(text,d.offsetAt(p),{language:d.languageId==='latex'?'latex':'markdown'});
      bounds=c.mathBounds;
-     if(config.spaceAfterInlineMath)spacingText=text;
+     gaps=config.spaceAfterInlineMath;
+     if(gaps||state.auto)spacingText=text;
      canInsert=c.kind==='text'&&!c.mathBounds&&!c.comment&&!c.inlineCode&&!c.codeBlock;
      next=!!c.mathBounds?.closed&&!c.comment&&!c.codeBlock&&!c.inlineCode&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
      canExpand=canInsert&&config.snippets.enabled&&proseTrigger(text,d.offsetAt(p),state.line);
@@ -48,7 +49,7 @@ exports.activate=ctx=>{
    if(state.config.parameterHints!=='off'&&state.fieldHint&&d.offsetAt(d.lineAt(d.lineCount-1).range.end)<=250000)
     help=state.fieldHint(d.getText(),d.offsetAt(e.selection.start),d.offsetAt(e.selection.end));
   }
-  spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText);
+  spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText,gaps);
   status.guide(help);
   if(cellEnd!==atEnd){cellEnd=atEnd;void v.commands.executeCommand('setContext','ultraSnips.reforge.cellEnd',cellEnd);}
   if(nested!==canNest){nested=canNest;void v.commands.executeCommand('setContext','ultraSnips.reforge.nestedTrigger',nested);}
@@ -143,7 +144,7 @@ exports.activate=ctx=>{
     if(editor!==v.window.activeTextEditor||document.version!==version||!selection.isEqual(editor.selection)||
        editor.selections.length!==1||state!==load(document))return false;
    }
-   const fields=useLibrary||args?.nested&&!state.custom;
+   const fields=useLibrary||!state.custom&&(args?.nested||op==='fr'||op==='rt');
    const commit=stage(v,op,ticket,continuation,continuation?.valid,fields?state:undefined,spacing,args?.nested===true,symbols.prepend);clear();
    if(continuation&&!commit)return false;
    // Only preflight rejection can fall back. Never repeat an uncertain edit.
@@ -151,7 +152,10 @@ exports.activate=ctx=>{
    if(!commit&&op==='tab'){
     if(!nestedTab&&!state.custom&&editor.selection.isEmpty){
      const doc=editor.document,at=doc.offsetAt(editor.selection.active);
-     if(layoutAt(doc.getText(),at,doc.languageId)?.cell?.end===at)
+     const source=doc.getText();
+     const cell=layoutAt(source,at,doc.languageId)?.cell;
+     if(cell?.end===at||
+        require('./actions.cjs').canResume(source,at,doc.languageId,cell))
       return v.commands.executeCommand('ultraSnips.reforge.advance');
     }
     return fallback();
