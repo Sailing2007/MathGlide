@@ -79,8 +79,17 @@ function hint(text,at,b,state={},layout){
   const start=layout?.cell?layout.cell.lo-b.inner_start:0;
   const left=Math.max(start,p-1024);
   const call=require('./calls.cjs').scan(source,left+source.slice(left,p).search(/\S|$/),p).active;
-  if(call?.code.startsWith('.u'))return '上一行 · 替换'+require('./copies.cjs').changes.get(call.code)+'  ·  ) 结束';
+  if(call?.code.startsWith('.u')){
+   const copies=require('./copies.cjs'),cell=layout?.cell;
+   const start=b.inner_start+call.arg-call.code.length-1;
+   if(!cell||!copies.change(text,start,cell.to,state.doc?.languageId,call.code,'x'))return '';
+   return '上一行 · 替换'+copies.changes.get(call.code)+'  ·  ) 结束';
+  }
   if(call&&call.index<forms.get(call.code).length-1)return guide(call.code,call.index)+'  ·  '+(call.index<forms.get(call.code).length-2?', 下一项':') 结束');
+ }
+ if(state.auto&&text[at-1]==='.'){
+  const help=require('./postfix.cjs').suggestions(text,at,state.doc?.languageId,state.frame);
+  if(help)return help;
  }
  const short=shorthand(source.slice(0,p),state.frame,state.guides);
  if(short)return short;
@@ -90,7 +99,9 @@ function hint(text,at,b,state={},layout){
   const {cell,env}=layout;
   const local=text.slice(cell.lo,cell.end);
   const inner=at>=cell.lo&&at<=cell.end&&!local.includes('\\begin')?inside(local,at-cell.lo):'';
-  return inner||position(env,cell);
+  if(inner)return inner;
+  const options=state.auto&&cell.row>0&&require('./copies.cjs').suggestions(text,at,state.doc?.languageId,cell);
+  return position(env,cell)+(options?' · '+options:'');
  }
  return inside(source,p);
 }

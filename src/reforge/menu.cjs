@@ -4,6 +4,16 @@ const {stage}=require('./transaction.cjs');
 const {focus}=require('./highlight.cjs');
 const {choices,jump}=require('./actions.cjs');
 const {view,filter}=require('./navigation.cjs');
+const visual=new Map([['U','underbrace'],['O','overbrace'],['B','boxed'],['C','cancel']]);
+function selectionActions(items,anchor,active){
+ const available=new Map();
+ if(anchor!==active)for(const [key,name] of visual){
+  const action=items.find(i=>i.name===name&&i.patch?.from===Math.min(anchor,active)&&i.patch.to===Math.max(anchor,active));
+  if(action)available.set(key,action);
+ }
+ return available;
+}
+const legend=actions=>Array.from(actions,([key,item])=>key+' '+item.alias[2].split('（')[0]).join(' · ');
 const same=(a,b)=>a.anchor.isEqual(b.anchor)&&a.active.isEqual(b.active);
 function create(v,bar,beforeInvoke,load){
  let epoch=0,back,menu;
@@ -41,6 +51,8 @@ function create(v,bar,beforeInvoke,load){
    const picker=v.window.createQuickPick();
    const mode='compact';
    picker.placeholder='搜名称或 ? 找空位    ↑↓ 选    空格 继续    Enter 确认';
+   const shortcuts=selectionActions(s.items,s.anchor,s.active);
+   const search=picker.placeholder;
    function mark(){
     if(menu?.picker!==picker||!valid(s))return;
     const result=selected()?.result??menu.current,x=focus(result);
@@ -53,6 +65,7 @@ function create(v,bar,beforeInvoke,load){
    let accepted;
    function render(query){
     const {page,folder}=menu;
+    picker.placeholder=!menu.path&&!folder&&shortcuts.size?'大写直接应用    '+legend(shortcuts)+'    小写搜索':search;
     const rows=filter(page,query,folder);
     menu.entries=rows;menu.query=query;
     picker.title=query?(rows.length===1?'唯一匹配 · Enter 确认，空格接着改':rows.length?'↑↓ 选择目标 · Enter 确认':'没有匹配 · ← 清除搜索'):(folder?'更多结构':'→ 扩大')+'    ← 退一步    '+(page.current?.trace.map(t=>t.item.title).join(' › ')||'结构预览');
@@ -93,7 +106,13 @@ function create(v,bar,beforeInvoke,load){
      accepted=item.result.action;
      s.items.push(accepted);picker.hide();
     }),
-    picker.onDidChangeValue(value=>{if(menu?.picker===picker&&value===picker.value)render(value);}),
+    picker.onDidChangeValue(value=>{
+     if(menu?.picker!==picker||value!==picker.value||accepted)return;
+     if(!menu.path&&!menu.folder&&!menu.query&&shortcuts.has(value)){
+      accepted=shortcuts.get(value);
+      picker.hide();
+     }else render(value);
+    }),
     picker.onDidHide(()=>{
      menu=undefined;
      v.commands.executeCommand('setContext','ultraSnips.reforge.active',false);
@@ -128,6 +147,16 @@ function create(v,bar,beforeInvoke,load){
    }),
    v.workspace.onDidCloseTextDocument(d=>{if(back?.editor.document===d)back=undefined;}),
    {dispose:cancel},
+   v.commands.registerCommand('ultraSnips.reforge.selection',key=>{
+    const s=snapshot();
+    if(menu||!s||!valid(s)||!visual.has(key))return;
+    const item=selectionActions(s.items,s.anchor,s.active).get(key);
+    if(item&&v.workspace.getConfiguration('ultraSnips',s.doc).get('selectionShortcuts',false)){
+     beforeInvoke?.();
+     return apply(s,item);
+    }
+    return v.commands.executeCommand('default:type',{text:key});
+   }),
    ...['back','wider','stage'].map(name=>v.commands.registerCommand('ultraSnips.reforge.'+name,()=>menu?.move(name))),
    ...Object.entries({choose:'',advance:'l',backward:'backward',hole:'o',previousHole:'p'}).map(([name,key])=>
     v.commands.registerCommand('ultraSnips.reforge.'+name,async()=>{
@@ -138,7 +167,11 @@ function create(v,bar,beforeInvoke,load){
     }))
   ];
  }
- return {register,advance:direct=>invoke('l',direct),get menu(){return menu;}};
+ function selectionGuide(text,a,b,lang){
+  const tree=require('./read.cjs').read(text,b,lang);
+  return tree?legend(selectionActions(require('./wrappers.cjs').wrappers(text,tree,a,b),a,b)):'';
+ }
+ return {register,selectionGuide,advance:direct=>invoke('l',direct),get menu(){return menu;}};
 }
 exports.activate=(ctx,bar,beforeInvoke,load)=>{
  const api=create(require('vscode'),bar,beforeInvoke,load);

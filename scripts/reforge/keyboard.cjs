@@ -1,7 +1,7 @@
 const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
 const firstTab=mode==='first-tab'||mode==='first-tab-vim';
-const vim=['vim','combined','derive-vim','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
+const vim=['vim','combined','natural-vim','derive-vim','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cmd=v.commands.executeCommand;
 async function connect(){
@@ -143,6 +143,43 @@ exports.run=async()=>{
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='natural'||mode==='natural-vim'){
+   const group=Array(3).fill('shift:ArrowLeft');
+   const work=x=>'$$\n\\begin{aligned}\nP_1 &= \\frac{U^{2}}{R_{1}} \\\\\nP_2 &= '+x+'\n\\end{aligned}\n$$';
+   for(const pace of [25,65]){
+    await trial('lorentz-'+pace,'由 $|$',[...'F=q(E+vxxB)','ArrowRight',{text:'可知'}],'由 $F=q(E+v\\times B)$ 可知|',pace);
+    await trial('torque-'+pace,'$|$',[...';t=r1xxF2+M'],'$\\tau =r_{1}\\times F_{2}+M|$',pace);
+    await trial('gradient-'+pace,'$|$',[...'E=-nabla(V1+V2)'],'$E=-\\nabla (V_{1}+V_{2})|$',pace);
+   }
+   await trial('oscillator','$|$',[...'xddot+2;b xdot+;w2sr x=0'],'$\\ddot{x}+2\\beta \\dot{x}+\\omega_{2}^{2} x=0|$',40);
+   await trial('dot-native','$|$',[...'\\cdot+cdot+\\dot{x}+dots'],'$\\cdot+cdot+\\dot{x}+dots|$');
+   await trial('postfix-guide','$x+y|$',['.',{hint:'y → .rt'},'.',{hint:'x+y → ..rt'},...'box+z'],'$\\boxed{x+y}+z|$');
+   await trial('cross-frac','$|$',[...'fr(vxxB,r1)+Q'],'$\\frac{v\\times B}{r_{1}}+Q|$',35);
+   await trial('reserved-dot','$|$',[...'tdot+qdot+odot+vdot',240,'s'],'$tdot+qdot+odot+vdots|$');
+   await trial('cross-pause','$|$',[...'vxx',310,'B'],'$v\\times B|$');
+   await trial('cross-undo','$|$',[...'vxxB',300,'cmd:z'],'$vxxB|$');
+   await trial('cross-greek','$|$',[...';axx;b'],'$\\alpha \\times \\beta |$');
+   await trial('cross-paste','$|$',[{text:'vxxB'}],'$vxxB|$');
+   await trial('word','$|$',[...'exxon+maxxB+xx+xxx'],'$exxon+maxxB+xx+xxx|$');
+   await trial('suggest',work('|'),[{hint:'.ud(分母)'},...'.u',{hint:'.un(分子)'},...'d(R2)+Q'],work('\\frac{U^{2}}{R_{2}}+Q|'));
+   await trial('default','$a+b|$',[...group,'B'],'$B|$');
+   await trial('menu','$a+b|=c$',[...group,{hint:'U 下方标注'},'ctrl:j',250,'U',200,'k','Tab','+','z'],'$\\underbrace{a+b}_{k}+z|=c$');
+   await trial('escape','$a+b|=c$',[...group,'ctrl:j',250,'Escape',200,'B'],'$B|=c$');
+   await v.workspace.getConfiguration('ultraSnips').update('selectionShortcuts',true,v.ConfigurationTarget.Global);
+   await wait(240);
+   await trial('box','$a+b|=c$',[...group,'B',180,'+','z'],'$\\boxed{a+b}+z|=c$');
+   await trial('cancel','$|a+b=c$',[...Array(3).fill('shift:ArrowRight'),'C'],'$\\cancel{a+b}|=c$');
+   await trial('undo','$a+b|=c$',[...group,'B',250,'cmd:z'],'$«a+b»=c$');
+   await trial('undo-continue','$a+b|=c$',[...group,'B',250,'cmd:z',160,'x'],'$x|=c$');
+   await trial('fast-select','$x|+y$',['shift:ArrowLeft','B','+','t'],'$\\boxed{x}+t|+y$',25);
+   await trial('under','$a+b|=c$',[...group,'U',180,'k','Tab','+','z'],'$\\underbrace{a+b}_{k}+z|=c$');
+   await trial('over','$a+b|=c$',[...group,'O',180,'k','Tab','+','z'],'$\\overbrace{a+b}^{k}+z|=c$');
+   await trial('nested-select','$\\frac{a+b|}{m}$',[...group,'B',180,'Tab','+','r'],'$\\frac{\\boxed{a+b}}{m+r|}$');
+   await trial('prose','abc|',[...group,'B'],'B|');
+   await trial('partial','$\\alpha|$',[...group,'B'],'$\\alB|$');
+   await trial('text','$\\text{abc|}$',[...group,'B'],'$\\text{B|}$');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));return;
   }
   if(mode==='derive'||mode==='derive-vim'){
    const squares='v_{1}^{2}+v_{2}^{2}+v_{3}^{2}',speed='\\sqrt{'+squares+'}';

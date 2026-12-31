@@ -21,7 +21,7 @@ exports.activate=ctx=>{
   if(fast!==next){fast=next;void v.commands.executeCommand("setContext","ultraSnips.reforge.fast",fast);}
  }
  let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,gridEnd=false,cache,tabScope=false;
- let guideTimer,contentTimer;
+ let visual=false,guideTimer,contentTimer;
  function scope(){
   clearTimeout(contentTimer);
   const e=v.window.activeTextEditor;
@@ -78,10 +78,23 @@ exports.activate=ctx=>{
     }
    }
   }
+  let direct=false;
   if(e&&e.selections.length===1&&!e.selection.isEmpty&&['markdown','quarto','latex'].includes(e.document.languageId)){
    const d=e.document,state=load(d);
-   if(state.config.parameterHints!=='off'&&state.fieldHint&&d.offsetAt(d.lineAt(d.lineCount-1).range.end)<=250000)
-    help=state.fieldHint(d.getText(),d.offsetAt(e.selection.start),d.offsetAt(e.selection.end));
+   const hints=state.config.parameterHints!=='off';
+   const keys=v.workspace.getConfiguration('ultraSnips',d).get('selectionShortcuts',false);
+   if((hints||keys)&&state.fieldHint&&d.lineCount<=12000&&d.offsetAt(d.lineAt(d.lineCount-1).range.end)<=250000){
+    const text=d.getText(),a=d.offsetAt(e.selection.anchor),b=d.offsetAt(e.selection.active);
+    const field=state.fieldHint(text,Math.min(a,b),Math.max(a,b));
+    const legend=field?'':api.selectionGuide(text,a,b,d.languageId);
+    direct=keys&&!!legend;
+    const menuKey=v.extensions.getExtension('asvetliakov.vscode-neovim')?.isActive?'Ctrl+Alt+J':'Ctrl+J';
+    if(hints)help=field||(legend?(direct?'选区 · ':menuKey+' → ')+legend:'');
+   }
+  }
+  if(visual!==direct){
+   visual=direct;
+   void v.commands.executeCommand('setContext','ultraSnips.reforge.selectionActions',direct);
   }
   if(tabScope!==(next||edge)){
    tabScope=next||edge;

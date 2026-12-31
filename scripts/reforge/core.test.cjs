@@ -1228,3 +1228,37 @@ test('aligned substitution preserves nested fractions and changes only an unambi
   ['a+b','.uc(2)'],['\\sum_{i}x','.uc(2)'],['2x','.uc(a+b)'],['x','.ud(2)']])
   assert.equal(run(s,keys),undefined,keys);
 });
+
+test('cross products and gradient require a math operand and a matching trigger',()=>{
+ const {plan,hits}=require('../../src/reforge/symbols.cjs');
+ const auto=new Map([['xx','\\times '],['nabla','\\nabla '],[';a','\\alpha '],[';b','\\beta ']]);
+ const read=(s,lang,start=1)=>{
+  const text='$'+s+'$',end=text.length-1;
+  return plan(text,lang,auto,hits(text,start,end),undefined,undefined,end).map(e=>e.value);
+ };
+ for(const lang of ['markdown','quarto','latex']){
+  for(const s of ['vxxB','(r+t)xxF','vxx(B+C)','\\alpha xxB','r_{1}xxF'])
+   assert.deepEqual(read(s,lang),['\\times '],s);
+  assert.deepEqual(read('r1xxF2',lang),['r_{1}','\\times ','F_{2}']);
+  assert.deepEqual(read(';axx;b',lang),['\\alpha ','\\times ','\\beta ']);
+  assert.deepEqual(read('nabla(V)',lang),['\\nabla ']);
+  for(const s of ['xxx','xxB','exxon','maxxB','\\vxxB','\\text{vxxB}','fr vxxB t','nabla','anabla(x)','\\nabla(x)','vxxBig'])
+   assert.deepEqual(read(s,lang),[],s);
+ }
+});
+
+test('continuation guide only offers targets the previous cell can supply',()=>{
+ const {suggestions}=require('../../src/reforge/copies.cjs');
+ function guide(seed,key=''){
+  const pre='$$\n\\begin{aligned}\nP &= '+seed+' \\\\\n&= ';
+  const at=pre.length+key.length;
+  return suggestions(pre+key+'\n\\end{aligned}\n$$',at,'markdown',{lo:pre.length,to:at});
+ }
+ assert.match(guide('\\frac{x}{y}','.u'),/\.ud/);
+ assert.match(guide('2x'),/\.uc/);
+ assert.match(guide('v_{1}'),/\.u2/);
+ assert.doesNotMatch(guide('2x+y'),/\.uc/);
+ assert.doesNotMatch(guide('\\frac{x}{y}+\\frac{a}{b}'),/\.ud/);
+ assert.equal(guide('x','v'),'');
+ assert.equal(guide(''),'');
+});

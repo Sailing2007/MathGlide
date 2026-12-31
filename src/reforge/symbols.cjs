@@ -6,7 +6,7 @@ const functions=new Set('sin cos tan asin acos atan sinh cosh tanh cot sec csc e
 const accents=new Set(Object.keys(postfix.accentsByCode));
 const punctuation=/^(?:;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->)$/;
 
-const tokens=new RegExp(String.raw`[A-Za-z]\d+|;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->|${Array.from(accents).join('|')}|sr|cb|invs|nabla(?=xx|\*\*)|xx|(?:${Array.from(functions).join('|')})(?=\()`,'g');
+const tokens=new RegExp(String.raw`[A-Za-z]\d+|;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->|${Array.from(accents).join('|')}|sr|cb|invs|nabla(?=xx|\*\*|\()|xx|(?:${Array.from(functions).join('|')})(?=\()`,'g');
 
 // Only static built-ins. No replacement function runs while typing.
 function compile(snippets){
@@ -32,6 +32,16 @@ function hits(text,start,end){
   out.push({code,to:start+m.index+code.length});
  }
  return out;
+}
+// A raw xx needs evidence on both sides. Never infer multiplication
+// from a lowercase word prefix (e.g. exxon), even across a pause.
+function cross(before,right,prev,auto){
+ const greekRight=right.startsWith(';')&&auto.has(right.slice(0,right[1]===';'?3:2));
+ if(!greekRight&&!/^(?:[A-Z](?:vv)?(?:\d+)?(?![A-Za-z])|\()/.test(right))return false;
+ const left=prev?.value??before;
+ const command=/\\([A-Za-z]+)(?:_\{\d+\}| )?$/.exec(left);
+ return !!(command&&greek.names.has(command[1]))||
+  /(?:^|[^A-Za-z0-9_\\;^])[a-zA-Z](?:_\{\d+\})?$/.test(left)||/[)\]]$/.test(left);
 }
 function plan(text,lang,auto,candidates,frame,prior,end=candidates.at(-1)?.to){
  const edits=[];
@@ -60,12 +70,14 @@ function plan(text,lang,auto,candidates,frame,prior,end=candidates.at(-1)?.to){
    if(!boundary||text[to]!=='(')continue;
    value=value.trimEnd();
   }else if(code==='nabla'){
-   if(!boundary||!['xx','**'].includes(text.slice(to,to+2)))continue;
+   if(!boundary||text[to]!=='('&&!['xx','**'].includes(text.slice(to,to+2)))continue;
   }else if(code==='xx'){
    // Do not reinterpret a bare xx or an identifier containing xx.
    if(!(prev?.to===from&&(prev.value==='\\nabla '||prev.value.startsWith('\\boldsymbol{')))&&
-      !/\\(?:nabla\s*|boldsymbol\{[a-zA-Z]\})$/.test(before))continue;
+      !/\\(?:nabla\s*|boldsymbol\{[a-zA-Z]\})$/.test(before)&&
+      !cross(before,text.slice(to,end),prev?.to===from?prev:undefined,auto))continue;
   }else if(accents.has(code)){
+   if(code==='dot'&&prev?.to!==from&&postfix.reservedDot(before))continue;
    if(/[A-Za-z]/.test(text[to]||'')&&!/^(?:xx|sr|cb|invs)/.test(text.slice(to)))continue;
    const digits=/^\d{1,16}(?!\d)/.exec(text.slice(to,to+17))?.[0];
    const sub=digits?'_{'+digits+'}':'';
@@ -229,7 +241,7 @@ function watch(v,ctx,load,held){
   const edits=partial?greekEdits:whole?withPrefix(job,state,text,whole):editsFor(job,state,text,parsed);
   if(!edits.length){
    const tail=text.slice(job.start,end);
-   if(!next&&/\.{1,2}[a-z]{0,3}$/.test(tail))pending=job;
+   if(!next&&/(?:\.{1,2}[a-z]{0,3}|xx;?)$/.test(tail))pending=job;
    if(job.script?.base&&(tail==='j'||Array.from(accents).some(name=>name.startsWith(tail))))pending=job;
    return;
   }
@@ -338,7 +350,7 @@ function watch(v,ctx,load,held){
   }
   if(job.submitting)return;
   if(text!=='<>'&&!postfix.ending.test(job.tail)&&!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
-     !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|invs|xx|[a-z]{2}\()$/.test(job.tail))return;
+     !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|invs|xx[A-Z(]?|[a-z]{2}\()$/.test(job.tail))return;
   clearTimeout(timer);
   timer=setTimeout(()=>flush(),110);
  }

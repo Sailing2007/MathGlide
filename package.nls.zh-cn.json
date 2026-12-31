@@ -1,4 +1,5 @@
 {
+  "ultraSnips.selectionShortcuts": "选中完整数学结构时，用 Shift+U/O/B/C 直接下方标注、上方标注、加框或划消（需 cancel 宏包）。开启后会占用对应的大写字母替换操作。",
   "ultraSnips.addSnippetFile": "添加片段文件…",
   "ultraSnips.addVariableFile": "添加变量文件…",
   "ultraSnips.expandSnippet": "展开所选公式",

@@ -19,10 +19,11 @@ function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
 	if(code==="sq(x)"){return ui("闭合括号自动展开","Auto on closing parenthesis");}
 	if(auto&&["fr","rt","sum","int"].includes(code)){return ui("自动 · (参数) 或行内填完退出 · Tab","Auto · (args) or exit filled inline math · Tab");}
 	if(!auto?.has(code)){return ui("手动 · Tab","Manual · Tab");}
+	if(code==="dot"){return ui("如 xdot 自动 · 保留已有短写","Auto in xdot · existing triggers reserved");}
 	if(auto.get(code)?.endsWith("{}")){return ui("单字母后自动 · 单独按 Tab","Auto after one letter · Tab alone");}
 	if(code==="sr"||code==="cb"||code==="invs"){return ui("变量、下标、数字或完整结构后自动","Auto after a variable, index, number or complete structure");}
-	if(code==="nabla"){return ui("接 xx 或 ** 自动","Auto before xx or **");}
-	if(code==="xx"){return ui("接在 nabla 或向量后自动","Auto after nabla or a bold vector");}
+	if(code==="nabla"){return ui("接 (、xx 或 ** 自动","Auto before (, xx or **");}
+	if(code==="xx"){return ui("nabla、粗体向量后或 vxxB 等自动","Auto after nabla, bold vectors or in vxxB");}
 	if(/^[a-z]+$/.test(code)){return ui("接 ( 自动","Auto before (");}
 	return ui("自动","Auto");
 }

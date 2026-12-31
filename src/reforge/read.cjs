@@ -3,7 +3,7 @@ const {scanContext}=require('./context.cjs');
 const {names:layouts}=require('./layout.cjs');
 const roles=new Map([['frac',['num','den']],['tfrac',['num','den']],['dfrac',['num','den']],
  ['sqrt',['radicand']],['binom',['top','bottom']],['boldsymbol',['vector']],['vec',['vector']],['hat',['accent']],['overline',['bar']]]);
-for(const accent of ['ddot','tilde','widehat','widetilde'])roles.set(accent,['accent']);
+for(const accent of ['dot','ddot','tilde','widehat','widetilde'])roles.set(accent,['accent']);
 for(const name of ['boxed','cancel','underbrace','overbrace'])roles.set(name,['content']);
 const symbols=new Set(('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau phi psi chi omega Delta Gamma Omega Sigma Phi Pi Theta partial nabla infty sin cos tan log ln exp cdot times pm le ge').split(' '));
 for(const name of require('./greek.cjs').names)symbols.add(name);

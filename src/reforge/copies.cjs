@@ -131,6 +131,27 @@ function coefficient(seed,tree){
  }
  return stop;
 }
+function outerFraction(tree){
+ const fractions=tree.atoms.filter(fraction);
+ const outer=fractions.filter(a=>!fractions.some(b=>b.from<a.from&&b.to>=a.to));
+ if(outer.length===1)return outer[0];
+}
+const unsafe=t=>t.atoms.some(a=>binders.has(a.kind)||a.opaque||a.kind==='begin');
+function suggestions(text,at,lang,cell){
+ if(at<cell.lo||at>cell.to||text.slice(at,cell.to).trim())return '';
+ const prefix=text.slice(cell.lo,at).trimStart();
+ if(!['','.','.u'].includes(prefix))return '';
+ const source=previous(text,at-prefix.length,at,lang);
+ if(!source)return '';
+ const {seed,tree}=source;
+ const options=['.up 复用'];
+ if(copies(seed,['2'],''))options.push('.u2 换下标');
+ if(!unsafe(tree)){
+  if(outerFraction(tree))options.push('.un(分子)', '.ud(分母)');
+  if(coefficient(seed,tree))options.push('.uc(系数)');
+ }
+ return options.join(' · ');
+}
 function change(text,start,end,lang,code,input){
  const source=previous(text,start,end,lang);
  const value=input.trim();
@@ -138,7 +159,7 @@ function change(text,start,end,lang,code,input){
  const {seed,tree}=source;
  const part=read('$'+value+'$',1);
  if(!part||part.holes.length||part.fields[0].relation||
-    [tree,part].some(t=>t.atoms.some(a=>binders.has(a.kind)||a.opaque||a.kind==='begin')))return;
+    [tree,part].some(unsafe))return;
  let result;
  if(code==='.uc'){
   const stop=coefficient(seed,tree);
@@ -150,12 +171,11 @@ function change(text,start,end,lang,code,input){
   const gap=/\\[A-Za-z]+$/.test(value)&&/^[a-zA-Z]/.test(tail)?' ':'';
   result=value+gap+tail;
  }else{
-  const fractions=tree.atoms.filter(fraction);
-  const outer=fractions.filter(a=>!fractions.some(b=>b.from<a.from&&b.to>=a.to));
-  if(outer.length!==1)return;
-  const field=outer[0].args[code==='.un'?0:1];
+  const outer=outerFraction(tree);
+  if(!outer)return;
+  const field=outer.args[code==='.un'?0:1];
   result=seed.slice(0,field.from-1)+value+seed.slice(field.to-1);
  }
  if(read('$'+result+'$',1))return result;
 }
-module.exports={plan,components,above,changes,change};
+module.exports={plan,components,above,suggestions,changes,change};

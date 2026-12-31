@@ -234,6 +234,8 @@ for (const [code, macro, description] of [
     keyword(code, ["\\" + macro + "{", P(0), "}", P(1)], description);
 }
 
+// The contextual planner distinguishes xdot from tdot, qdot and vdots.
+keyword("dot", ["\\dot{",P(0),"}",P(1)], "Time derivative / 一阶时间导数");
 for(const [code,macro,description] of accents){
     if(!postfixAccents.has(code)) keyword(code,["\\"+macro+"{",P(0),"}",P(1)],description);
 }

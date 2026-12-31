@@ -1,4 +1,5 @@
 {
+  "ultraSnips.selectionShortcuts": "Enable Shift+U/O/B/C on a complete math selection for underbrace, overbrace, box or cancel (requires the cancel package). These keys replace ordinary uppercase typing on eligible selections.",
   "ultraSnips.addSnippetFile": "Add Snippet File…",
   "ultraSnips.addVariableFile": "Add Variable File…",
   "ultraSnips.expandSnippet": "Expand selected notation",

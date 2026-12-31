@@ -262,6 +262,9 @@ for(const [code,value] of auto){
     const change=require('../src/reforge/core.cjs').prepare(text,text.length-1,text.length-1,'markdown','tab');
     strict.equal(change?.parts.join(''),'\\frac{'+value.trimEnd()+'_{0}I}{2\\pi r}',code);
 }
+for(const raw of ['cdot','ddot','ddots','ldots','vdot','vdots','odot','qdot','tdot','dots','dotsc','\\cdot','\\dot{x}']){
+    strict.equal(expandTyped('$',raw,'$'),'$'+raw+'$',raw);
+}
 for(const code of symbols.accents){
     const value=auto.get(code);
     strict(value?.endsWith('{}'),code);

@@ -2,15 +2,17 @@
 const {read}=require('./read.cjs');
 const {mathAt}=require('./calls.cjs');
 const greek=require('./greek.cjs');
-const accentsByCode={vv:'boldsymbol',avec:'vec',hat:'hat',bar:'overline',ddot:'ddot',til:'tilde',wh:'widehat',wt:'widetilde'};
+const accentsByCode={vv:'boldsymbol',avec:'vec',hat:'hat',bar:'overline',ddot:'ddot',dot:'dot',til:'tilde',wh:'widehat',wt:'widetilde'};
 const powers={sr:'^{2}',cb:'^{3}',invs:'^{-1}'};
 // Named arguments are parsed without a loaded snippet repository.
 // check-search verifies these spellings against the active built-ins.
+// Keep cdot/ldots, odot, tdot/qdot and the prefix of vdots literal.
+const reservedDot=base=>/[cloqtv]$/.test(base);
 function chain(raw){
- const m=/^([A-Za-z]|;;?[A-Za-z])(vv|avec|hat|bar|ddot|til|wh|wt)?(?:j?(\d{1,16}))?(sr|cb|invs)?$/.exec(raw);
+ const m=/^([A-Za-z]|;;?[A-Za-z])(vv|avec|hat|bar|ddot|dot|til|wh|wt)?(?:j?(\d{1,16}))?(sr|cb|invs)?$/.exec(raw);
  if(!m||!m[2]&&!m[4])return;
  const base=m[1][0]===';'?greek.expand(m[1]):m[1];
- if(!base)return;
+ if(!base||m[2]==='dot'&&reservedDot(base))return;
  const symbol=m[2]?'\\'+accentsByCode[m[2]]+'{'+base+'}':base;
  return symbol+(m[3]?'_{'+m[3]+'}':'')+(powers[m[4]]||'');
 }
@@ -19,8 +21,8 @@ const wrappers=new Map([
 ]);
 const codes=/(?<!\.)(?:\.{1,2}(?:rt|box|bar|hat|vv)|\.sum[23])(?![A-Za-z0-9])/g;
 const ending=/\.(?:rt|box|bar|hat|vv|sum[23]|u[p0-9xyz])$/;
-const accents=/^\\(?:boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot)\{(?:[A-Za-z]|\\[a-zA-Z]+)\}$/;
-const simple=/^(?:letter|pair|sqrt|[dt]?frac|binom|boxed|boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot)$/;
+const accents=/^\\(?:boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot|dot)\{(?:[A-Za-z]|\\[a-zA-Z]+)\}$/;
+const simple=/^(?:letter|pair|sqrt|[dt]?frac|binom|boxed|boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot|dot)$/;
 
 function operand(text,at,lang,end=at){
  // A following unfinished operator or Greek code must not invalidate
@@ -110,4 +112,19 @@ function apply(text,lang,start,end,edits,frame){
  }
  return edits;
 }
-module.exports={chain,accentsByCode,powers,apply,ending,wrappers,operand,accents};
+// Probe the same planner used for typing. No edits are sent to the editor.
+function suggestions(text,at,lang,frame){
+ const prefix=/(?<!\.)\.{1,2}$/.exec(text.slice(Math.max(0,at-3),at))?.[0];
+ if(!prefix)return '';
+ const start=at-prefix.length;
+ const probe=code=>apply(text.slice(0,start)+code+text.slice(at),lang,start,start+code.length,[],frame)[0];
+ const item=probe(prefix+'rt');
+ const options=[];
+ if(item){
+  const raw=text.slice(item.from,start);
+  options.push((raw.length>18?'…'+raw.slice(-17):raw)+' → '+['rt 根号','box 加框','hat 帽号','bar 横线','vv 向量'].map(x=>prefix+x).join(' · '));
+ }
+ if(prefix==='.'&&probe('.sum3'))options.push('.sum3 分量和');
+ return options.join(' · ');
+}
+module.exports={reservedDot,suggestions,chain,accentsByCode,powers,apply,ending,wrappers,operand,accents};

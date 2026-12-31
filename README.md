@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.14** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.15** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -80,6 +80,8 @@ $$
 
 Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. For a cross product, `xx` expands automatically after `nabla` or a single bold vector. On its own, use `xx` and **Tab**.
 
+Type `F=q(E+vxxB)`, `E=-nabla(V)` or `xdot+xddot` without Tab. After a single letter, `xx` waits for an uppercase variable, Greek shortcut or opening parenthesis. Existing triggers such as `tdot`, `qdot`, `odot` and `vdots` keep their meanings. Use `dt` and **Tab** for an explicit dot accent.
+
 ### Writing nested expressions
 
 In Markdown or Quarto, type `fr rt x y` inside `$…$` and press **→** to return to prose. When the status bar shows the right arrow, leaving the formula also writes `\frac{\sqrt{x}}{y}`. Type `fr rt x y=rt z` to expand both sides at once. Press **Ctrl+Shift+L** just after the closing dollar to go back inside.
@@ -120,6 +122,8 @@ Chain an accent, a numeric subscript and a power in that order. Use `sr`, `cb` o
 To edit existing math, put the cursor just after a complete term. Type `.rt` for a root, `.box` for a box, or `.bar`, `.hat` or `.vv` for an overline, hat or bold vector. `a+b.box` boxes only `b`. Use `(a+b).box` to box the whole sum.
 
 **To widen the scope**, type a second dot. `a+b..box` produces `\boxed{a+b}` without selecting the sum or inserting parentheses. The same applies to `..rt`, `..hat`, `..bar` and `..vv`. The range runs from the start of the current argument, cell or right-hand side to the cursor.
+
+Pause after `.` or `..` to see the target and available edits in the status bar. In an empty alignment cell, the status bar suggests edits based on the cell above.
 
 | Type continuously | LaTeX |
 | --- | --- |
@@ -172,6 +176,8 @@ After reopening a file or pressing Esc to end a snippet, you can keep filling th
 ## Edit an existing formula
 
 Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a larger edit, press **Ctrl+J**. Use **Right** to widen the range, **Left** to step back and **Space** to combine actions. **Enter** applies the preview. **Esc** cancels it.
+
+Select a complete math expression and press **Ctrl+J**, then **Shift+U** for an underbrace, **Shift+O** for an overbrace, **Shift+B** for a box or **Shift+C** for cancellation (requires the `cancel` package). Type a brace label and press **Tab** to continue. Lowercase letters still search. Enable `ultraSnips.selectionShortcuts` to skip **Ctrl+J**. It defaults to off so uppercase variables can replace selections.
 
 Type `ubr` in the preview and press **Enter**. The selection becomes `\underbrace{a+b}_{}` with the cursor in the empty label. Type `n`, then **Tab** to continue. Use `obr` for an overbrace, `box` for a box or `can` for a cancellation mark (requires the `cancel` package in LaTeX). With no selection these actions wrap the whole recognized equation, stopping at row or column boundaries. Use `unbox` or `uncancel` to remove an outer box or cancellation mark from the equation.
 
