@@ -227,6 +227,7 @@ function watch(v,ctx,load,held){
   const edits=partial?greekEdits:whole?withPrefix(job,state,text,whole):editsFor(job,state,text,parsed);
   if(!edits.length){
    const tail=text.slice(job.start,end);
+   if(!next&&/\.{1,2}[a-z]{0,3}$/.test(tail))pending=job;
    if(job.script?.base&&(tail==='j'||Array.from(accents).some(name=>name.startsWith(tail))))pending=job;
    return;
   }

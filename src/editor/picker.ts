@@ -11,6 +11,8 @@ const ui=(zh:string,translation:string)=>en?translation:zh;
 function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
 	if(code==="'"){return ui("原生导数记号","Native prime");}
 	if(code==="/"||code==="//"){return ui("直接输入","Type directly");}
+	if(auto&&/^\.sum[23]$/.test(code)){return ui("自动 · 第一项下标为 x 或 1","Auto after a term indexed by x or 1");}
+	if(auto&&/^\.\.(rt|box|bar|hat|vv)$/.test(code)){return ui("自动 · 当前表达式","Auto on the current expression");}
 	if(code.startsWith(".")&&auto&&[".rt",".box",".bar",".hat",".vv"].includes(code)){return ui("自动 · 接在完整结构后","Auto after a complete expression");}
 	if(code==="sq(x)"){return ui("闭合括号自动展开","Auto on closing parenthesis");}
 	if(auto&&["fr","rt","sum","int"].includes(code)){return ui("自动 · (参数) 或行内填完退出 · Tab","Auto · (args) or exit filled inline math · Tab");}

@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.12** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.13** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -118,6 +118,16 @@ Keep typing through operators and function calls. In an active snippet, **Tab** 
 Chain an accent, a numeric subscript and a power in that order. Use `sr`, `cb` or `invs` for powers 2, 3 or −1. Inside inline math, type `fr rt x1sr ;a2sr` and press **Right** to get `\frac{\sqrt{x_{1}^{2}}}{\alpha_{2}^{2}}` and return to prose.
 
 To edit existing math, put the cursor just after a complete term. Type `.rt` for a root, `.box` for a box, or `.bar`, `.hat` or `.vv` for an overline, hat or bold vector. `a+b.box` boxes only `b`. Use `(a+b).box` to box the whole sum.
+
+**To widen the scope**, type a second dot. `a+b..box` produces `\boxed{a+b}` without selecting the sum or inserting parentheses. The same applies to `..rt`, `..hat`, `..bar` and `..vv`. The range runs from the start of the current argument, cell or right-hand side to the cursor.
+
+| Type continuously | LaTeX |
+| --- | --- |
+| `v=v1sr.sum3..rt` | `v=\sqrt{v_{1}^{2}+v_{2}^{2}+v_{3}^{2}}` |
+| `W=F1s1.sum3` | `W=F_{1}s_{1}+F_{2}s_{2}+F_{3}s_{3}` |
+| Append `.sum2` to `E_x^{2}` | `E_x^{2}+E_y^{2}` |
+
+`.sum2` and `.sum3` repeat the last term. Its subscripts must all be `1` or all be `x`. They advance through numbers or coordinate axes. Mixed indices, integrals and terms following a minus sign are left alone.
 
 The opening parenthesis triggers functions such as `sin`, `log` and `exp`. Search shows **Auto**, the required context, or **Manual**. With the built-in snippets, typing `**` in math gives `\cdot`. Greek codes such as `;m` and `;;f` give `\mu` and `\varphi`. Undo once to restore the original input. Pasted strings stay literal. Inside a pending argument, a Greek command may temporarily end in `{}` to separate it from the next letter. Turn off `ultraSnips.autoSymbols` to disable automatic symbols and parenthesized calls.
 

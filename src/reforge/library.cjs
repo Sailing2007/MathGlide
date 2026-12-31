@@ -160,6 +160,10 @@ function create(ctx,status,refresh,slash){
     ...(state.auto?[['sq(x)','平方根 / Square root','\\sqrt{x}','sq(x)']]:[]),
     ...(state.auto?Array.from(require('./postfix.cjs').wrappers,([code,name])=>
      [code,'就地变换 / Postfix '+name,'\\'+name+'{(x+y)}','(x+y)'+code]):[]),
+    ...(state.auto?Array.from(require('./postfix.cjs').wrappers,([code,name])=>
+     ['.'+code,'当前表达式 / Wrap current expression '+name,'\\'+name+'{x+y}','x+y.'+code]):[]),
+    ...(state.auto?[2,3].map(n=>['.sum'+n,'分量求和 / Component sum',
+     ['v_{1}^{2}','v_{2}^{2}','v_{3}^{2}'].slice(0,n).join('+'),'v1sr.sum'+n]):[]),
     ['rt','根号 / Square root','\\sqrt{□}','rt x']
    ])entries.push({label,description,preview,examples:[sample],group:'公式结构/分式与根式',terms:description,aliases:[]});
   }

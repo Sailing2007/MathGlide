@@ -1164,3 +1164,26 @@ test('powers after a committed Greek symbol respect the exact alignment boundary
   assert.deepEqual(automatic(text,'markdown',map,[{code,to}]),[]);
  }
 });
+
+test('component sums change one consistent index in the last positive term',()=>{
+ const postfix=require('../../src/reforge/postfix.cjs');
+ const apply=(s,code)=>{
+  const at=s.indexOf('|'),text=s.replace('|',code);
+  const edits=postfix.apply(text,'markdown',at,at+code.length,[]);
+  if(!edits.length)return;
+  assert.equal(edits.length,1);
+  const [e]=edits;
+  return text.slice(0,e.from)+e.value+text.slice(e.to);
+ };
+ assert.equal(apply('$p+F_x s_x|$','.sum3'),'$p+F_x s_x+F_y s_y+F_z s_z$');
+ assert.equal(apply('$a=\\frac{p_{1}}{m}|$','.sum2'),'$a=\\frac{p_{1}}{m}+\\frac{p_{2}}{m}$');
+ assert.equal(apply('$x=-a+b|$','..box'),'$x=\\boxed{-a+b}$');
+ assert.equal(apply('$\\frac{x+y|}{a+b}$','..rt'),'$\\frac{\\sqrt{x+y}}{a+b}$');
+ assert.equal(apply('$a_{i-1}+b|$','..hat'),'$\\hat{a_{i-1}+b}$');
+ assert.equal(apply('$$\\begin{matrix}a&x+y|\\\\z&w\\end{matrix}$$','..bar'),
+  '$$\\begin{matrix}a&\\overline{x+y}\\\\z&w\\end{matrix}$$');
+ for(const raw of ['a_{1}b_{2}','x_i','x_{10}','x_y','x_{1}+y','x_{1}-y_{1}','-x_1','\\iint_{1} x_{1}','x_{1}^{2}y_x','\\text{x_1}','\\foo{x_1}'])
+  assert.equal(apply('$'+raw+'|$','.sum3'),undefined,raw);
+ for(const code of ['...rt','..boxcar','.sum4','.sum32','..sum3'])
+  assert.equal(apply('$a+x_{1}|$',code),undefined,code);
+});

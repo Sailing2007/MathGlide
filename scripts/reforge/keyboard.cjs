@@ -1,7 +1,7 @@
 const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
 const firstTab=mode==='first-tab'||mode==='first-tab-vim';
-const vim=['vim','combined','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
+const vim=['vim','combined','derive-vim','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cmd=v.commands.executeCommand;
 async function connect(){
@@ -143,6 +143,34 @@ exports.run=async()=>{
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='derive'||mode==='derive-vim'){
+   const squares='v_{1}^{2}+v_{2}^{2}+v_{3}^{2}',speed='\\sqrt{'+squares+'}';
+   const dot='F_{1}s_{1}+F_{2}s_{2}+F_{3}s_{3}';
+   const row=x=>'$$\n\\begin{aligned}\nv &= '+x+' \\\\\n  &= c\n\\end{aligned}\n$$';
+   for(const pace of [25,65]){
+    await trial('speed-'+pace,'由 $|$',[...'v=v1sr.sum3..rt','ArrowRight',{text:'可知'}],'由 $v='+speed+'$ 可知|',pace);
+    await trial('work-'+pace,'$|$',[...'W=F1s1.sum3+Q'],'$W='+dot+'+Q|$',pace);
+    await trial('aligned-'+pace,row('|'),[...'v1sr.sum3..rt.box+z'],row('\\boxed{'+speed+'}+z|'),pace);
+    await trial('fraction-'+pace,'$|$',[...'fr','Tab',...'v1sr.sum3..rt','Tab','t','Tab','+','a'],'$\\frac{'+speed+'}{t}+a|$',pace);
+   }
+   await trial('speed-long','由 $|$',[...'v=rt(v1sr+v2sr+v3sr)','ArrowRight',{text:'可知'}],'由 $v='+speed+'$ 可知|');
+   await trial('work-long','$|$',[...'W=F1s1+F2s2+F3s3+Q'],'$W='+dot+'+Q|$');
+   await trial('negative','$p-v_{1}|$',[...'.sum3'],'$p-v_{1}.sum3|$');
+   await trial('axes','$E_x^{2}|$',[...'.sum3..rt'],'$\\sqrt{E_x^{2}+E_y^{2}+E_z^{2}}|$');
+   await trial('undo','$W=F_{1}s_{1}|$',[...'.sum3',300,'cmd:z'],'$W=F_{1}s_{1}.sum3|$');
+   await trial('slow','$|$',[...'v1',220,...'sr.sum3',230,...'..rt'],'$'+speed+'|$');
+   await trial('resume','$'+squares+'|$',[...'..rt',260,'ArrowLeft','+','k','Tab','+','z'],'$\\sqrt{'+squares+'+k}+z|$');
+   await trial('nested','$\\frac{a}{b+c|}$',[...'..hat','Tab','+','z'],'$\\frac{a}{\\hat{b+c}}+z|$');
+   await trial('single','$a+b|$',[...'.box'],'$a+\\boxed{b}|$');
+   await trial('double','$a+b|$',[...'..box'],'$\\boxed{a+b}|$');
+   await trial('mixed','$x_{1}y_{2}|$',[...'.sum3'],'$x_{1}y_{2}.sum3|$');
+   await trial('protected','$\\text{x|}$',[...'..rt'],'$\\text{x..rt|}$');
+   await trial('paste','$|$',[{text:'v1sr.sum3..rt'}],'$v1sr.sum3..rt|$');
+   await trial('tex','\\(F=|\\)',[...'v1sr.sum2..rt'],'\\(F=\\sqrt{v_{1}^{2}+v_{2}^{2}}|\\)',45,'tex');
+   await trial('quarto','$p=|$',[...'F1s1.sum3'],'$p='+dot+'|$',45,'qmd');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
   }
   if(mode==='chain'||mode==='chain-vim'){
    const frac='\\frac{a}{b}',v='\\boldsymbol{B}',xs='x_{1}^{2}',g='\\alpha_{2}^{2}';

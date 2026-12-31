@@ -1,5 +1,5 @@
 'use strict';
-const {read}=require('./read.cjs');
+const {read,binders}=require('./read.cjs');
 
 // Only top-level separators delimit a seed. Never cut through an argument.
 function tail(source) {
@@ -17,13 +17,18 @@ function tail(source) {
  while(source[start]===' ')start++;
  return {start,slash};
 }
-function copies(seed,values,sep){
+function copies(seed,values,sep,count){
  const tree=read('$'+seed+'$',1);
- if(!tree||tree.holes.length||tree.atoms.some(a=>a.opaque||['begin','sum','prod','int','lim'].includes(a.kind)))return;
+ if(!tree||tree.holes.length||tree.atoms.some(a=>a.opaque||a.kind==='begin'||binders.has(a.kind)))return;
  const fields=tree.atoms.flatMap(a=>a.scripts).sort((a,b)=>b.from-a.from);
  const subs=fields.filter(f=>f.role==='_');
  const value=f=>seed.slice(f.from-1,f.to-1);
  if(!subs.length||subs.some(f=>!/^([A-Za-z]|[0-9]+)$/.test(value(f))))return;
+ if(count){
+  const unit=value(subs[0]);
+  if(!['x','1'].includes(unit)||subs.some(f=>value(f)!==unit))return;
+  values=(unit==='x'?['y','z']:['2','3']).slice(0,count-1);
+ }
  const result=[];
  for(const item of values){
   const match=/^(?:([a-zA-Z]|\d+):)?([a-zA-Z]|\d+)(?:\^([a-zA-Z]|\d+))?$/.exec(item);
@@ -51,7 +56,7 @@ function plan(text,at,language='markdown'){
  const end=at-(suffix?.[0].length||0);
  const tree=read(text.slice(0,end)+text.slice(at),end,language);
  if(!tree||tree.to!==end||tree.layout||tree.holes.length||
-    tree.atoms.some(a=>a.opaque||['begin','sum','prod','int','lim'].includes(a.kind)))return;
+    tree.atoms.some(a=>a.opaque||a.kind==='begin'||binders.has(a.kind)))return;
  const source=text.slice(tree.from,end);
  if(/[\r\n<>:]|\s$|\\(?:le|ge|pm)\b/.test(source))return;
  const part=tail(source);
@@ -73,4 +78,8 @@ function plan(text,at,language='markdown'){
  if(!read(after,from+insert.length,language))return;
  return {from,to:at,insert};
 }
-module.exports={plan};
+function components(seed,count){
+ const extra=copies(seed,undefined,'+',count);
+ if(extra)return seed+'+'+extra;
+}
+module.exports={plan,components};

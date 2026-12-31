@@ -17,8 +17,8 @@ function chain(raw){
 const wrappers=new Map([
  ['.rt','sqrt'],['.box','boxed'],['.bar','overline'],['.hat','hat'],['.vv','boldsymbol']
 ]);
-const codes=/\.(?:rt|box|bar|hat|vv)(?![A-Za-z0-9])/g;
-const ending=/\.(?:rt|box|bar|hat|vv)$/;
+const codes=/(?<!\.)(?:\.{1,2}(?:rt|box|bar|hat|vv)|\.sum[23])(?![A-Za-z0-9])/g;
+const ending=/\.(?:rt|box|bar|hat|vv|sum[23])$/;
 const accents=/^\\(?:boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot)\{(?:[A-Za-z]|\\[a-zA-Z]+)\}$/;
 const simple=/^(?:letter|pair|sqrt|[dt]?frac|binom|boxed|boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot)$/;
 
@@ -37,6 +37,36 @@ function operand(text,at,lang,end=at){
  return a;
 }
 
+// Walk siblings in this argument only. Inspect gaps between complete
+// atoms so an equals sign or a minus inside a subscript cannot split it.
+function range(source,at,lang,end,term){
+ const tail=source.slice(at,end);
+ if(/^[A-Za-z0-9+.*;=^-]+$/.test(tail))source=source.slice(0,at)+source.slice(end);
+ const tree=read(source,at,lang);
+ const field=tree?.fields.findLast(f=>f.items.some(a=>a.to===at));
+ if(!field)return;
+ let i=field.items.findIndex(a=>a.to===at);
+ let from=field.items[i].from;
+ while(i>0){
+  const prev=field.items[--i],gap=source.slice(prev.to,from);
+  if(/[&,=<>]|\\\\|\\(?:leq?|geq?|neq?|approx|equiv|sim|to)\b/.test(gap))break;
+  if(term&&/[+-]/.test(gap))break;
+  if(!/^[ \t+-]*$/.test(gap))return;
+  from=prev.from;
+ }
+ // A leading sign belongs to the whole side. Duplicating a term
+ // after a minus would change its meaning without explicit grouping.
+ const sign=/[+-][ \t]*$/.exec(source.slice(field.from,from));
+ if(sign){
+  if(term&&sign[0][0]==='-')return;
+  if(!term)from-=sign[0].length;
+ }
+ const raw=source.slice(from,at);
+ if(raw.length>512||/[&%#\r\n]|\\\\|\\(?:begin|end)\b|\{\}|(?<![\\A-Za-z])[A-Za-z]{3}/.test(raw))return;
+ if(!read('$'+raw+'$',1))return;
+ return {from};
+}
+
 // Work against the already planned symbols and calls, then project only
 // the complete operand back to the original source for one undoable edit.
 function apply(text,lang,start,end,edits,frame){
@@ -46,7 +76,7 @@ function apply(text,lang,start,end,edits,frame){
  if(matches.length>8)return edits;
  for(const m of matches){
   const dot=start+m.index,to=dot+m[0].length;
-  if(/[A-Za-z0-9]/.test(text[to]||'')||edits.some(e=>e.from<to&&e.to>dot))continue;
+  if(text[dot-1]==='.'||/[A-Za-z0-9]/.test(text[to]||'')||edits.some(e=>e.from<to&&e.to>dot))continue;
   const first=mathAt(text,lang,dot,to,to);
   if(first===undefined)continue;
   const head=text.slice(Math.max(first,dot-512),dot);
@@ -58,7 +88,8 @@ function apply(text,lang,start,end,edits,frame){
    source=source.slice(0,e.from)+value+source.slice(e.to);
    at+=value.length-(e.to-e.from);
   }
-  const a=operand(source,at,lang,at+end-dot);
+  const code=m[0],sum=code.startsWith('.sum'),wide=code.startsWith('..');
+  const a=sum||wide?range(source,at,lang,at+end-dot,sum):operand(source,at,lang,at+end-dot);
   if(!a)continue;
   let from=a.from;
   // Undo offsets in the opposite order to the virtual replacements.
@@ -69,7 +100,10 @@ function apply(text,lang,start,end,edits,frame){
    from+=e.to-e.from-length;
   }
   if(from<first||before.some(e=>e.from<from&&e.to>from))continue;
-  const value='\\'+wrappers.get(m[0])+'{'+source.slice(a.from,at)+'}';
+  const seed=source.slice(a.from,at);
+  const value=sum?require('./copies.cjs').components(seed,Number(code.at(-1))):
+   '\\'+wrappers.get(wide?code.slice(1):code)+'{'+seed+'}';
+  if(!value)continue;
   edits=edits.filter(e=>e.to<=from||e.from>=to);
   edits.push({from,to,value});
   edits.sort((a,b)=>a.from-b.from);
