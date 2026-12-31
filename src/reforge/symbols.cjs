@@ -1,11 +1,12 @@
 'use strict';
+const postfix=require('./postfix.cjs');
 const calls=require('./calls.cjs');
 const greek=require('./greek.cjs');
 const functions=new Set('sin cos tan asin acos atan sinh cosh tanh cot sec csc exp ln log det'.split(' '));
-const accents=new Set(['vv','hat','bar','avec','ddot','til','wh','wt']);
+const accents=new Set(Object.keys(postfix.accentsByCode));
 const punctuation=/^(?:;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->)$/;
 
-const tokens=new RegExp(String.raw`[A-Za-z]\d+|;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->|${Array.from(accents).join('|')}|sr|cb|nabla(?=xx|\*\*)|xx|(?:${Array.from(functions).join('|')})(?=\()`,'g');
+const tokens=new RegExp(String.raw`[A-Za-z]\d+|;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->|${Array.from(accents).join('|')}|sr|cb|invs|nabla(?=xx|\*\*)|xx|(?:${Array.from(functions).join('|')})(?=\()`,'g');
 
 // Only static built-ins. No replacement function runs while typing.
 function compile(snippets){
@@ -13,7 +14,7 @@ function compile(snippets){
  for(const s of snippets){
   if(!s.options.mode.inMath()||typeof s.replacement==='function')continue;
   const code=s.description.split(' | ')[0];
-  if(functions.has(code)||accents.has(code)||['sr','cb','xx','nabla'].includes(code)){
+  if(functions.has(code)||accents.has(code)||['sr','cb','invs','xx','nabla'].includes(code)){
    const {insert,tabstops}=s.replacement.applyInsert();
    if(!tabstops.length||accents.has(code)&&insert.endsWith('{}'))map.set(code,insert);
   }
@@ -32,7 +33,7 @@ function hits(text,start,end){
  }
  return out;
 }
-function plan(text,lang,auto,candidates,frame,prior){
+function plan(text,lang,auto,candidates,frame,prior,end=candidates.at(-1)?.to){
  const edits=[];
  for(let {code,to} of candidates){
   let from=to-code.length;
@@ -65,20 +66,39 @@ function plan(text,lang,auto,candidates,frame,prior){
    if(!(prev?.to===from&&(prev.value==='\\nabla '||prev.value.startsWith('\\boldsymbol{')))&&
       !/\\(?:nabla\s*|boldsymbol\{[a-zA-Z]\})$/.test(before))continue;
   }else if(accents.has(code)){
+   if(/[A-Za-z]/.test(text[to]||'')&&!/^(?:xx|sr|cb|invs)/.test(text.slice(to)))continue;
+   const digits=/^\d{1,16}(?!\d)/.exec(text.slice(to,to+17))?.[0];
+   const sub=digits?'_{'+digits+'}':'';
+   if(digits)to+=digits.length;
    // Keep the accent and its Greek base in one undo step when possible.
    if(prev?.to===from&&prev===edits.at(-1)&&greek.names.has(prev.value.trim().slice(1))&&prev.value.startsWith('\\')){
-    prev.value=value.slice(0,-1)+prev.value.trim()+'}';
+    prev.value=value.slice(0,-1)+prev.value.trim()+'}'+sub;
     prev.to=to;
     continue;
    }
-   if(/[A-Za-z]/.test(text[to]||'')&&!text.startsWith('xx',to))continue;
    if(!/[A-Za-z]$/.test(before)||prev?.to!==from-1&&/[A-Za-z0-9_\\;].$/.test(before))continue;
-   value=value.slice(0,-1)+text[--from]+'}';
-  }else if(code==='sr'||code==='cb'){
-   const greek=prev?.to===from?prev.value:/\\[a-zA-Z]+ $/.exec(before)?.[0];
-   if(!/(?:^|[^A-Za-z0-9_\\;^])(?:[a-zA-Z]|[0-9]+)$|[)\]]$/.test(before)&&
-      !(greek&&Array.from(auto).some(([name,result])=>name[0]===';'&&result===greek)))continue;
+   value=value.slice(0,-1)+text[--from]+'}'+sub;
+  }else if(code==='sr'||code==='cb'||code==='invs'){
    if(/[A-Za-z0-9^]/.test(text[to]||''))continue;
+   if(prev?.to===from&&prev===edits.at(-1)){
+    const base=prev.value.trimEnd();
+    if(postfix.accents.test(base)||/^\\[A-Za-z]+$/.test(base)&&greek.names.has(base.slice(1))||
+       /_\{\d+\}$/.test(base)){
+     prev.value+=value;
+     prev.to=to;
+     continue;
+    }
+   }
+   const command=/\\([a-zA-Z]+) $/.exec(before);
+   // At a cell boundary a committed Greek symbol may have borrowed
+   // the following space. Its recorded endpoint still owns this power.
+   const greekBase=command&&greek.names.has(command[1])||
+    prior?.to===from&&greek.names.has(prior.value.trim().slice(1));
+   if(!greekBase&&!/(?:^|[^A-Za-z0-9_\\;^])(?:[a-zA-Z]|[0-9]+)$|[)\]]$/.test(before)){
+    if(!/(?:\}|_[A-Za-z0-9])$/.test(before))continue;
+    const a=postfix.operand(text,from,lang,end);
+    if(!a||a.scripts.some(x=>x.role==='^')||text[from-1]==="'")continue;
+   }
   }
   if(prev&&from<prev.to)continue;
   edits.push({from,to,value});
@@ -108,22 +128,31 @@ function watch(v,ctx,load,held){
   const list=hits(text,job.start,job.end);
   if(!state.auto||list.length>64)return [];
   const prior=job.prior;
-  let edits=plan(text,job.editor.document.languageId,state.auto,list,state.frame,prior);
+  let edits=plan(text,job.editor.document.languageId,state.auto,list,state.frame,prior,job.end);
   if(job.call){
    const {roots,active}=parsed??calls.scan(text,job.start,job.end);
    if(active)return [];
+   // Resolve postfix operations on individual arguments before their
+   // enclosing call becomes a single replacement.
+   for(const root of roots){
+    if(!root.invalid)edits=postfix.apply(text,job.editor.document.languageId,root.from,root.to,edits,state.frame);
+   }
    edits=calls.merge(text,job.editor.document.languageId,roots,edits);
   }
   // Only extend a script this watcher just produced at this caret.
   // A pre-existing _{0} followed by 1 is a separate editing decision.
   if(job.script?.base){
    const suffix=text.slice(job.start,job.end);
-   const code=Array.from(accents).find(name=>suffix.startsWith(name)&&!/[A-Za-z]/.test(suffix[name.length]||''));
-   if(code&&state.auto.has(code)){
-    const base=/\\[A-Za-z]+ ?$/.exec(text.slice(Math.max(0,job.start-32),job.start))?.[0];
-    if(base&&greek.names.has(base.trim().slice(1))){
-     edits.unshift({from:job.start-base.length,to:job.start+code.length,value:state.auto.get(code).slice(0,-1)+base.trim()+'}'});
-     return edits;
+   const code=Array.from(accents).find(name=>suffix.startsWith(name));
+   const base=/\\[A-Za-z]+ ?$/.exec(text.slice(Math.max(0,job.start-32),job.start))?.[0];
+   if(code&&state.auto.has(code)&&base&&greek.names.has(base.trim().slice(1))){
+    const rest=/^(\d{1,16})?(sr|cb|invs)?(?![A-Za-z0-9])/.exec(suffix.slice(code.length));
+    if(rest){
+     const to=job.start+code.length+rest[0].length;
+     const value=state.auto.get(code).slice(0,-1)+base.trim()+'}'+
+      (rest[1]?'_{'+rest[1]+'}':'')+(state.auto.get(rest[2])||'');
+     edits=edits.filter(e=>e.from>=to);
+     edits.unshift({from:job.start-base.length,to,value});
     }
    }
   }
@@ -135,9 +164,10 @@ function watch(v,ctx,load,held){
     edits.unshift({from,to,value:(job.script.base?'_{':'')+digits[1]+'}'});
    }
   }
+  edits=postfix.apply(text,job.editor.document.languageId,job.start,job.end,edits,state.frame);
   // A Greek command at a cell boundary reused the following whitespace.
   // If a letter is typed before that space, separate it from the command.
-  if(prior&&!/^j\d/.test(text.slice(job.start,job.end))&&/^[A-Za-z]/.test(text.slice(job.start,job.end))){
+  if(prior&&!(edits[0]?.from<job.start)&&!/^j\d/.test(text.slice(job.start,job.end))&&/^[A-Za-z]/.test(text.slice(job.start,job.end))){
    if(edits[0]?.from===job.start)edits[0].value=' '+edits[0].value;
    else edits.unshift({from:job.start,to:job.start,value:' '});
   }
@@ -252,7 +282,7 @@ function watch(v,ctx,load,held){
    const last=edits.findLast(e=>e.to<=end);
    const prior=last?.to===end&&/^\\[A-Za-z]+$/.test(last.value)?{to:at,value:last.value+' '}:undefined;
    const script=last?.to!==end?undefined:
-    /^\\[A-Za-z]+ ?$/.test(last.value)&&greek.names.has(last.value.trim().slice(1))?{base:true,drop:last.value.endsWith(' ')?1:0}:
+    (postfix.accents.test(last.value)||/^\\[A-Za-z]+ ?$/.test(last.value)&&greek.names.has(last.value.trim().slice(1)))?{base:true,drop:last.value.endsWith(' ')?1:0}:
     /(?:_\{|\d)\d*\}$/.test(last.value)&&!last.value.includes('^')?{base:false,drop:1}:undefined;
    if(last&&(last.to<end||prior||script)){
     const tail=text.slice(last.to,end);
@@ -278,7 +308,7 @@ function watch(v,ctx,load,held){
    reset();
   }else if(rangeLength||(!pair&&text.length!==1)||/[\r\n]/.test(text))return reset();
   if(!pending){
-   if(!pair&&!/^[a-zA-Z;*!<>=~-]$/.test(text[0]))return;
+   if(!pair&&!/^[.a-zA-Z;*!<>=~-]$/.test(text[0]))return;
    // An outer pair may predate this burst. Only overtype the exact
    // suffix observed here. An existing > never authorizes a deletion.
    const after=doc.positionAt(at+text.length);
@@ -301,8 +331,8 @@ function watch(v,ctx,load,held){
    job.submitting=false;
   }
   if(job.submitting)return;
-  if(text!=='<>'&&!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
-     !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|xx|[a-z]{2}\()$/.test(job.tail))return;
+  if(text!=='<>'&&!postfix.ending.test(job.tail)&&!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
+     !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|invs|xx|[a-z]{2}\()$/.test(job.tail))return;
   clearTimeout(timer);
   timer=setTimeout(()=>flush(),110);
  }

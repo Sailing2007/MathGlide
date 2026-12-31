@@ -9,7 +9,7 @@ const sha=createHash('sha256').update(fs.readFileSync(vsix)).digest('hex');
 const bin='/Applications/Visual Studio Code.app/Contents/MacOS/Code';
 const companions={md:['yzhang.markdown-all-in-one','shd101wyy.markdown-preview-enhanced'],vim:['asvetliakov.vscode-neovim']};
 companions.combined=[...companions.md,...companions.vim,'jdinhlife.gruvbox'];
-companions['wrappers-vim']=companions['first-tab-vim']=companions['layouts-vim']=companions['aligned-vim']=companions.combined;
+companions['chain-vim']=companions['wrappers-vim']=companions['first-tab-vim']=companions['layouts-vim']=companions['aligned-vim']=companions.combined;
 companions.daily=[...companions.md,'jdinhlife.gruvbox'];
 companions.lint=[...companions.daily,'davidanson.vscode-markdownlint'];
 companions.control=companions.compare=companions.daily;
@@ -21,7 +21,7 @@ for(const mode of modes){
   const base=['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--user-data-dir='+profile,'--extensions-dir='+extensions,'--disable-updates','--disable-telemetry','--skip-welcome','--skip-release-notes'];
   fs.writeFileSync(path.join(harness,'package.json'),JSON.stringify({name:'glide-tests',publisher:'local',version:'0.0.1',engines:{vscode:'^1.137.0'},capabilities:{untrustedWorkspaces:{supported:true}}}));
   const settings={'workbench.startupEditor':'none','extensions.autoUpdate':false,'security.workspace.trust.startupPrompt':'never','files.autoSave':'off','vscode-neovim.neovimClean':true,'extensions.experimental.affinity':{'asvetliakov.vscode-neovim':1}};
-  if(['daily','combined','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim','compare','control'].includes(mode))Object.assign(settings,{'workbench.colorTheme':'Gruvbox Dark Medium','editor.wordWrap':'on'});
+  if(['daily','combined','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim','compare','control'].includes(mode))Object.assign(settings,{'workbench.colorTheme':'Gruvbox Dark Medium','editor.wordWrap':'on'});
   fs.writeFileSync(path.join(profile,'User/settings.json'),JSON.stringify(settings));
   if(mode!=='control')cp.execFileSync('code',[...base,'--install-extension',vsix],{timeout:60000});
   const ids=companions[mode]||[];

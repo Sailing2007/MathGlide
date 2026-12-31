@@ -48,6 +48,7 @@ function create(ctx,status,refresh,slash){
      // Only a complete, distinctive built-in code can take a native field Tab.
      const names=new Set(bundle.snippets.filter(s=>s.options.mode.inMath()).map(s=>s.description.split(' | ')[0]));
      state.nested=(text,at)=>{
+      if(state.auto&&require('./postfix.cjs').ending.test(text.slice(Math.max(0,at-5),at)))return 'postfix';
       const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}[1-9]?(?:x[1-9])?|af[1-9]|vv|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
       if(code&&(names.has(code)||shape(code)||code==='fr'||code==='rt'))return code;
       const line=text.slice(Math.max(0,at-512),at).split(/[\n&{(\[]/).at(-1);
@@ -157,6 +158,8 @@ function create(ctx,status,refresh,slash){
     ...(slash()?[['/','斜线分式 / Auto fraction','\\frac{x}{□}','x/'],['//','空分式 / Empty fraction','\\frac{□}{□}','//']]:[]),
     ["'","导数 / Prime","f'(x)","f'(x)"],
     ...(state.auto?[['sq(x)','平方根 / Square root','\\sqrt{x}','sq(x)']]:[]),
+    ...(state.auto?Array.from(require('./postfix.cjs').wrappers,([code,name])=>
+     [code,'就地变换 / Postfix '+name,'\\'+name+'{(x+y)}','(x+y)'+code]):[]),
     ['rt','根号 / Square root','\\sqrt{□}','rt x']
    ])entries.push({label,description,preview,examples:[sample],group:'公式结构/分式与根式',terms:description,aliases:[]});
   }

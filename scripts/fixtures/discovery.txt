@@ -275,6 +275,7 @@ herm 转置再取共轭
 img 所有输出组成的集合
 inner 两个向量点积
 inv 矩阵右上角负一
+invs 负一次幂
 ker 映射到零的所有向量
 null Ax等于0的解空间
 proj 投到一个子空间

@@ -233,7 +233,7 @@ for(const [code,value] of auto){
     const entry=catalogItems.find(e=>e.label===code);
     strict.equal(usageRow(entry,code).copy,code);
     const [input,expected]=symbols.accents.has(code)?['B'+code,value.slice(0,-1)+'B}']:({
-        sr:['xsr','x^{2}'],cb:['ycb','y^{3}'],
+        sr:['xsr','x^{2}'],cb:['ycb','y^{3}'],invs:['Ainvs','A^{-1}'],
         nabla:['nabla**','\\nabla \\cdot '],xx:['nablaxx','\\nabla \\times ']
     })[code]??(/^[a-z]+$/.test(code)?[code+'(x)',value.trim()+'(x)']:[code+'B',value+'B']);
     for(const lang of ['markdown','quarto','latex']){
@@ -272,6 +272,20 @@ for(const [raw,expected] of [[';a+;b','\\alpha +\\frac{\\beta}{}'],['xsr','\\fra
     const text='$'+raw+'$',at=text.length-1;
     const change=symbols.fraction(text,at,'markdown','slash',symbols.plan(text,'markdown',auto,symbols.hits(text,1,at)));
     strict.equal(change?.parts.join(''),expected,raw);
+}
+const postfix=require('../src/reforge/postfix.cjs');
+for(const [name,cmd] of Object.entries(postfix.accentsByCode)){
+    strict.equal(auto.get(name),'\\'+cmd+'{}');
+    for(const [power,suffix] of Object.entries(postfix.powers)){
+        strict.equal(auto.get(power),suffix);
+        for(const base of ['B',';a',';;f']){
+            const raw=base+name+'12'+power;
+            const value='\\'+cmd+'{'+(auto.get(base)?.trim()||base)+'}_{12}'+suffix;
+            strict.equal(expandTyped('$',raw,'$'),'$'+value+'$',raw);
+            strict.equal(postfix.chain(raw),value);
+            strict.equal(require('../src/reforge/notation.cjs').complete('fr rt '+raw+' y'),'\\frac{\\sqrt{'+value+'}}{y}',raw);
+        }
+    }
 }
 console.log('Automatic symbol codes',auto.size);
 

@@ -17,7 +17,7 @@
 
 在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
 
-本页介绍 `main` 分支的 **2.11** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+本页介绍 `main` 分支的 **2.12** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
 
 ## 写出第一句话
 
@@ -112,6 +112,12 @@ $$
 | `sin(x)sr+cos(x)sr<=1` | `\sin(x)^{2}+\cos(x)^{2}\le 1` |
 | `(x+y)cb` | `(x+y)^{3}` |
 | `(nablaxxBvv)**Svv` | `(\nabla \times \boldsymbol{B})\cdot \boldsymbol{S}` |
+| `Bvv1sr+;a2cb+Ainvs` | `\boldsymbol{B}_{1}^{2}+\alpha_{2}^{3}+A^{-1}` |
+| `(x1+;a2).rt.box` | `\boxed{\sqrt{(x_{1}+\alpha_{2})}}` |
+
+按修饰符、数字下标、幂的顺序连写。`sr`、`cb`、`invs` 分别表示平方、立方、负一次幂。行内输入 `fr rt x1sr ;a2sr`，按 **→** 得到 `\frac{\sqrt{x_{1}^{2}}}{\alpha_{2}^{2}}` 并回到正文。
+
+修改已有公式时，把光标放到完整结构后，输入 `.rt` 加根号，`.box` 加框，`.bar` 加横线，`.hat` 加帽，`.vv` 加粗为向量。`a+b.box` 只框住 `b`，`(a+b).box` 框住整个括号。
 
 `sin`、`log`、`exp` 等函数在输入左括号时展开。搜索结果会标出**自动**、触发条件或**手动**。使用内置词库时，在公式里键入 `**` 得到 `\cdot`，键入 `;m` 或 `;;f` 得到 `\mu` 或 `\varphi`。撤销一次就能恢复自动替换前的短写。粘贴整段文本时不自动改写。填参时希腊字母可以先展开，命令后的 `{}` 用于分隔字母，提交时会合并。关闭 `ultraSnips.autoSymbols` 可停用自动符号和括号调用。
 

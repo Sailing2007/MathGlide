@@ -156,6 +156,7 @@ const postfixBase = `${latinBase}|${numericBase}|${greekBase}|[}\\])']`;
 for (const [code, suffix, desc] of [
     ["sr", "^{2}", "Square / 平方"],
     ["cb", "^{3}", "Cube / 立方"],
+    ["invs", "^{-1}", "Inverse power / 负一次幂"],
     ["sp", "^", "Superscript / 上标"],
     ["sb", "_", "Subscript / 下标"],
 ]) {

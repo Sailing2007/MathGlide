@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.11** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.12** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -112,6 +112,12 @@ Keep typing through operators and function calls. In an active snippet, **Tab** 
 | `sin(x)sr+cos(x)sr<=1` | `\sin(x)^{2}+\cos(x)^{2}\le 1` |
 | `(x+y)cb` | `(x+y)^{3}` |
 | `(nablaxxBvv)**Svv` | `(\nabla \times \boldsymbol{B})\cdot \boldsymbol{S}` |
+| `Bvv1sr+;a2cb+Ainvs` | `\boldsymbol{B}_{1}^{2}+\alpha_{2}^{3}+A^{-1}` |
+| `(x1+;a2).rt.box` | `\boxed{\sqrt{(x_{1}+\alpha_{2})}}` |
+
+Chain an accent, a numeric subscript and a power in that order. Use `sr`, `cb` or `invs` for powers 2, 3 or −1. Inside inline math, type `fr rt x1sr ;a2sr` and press **Right** to get `\frac{\sqrt{x_{1}^{2}}}{\alpha_{2}^{2}}` and return to prose.
+
+To edit existing math, put the cursor just after a complete term. Type `.rt` for a root, `.box` for a box, or `.bar`, `.hat` or `.vv` for an overline, hat or bold vector. `a+b.box` boxes only `b`. Use `(a+b).box` to box the whole sum.
 
 The opening parenthesis triggers functions such as `sin`, `log` and `exp`. Search shows **Auto**, the required context, or **Manual**. With the built-in snippets, typing `**` in math gives `\cdot`. Greek codes such as `;m` and `;;f` give `\mu` and `\varphi`. Undo once to restore the original input. Pasted strings stay literal. Inside a pending argument, a Greek command may temporarily end in `{}` to separate it from the next letter. Turn off `ultraSnips.autoSymbols` to disable automatic symbols and parenthesized calls.
 

@@ -1134,3 +1134,33 @@ test('menu wraps exact math, validates the composed result, and preserves select
  for(const sample of ['$\\unknown{a}|$','$$\na| &= b \\\\\nc &= d\n$$','$$\\begin{matrix}x| & y\\end{matrix}$$'])
   assert.equal(menu(sample,'box'),undefined);
 });
+
+test('postfix edits project an entire operand, never a fragment of a prior edit',()=>{
+ const postfix=require('../../src/reforge/postfix.cjs');
+ const run=(input,prior=[])=>{
+  let text='$'+input+'$';
+  for(const e of postfix.apply(text,'markdown',1,text.length-1,prior).reverse())
+   text=text.slice(0,e.from)+e.value+text.slice(e.to);
+  return text.slice(1,-1);
+ };
+ assert.equal(run('(x1+;a2).rt.box+z',[{from:2,to:4,value:'x_{1}'},{from:5,to:8,value:'\\alpha_{2}'}]),
+  '\\boxed{\\sqrt{(x_{1}+\\alpha_{2})}}+z');
+ assert.equal(run('x1+y.rt',[{from:1,to:3,value:'x_{1}'}]),'x_{1}+\\sqrt{y}');
+ assert.equal(run('p+\\frac{x}{y}.bar=z'),'p+\\overline{\\frac{x}{y}}=z');
+ assert.equal(run('x_{i}^{2}.hat'),'\\hat{x_{i}^{2}}');
+ assert.equal(run('\\sqrt[3]{x}.box'),'\\boxed{\\sqrt[3]{x}}');
+ for(const t of ['chart.box','\\text{x.rt}','\\label{x.rt}','\\unknown{x}.hat','\\frac{x}{}.box',
+  'x.rt1','x.boxed','f(x).rt','\\sum_{i}.rt','x+.bar','fr x y.rt','(x+y].rt','12.rt','\\begin{matrix}a&b\\end{matrix}.box'])
+  assert.equal(run(t),t,t);
+});
+
+test('powers after a committed Greek symbol respect the exact alignment boundary',()=>{
+ const map=new Map([['sr','^{2}'],['cb','^{3}'],['invs','^{-1}']]);
+ for(const [code,value] of map){
+  const left='$$\n\\begin{aligned}\nx &= \\alpha',right=' \\\\\n&= y\n\\end{aligned}\n$$';
+  const prior={to:left.length,value:'\\alpha '},to=left.length+code.length;
+  const text=left+code+right;
+  assert.deepEqual(automatic(text,'markdown',map,[{code,to}],undefined,prior),[{from:left.length,to,value}]);
+  assert.deepEqual(automatic(text,'markdown',map,[{code,to}]),[]);
+ }
+});

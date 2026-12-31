@@ -1,7 +1,7 @@
 const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
 const firstTab=mode==='first-tab'||mode==='first-tab-vim';
-const vim=['vim','combined','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
+const vim=['vim','combined','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cmd=v.commands.executeCommand;
 async function connect(){
@@ -143,6 +143,39 @@ exports.run=async()=>{
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='chain'||mode==='chain-vim'){
+   const frac='\\frac{a}{b}',v='\\boldsymbol{B}',xs='x_{1}^{2}',g='\\alpha_{2}^{2}';
+   for(const pace of [25,65]){
+    await trial('sum-'+pace,'$|$',[...'x1sr+;a2sr+Ainvs'],'$'+xs+'+'+g+'+A^{-1}|$',pace);
+    await trial('vector-'+pace,'$|$',[...'Bvv1sr**;m0+;ahat2cb'],'$'+v+'_{1}^{2}\\cdot \\mu_{0}+\\hat{\\alpha}_{2}^{3}|$',pace);
+    await trial('nested-'+pace,'若 $|$',[...'fr','Tab',...'Bvv1sr','Tab',...'x1sr','Tab','+','z','Tab',{text:'成立'}],'若 $\\frac{'+v+'_{1}^{2}}{'+xs+'}+z$ 成立|',pace);
+    await trial('slash-'+pace,'$|$',[...'x1sr/y','Tab','+','z'],'$\\frac{'+xs+'}{y}+z|$',pace);
+    await trial('group-'+pace,'$|$',[...'(x1+;a2).rt.box+z'],'$\\boxed{\\sqrt{(x_{1}+\\alpha_{2})}}+z|$',pace);
+    await trial('call-'+pace,'$|$',[...'fr(x1sr,rt(y)).box+z'],'$\\boxed{\\frac{'+xs+'}{\\sqrt{y}}}+z|$',pace);
+    await trial('field-'+pace,'$|$',[...'fr','Tab',...'x.rt','Tab','y','Tab','+','z'],'$\\frac{\\sqrt{x}}{y}+z|$',pace);
+   }
+   await trial('slow','$|$',[...'Bvv',260,...'1sr','+',...';a',260,...'2sr'],'$'+v+'_{1}^{2}+'+g+'|$');
+   await trial('slow-accent','$|$',[...';a',290,...'hat2cb+;a2sr'],'$\\hat{\\alpha}_{2}^{3}+'+g+'|$');
+   await trial('inside-call','$|$',[...'fr(x1.rt,y).box+z'],'$\\boxed{\\frac{\\sqrt{x_{1}}}{y}}+z|$');
+   await trial('power-exit','$|$',[...'x1sr','ArrowRight',{text:'成立'}],'$'+xs+'$ 成立|');
+   await trial('compact-chain','$|$',[...'fr rt x1sr ;a2sr','ArrowRight',{text:'成立'}],'$\\frac{\\sqrt{'+xs+'}}{'+g+'}$ 成立|');
+   await trial('compact-field','$|$',[...'fr','Tab',...'rt Bvv1sr','Tab',...'x1sr','Tab','+','z'],'$\\frac{\\sqrt{'+v+'_{1}^{2}}}{'+xs+'}+z|$');
+   await trial('box-exit','$a+b|$',[...'.box','Tab',{text:'成立'}],'$a+\\boxed{b}$ 成立|');
+   await trial('slow-index','$|$',[...'x1',260,...'sr+;a2',260,...'sr'],'$'+xs+'+'+g+'|$');
+   await trial('reopen','$p+'+frac+'|=z$',[...'.rt','+','k'],'$p+\\sqrt{'+frac+'}+k|=z$');
+   await trial('rollback','$p+'+frac+'|$',[...'.rt',300,'cmd:z'],'$p+'+frac+'.rt|$');
+   await trial('undo-power','$|$',[...'x1sr',300,'cmd:z'],'$x1sr|$');
+   await trial('nested-old','$\\frac{a}{x_{i}|}$',[...'sr','Tab','+','k'],'$\\frac{a}{x_{i}^{2}}+k|$');
+   await trial('old-power','$x^{2}|$',[...'sr'],'$x^{2}sr|$');
+   await trial('text','$\\text{x|}$',[...'.rt'],'$\\text{x.rt|}$');
+   await trial('word','$|$',[...'chart.box+modelinvs+tensorvv'],'$chart.box+modelinvs+tensorvv|$');
+   await trial('paste','$|$',[{text:'Bvv1sr+;a2sr+x.rt'}],'$Bvv1sr+;a2sr+x.rt|$');
+   await trial('aligned','$$\n\\begin{aligned}\nx &= '+frac+'| \\\\\ny &= z\n\\end{aligned}\n$$',[...'.bar+;a2sr'],'$$\n\\begin{aligned}\nx &= \\overline{'+frac+'}+'+g+'| \\\\\ny &= z\n\\end{aligned}\n$$');
+   await trial('tex','\\(x_{i}|\\)',[...'.hat+;a2sr'],'\\(\\hat{x_{i}}+'+g+'|\\)',45,'tex');
+   await trial('quarto','$|$',[...'x1.vv+;a2sr'],'$\\boldsymbol{x_{1}}+'+g+'|$',45,'qmd');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
   }
   if(mode==='wrappers'||mode==='wrappers-vim'){
    const menu=(word,accept='Enter')=>['ctrl:j',240,...word,100,accept,180];

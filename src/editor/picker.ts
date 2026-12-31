@@ -11,11 +11,12 @@ const ui=(zh:string,translation:string)=>en?translation:zh;
 function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
 	if(code==="'"){return ui("原生导数记号","Native prime");}
 	if(code==="/"||code==="//"){return ui("直接输入","Type directly");}
+	if(code.startsWith(".")&&auto&&[".rt",".box",".bar",".hat",".vv"].includes(code)){return ui("自动 · 接在完整结构后","Auto after a complete expression");}
 	if(code==="sq(x)"){return ui("闭合括号自动展开","Auto on closing parenthesis");}
 	if(auto&&["fr","rt","sum","int"].includes(code)){return ui("自动 · (参数) 或行内填完退出 · Tab","Auto · (args) or exit filled inline math · Tab");}
 	if(!auto?.has(code)){return ui("手动 · Tab","Manual · Tab");}
 	if(auto.get(code)?.endsWith("{}")){return ui("单字母后自动 · 单独按 Tab","Auto after one letter · Tab alone");}
-	if(code==="sr"||code==="cb"){return ui("变量、数字或右括号后自动","Auto after a variable, number or closing bracket");}
+	if(code==="sr"||code==="cb"||code==="invs"){return ui("变量、下标、数字或完整结构后自动","Auto after a variable, index, number or complete structure");}
 	if(code==="nabla"){return ui("接 xx 或 ** 自动","Auto before xx or **");}
 	if(code==="xx"){return ui("接在 nabla 或向量后自动","Auto after nabla or a bold vector");}
 	if(/^[a-z]+$/.test(code)){return ui("接 ( 自动","Auto before (");}

@@ -233,10 +233,10 @@ exports.activate=ctx=>{
      const submitted=symbols.flush(fallback,true,true);
      if(submitted)return submitted;
     }
-    if(!code||state.auto?.has(code)&&/^[;*!<>=~-]/.test(code)){
+    if(!code||code==='postfix'||state.auto?.has(code)&&/^[;*!<>=~-]/.test(code)){
      const submitted=symbols.flush(fallback,false,true);
      if(submitted)return submitted;
-     if(!code)return fallback();
+     if(!code||code==='postfix')return fallback();
     }
    }
    const useLibrary=!continuation&&(op==='tab'||op==='write');
@@ -267,11 +267,16 @@ exports.activate=ctx=>{
    if(op==='tab'&&!nestedTab&&!continuation&&symbols.waiting(editor)&&!state.custom){
     const doc=editor.document,text=doc.getText(),at=doc.offsetAt(editor.selection.active);
     const code=state.nested?.(text,at);
-    if(text[at]==='}'&&(!code||state.auto?.has(code))){
+    if(code==='postfix'||text[at]==='}'&&(!code||state.auto?.has(code))){
      const submitted=symbols.flush(()=>{
       const source=doc.getText(),p=doc.offsetAt(editor.selection.active);
       const step=resumeField(source,p,doc.languageId,layoutAt(source,p,doc.languageId)?.cell);
       if(step)return api.advance(step.direct);
+      if(code==='postfix'&&state.closing){
+       const c=scanContext(source,p,{language:doc.languageId==='latex'?'latex':'markdown'});
+       const target=inlineExit(c,p)??displayExit(c,p,source);
+       if(target)return moveTo(target);
+      }
       return true;
      });
      if(submitted)return submitted;

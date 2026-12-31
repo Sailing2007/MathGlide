@@ -15,6 +15,10 @@ function atom(s,argument=false){
   const expanded=terms.map((x,i)=>i%2||!x?x:atom(x,argument));
   return expanded.includes(undefined)?undefined:expanded.join('');
  }
+ if(argument){
+  const term=require('./postfix.cjs').chain(s);
+  if(term)return term;
+ }
  if(s.includes(';'))return expand(s);
  if(argument){
   const index=/^([a-zA-Z])(?:j\{([a-zA-Z0-9]+)\}|j?(\d+))([a-zA-Z]?)$/.exec(s);
