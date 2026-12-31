@@ -257,6 +257,8 @@ export function nextEmptyArgument(source:string,boundary:number,bounds:MathBound
 	return command && !isEscaped(before,command.index)?target:null;
 }
 
+const mathSpacing = new Set([" ", "\t", "\\,", "\\!", "\\:", "\\;", "\\ ", "\\quad", "\\qquad", "\\thinspace"]);
+
 /** Skip complete groups on the right, stopping at the current enclosing delimiter. */
 export function findTabOutTarget(source: string, cursor: number, bounds: MathBounds, closingSymbols: ReadonlySet<string>, immediateOnly = false): number | null {
 	const resume=nextEmptyArgument(source,cursor,bounds);
@@ -268,7 +270,13 @@ export function findTabOutTarget(source: string, cursor: number, bounds: MathBou
 	const first = tokens.findIndex((token) => token.end > relativeCursor);
 	for (let index = first < 0 ? tokens.length : first; index < tokens.length; index += 1) {
 		const token = tokens[index];
-		if (immediateOnly && !/^[ \t]*$/.test(text.slice(relativeCursor, token.start))) { return null; }
+		// Treat complete spacing tokens as a gap before a closer. Never
+		// consume a partial command, a later term, or a different grid cell.
+		if (immediateOnly) {
+			if (token.start < relativeCursor) { return null; }
+			if (mathSpacing.has(token.text)) { continue; }
+			if (!RIGHT_COMMANDS.has(token.text) && !closingSymbols.has(token.text)) { return null; }
+		}
 		const previous = tokens[index - 1];
 		const sizedOpen = LEFT_COMMANDS.has(token.text);
 		if (sizedOpen || RIGHT_COMMANDS.has(token.text)) {
@@ -282,6 +290,7 @@ export function findTabOutTarget(source: string, cursor: number, bounds: MathBou
 				}
 				return bounds.inner_start + tokens[next].end;
 			}
+			if (immediateOnly) { return null; }
 			continue;
 		}
 		// A bare < in math is usually a comparison, not an opening delimiter.

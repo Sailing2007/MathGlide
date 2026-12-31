@@ -1011,6 +1011,12 @@ export function matchFirstSnippet<Adapter = unknown>(
 	context: MatchContext<Adapter>,
 ): SnippetMatch<Adapter> | null {
 	for (const snippet of snippets) {
+		// Most Tab presses follow a literal that is not a trigger. Exclude
+		// impossible suffixes before evaluating every snippet's scopes.
+		if (snippet.type === "string" && typeof snippet.trigger === "string" &&
+			!context.before.endsWith(snippet.trigger)) {
+			continue;
+		}
 		const result = matchSnippet(snippet, context);
 		if (result !== null) {
 			return result;

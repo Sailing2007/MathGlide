@@ -38,6 +38,19 @@ suite("sized delimiters", () => {
 });
 
 suite("closer boundaries", () => {
+	for (const gap of ["\\,", "\\! ", " \\quad ", "\\;\\thinspace"]) {
+		test("cross spacing before a sized closer " + gap, () => {
+			const s = "$\\left(x" + gap + "\\right\\rangle+z$";
+			const pos = s.indexOf("x") + 1;
+			assert.equal(findTabOutTarget(s,pos,scanContext(s,pos).mathBounds!,new Set(["\\rangle"]),true),s.indexOf("+"));
+		});
+	}
+	for (const gap of ["\\quadx", "\\,y", "\\!&", "\\;\\\\", "\\right bad", "\n"]) {
+		test("preserve content before a closer " + JSON.stringify(gap), () => {
+			const s = "$(x" + gap + ")$";
+			assert.equal(findTabOutTarget(s,3,scanContext(s,3).mathBounds!,new Set([")"]),true),null);
+		});
+	}
 	test("never skips ahead to a later configured closer", () => {
 		const s = "$x)}$";
 		assert.equal(findTabOutTarget(s,2,scanContext(s,2).mathBounds!,new Set(["}"]),true),null);

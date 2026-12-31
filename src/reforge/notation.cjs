@@ -172,4 +172,4 @@ function complete(raw){
  }
  return values.join('=');
 }
-module.exports={plan,forms,complete};
+module.exports={plan,forms,complete,parse};

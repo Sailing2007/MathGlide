@@ -1,6 +1,14 @@
 'use strict';
 // R02–03, R11. A plan is tied to the original editor and selection. Unknown outcomes never authorize a second edit.
 const {prepare,rewrite}=require('./core.cjs');
+const {parse}=require('./notation.cjs');
+const {emptyParts}=require('./fields.cjs');
+// While a template insertion is in flight, later Tabs may arrive before
+// the reply. Only the live journal can prove where those fields ended.
+const openings=new WeakMap();
+function confirmChild(editor){
+ return openings.get(editor)?.()??false;
+}
 function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prepend,wrapper){
  const editor=v.window.activeTextEditor;
  if(!editor||editor.selections.length!==1)return;
@@ -27,12 +35,33 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
   // Carrying outer fields extends the replacement past the actual key.
   const opening=!library?.custom&&active<=to&&(emptySlash||/^(fr|rt)$/.test(text.slice(from,active)))&&
    /^\\(?:frac|sqrt)\{/.test(insert)&&change.snippet?.includes('$1');
-  if(!opening&&(active!==to||text[to]!=='$'||text[to+1]==='$'||parts.includes(null)||change.snippet))return;
+  const fixed=!!item?.fixedRight;
+  if(!opening&&(active!==to||(!fixed&&(text[to]!=='$'||text[to+1]==='$'))||parts.includes(null)||change.snippet))return;
   // The first field can receive input before insertSnippet resolves.
   // Preserve the outer stops only for an acknowledged, exact insertion
   // followed by contiguous first-field keys. This path never writes.
   const firstStop=opening?from+insert.indexOf('{')+1:undefined;
-  let inserted=false,invalid=false,math='',prose='',revision=version;
+  let inserted=false,invalid=false,math='',prose='',revision=version,confirmed,cut=0,moves=0;
+  const exactOpening=()=>!inserted&&!invalid&&valid()&&live()&&doc.version===revision&&
+   editor.selections.length===1&&editor.selection.isEmpty&&
+   doc.offsetAt(editor.selection.active)===active+math.length&&
+   doc.getText()===text.slice(0,active)+math+text.slice(active);
+  const confirm=()=>{
+   if(!exactOpening())return false;
+   const token=math.slice(cut);
+   const greek=/^;;?[A-Za-z]$/.test(token)&&library.auto?.get(token);
+   if(!greek&&!/^(?:rt|fr|[a-zA-Z0-9])$/.test(token))return false;
+   const current=confirmed??(change.fieldTemplate?emptyParts(change.fieldTemplate):parts);
+   const stop=current?.indexOf(null)??-1;
+   if(stop<0)return false;
+   const value=greek?[greek]:token.length===1?[token]:parse(token);
+   if(!value)return false;
+   confirmed=[...current.slice(0,stop),...value,...current.slice(stop+1)];
+   cut=math.length;
+   return true;
+  };
+  if(opening&&!emptySlash)openings.set(editor,confirm);
+  const releaseOpening=()=>{if(openings.get(editor)===confirm)openings.delete(editor);};
   const subs=[
    v.window.onDidChangeActiveTextEditor(()=>{invalid=true;}),
    v.workspace.onDidChangeTextDocument(e=>{
@@ -45,13 +74,14 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     if(e.reason||e.contentChanges.length!==1||d.rangeLength||doc.version!==++revision||
        math.length+prose.length+d.text.length>64){invalid=true;return;}
     if(opening){
-     if(d.rangeOffset!==(inserted?firstStop:active)+math.length||!/^[a-zA-Z0-9]$/.test(d.text)||math.length>=8)invalid=true;
+     const allowed=confirmed&&!confirmed.includes(null)?/^[a-zA-Z0-9+=-]$/:/^[a-zA-Z0-9;]$/;
+     if(d.rangeOffset!==(inserted?firstStop:active)+math.length||!allowed.test(d.text)||math.length>=16)invalid=true;
      else math+=d.text;
      return;
     }
     if(!prose&&d.rangeOffset===to+math.length&&/^[+=-][a-zA-Z0-9.+-]*$/.test(math+d.text)){
      math+=d.text;
-    }else if(d.rangeOffset===to+math.length+1+prose.length&&
+    }else if(!fixed&&d.rangeOffset===to+math.length+1+prose.length&&
        /^[\p{L}\p{N} .,!?，。！？、：；]+$/u.test(d.text))prose+=d.text;
     else invalid=true;
    })
@@ -63,13 +93,14 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     const [sel]=e.selections;
     if(e.selections.length!==1||!sel.isEmpty){invalid=true;return;}
     const pos=doc.offsetAt(sel.active);
+    if(pos!==last)moves++;
     // Batched notifications can lag behind several appends. Allow only
     // forward positions within the journal, then verify the final caret.
     if(inserted){
      if(pos<firstStop||pos>firstStop+math.length||pos<last)invalid=true;
      last=pos;return;
     }
-    if(pos<last||pos>active+math.length+(opening?0:1)+prose.length)invalid=true;
+    if(pos<last||pos>active+math.length+(opening||fixed?0:1)+prose.length)invalid=true;
     last=pos;
    }));
   }
@@ -78,7 +109,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
   }));
   const release=spacing?.hold(editor);
   return {
-   dispose(){for(const sub of subs)sub.dispose();release?.();},
+   dispose(){releaseOpening();for(const sub of subs)sub.dispose();release?.();},
    received(){
     if(!inserted||!math||invalid||!valid()||!live()||doc.version!==revision||
        editor.selections.length!==1||!editor.selection.isEmpty||
@@ -90,25 +121,31 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
    async finish(){
     if(inserted)return 'unknown';
     if(opening){
-     // One refused empty template. Only observed literal keys may move
-     // before its first stop. No search, inferred split or selection edit.
-     // Refusal, document change and caret updates cross independently.
-     // Stop waiting as soon as the first verified append is visible.
-     for(let n=0;n<6&&!invalid&&valid()&&live();n++){
-      if(math&&doc.offsetAt(editor.selection.active)===active+math.length)break;
-      await new Promise(resolve=>setTimeout(resolve,4));
+     // Only after explicit refusal, allow queued keys and their Tabs to
+     // arrive before spending the one retry. Time never determines a split.
+     for(let n=0;n<8&&!invalid&&valid()&&live();n++){
+      const before=revision,prior=cut;
+      await new Promise(resolve=>setTimeout(resolve,20));
+      if(!math&&n>=1)return 'unknown';
+      if(math&&before===revision&&prior===cut&&exactOpening())break;
+      if(n===7)return 'unknown';
      }
-     if(!math||invalid||!valid()||!live()||doc.version!==revision||editor.selections.length!==1||
-        !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==active+math.length||
-        doc.getText()!==text.slice(0,active)+math+text.slice(active))return 'unknown';
+     releaseOpening();
+     if(!math||!exactOpening())return 'unknown';
+     const literal=math.slice(cut);
+     const retry=confirmed?{from,to:to+math.length,parts:confirmed}:change;
+     if(confirmed)library.prepareFields(retry,doc.getText(),false);
      const range=new v.Range(doc.positionAt(from),doc.positionAt(to+math.length));
-     const snippet=new v.SnippetString(change.snippet.replace('$1',()=>math+'$1'));
-     const first=from+insert.indexOf('{')+1;
-     const expected=after.slice(0,first)+math+after.slice(first);
+     const output=retry.parts.join('');
+     const first=retry.fieldTemplate?.tabstops[0].from??(confirmed?output.length:output.indexOf('{')+1);
+     const snippet=retry.snippet?new v.SnippetString(retry.snippet.replace('$1',()=>literal+'$1')):
+      new v.SnippetString().appendText(output+literal).appendTabstop(0);
+     const expected=text.slice(0,from)+output.slice(0,first)+literal+output.slice(first)+text.slice(to);
      const next=revision+1;
      try{
       if(await editor.insertSnippet(snippet,range)&&live()&&doc.version===next&&doc.getText()===expected){
-       change.remember?.();
+       retry.remember?.();
+       if(!retry.snippet)library.resetFields?.();
        return 'applied';
       }
      }catch{}
@@ -117,21 +154,22 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     // Only a rejected edit pays this cost. Keep observing the original
     // boundary through the burst, including the move across the closing $.
     // Never spend the single retry while the document keeps changing.
-    for(let n=0;n<4;n++){
+    for(let n=0;n<6;n++){
      if(invalid||!live()||!valid())return 'unknown';
-     const before=revision;
+     const before=revision,prior=moves;
      await new Promise(resolve=>setTimeout(resolve,24));
      // A refusal may arrive before the first queued delta. Give it one
      // more delivery window, still requiring proof of an actual append.
-     if(before===revision&&(math||prose||n>0))break;
-     if(n===3)return 'unknown';
+     if(before===revision&&prior===moves&&(math||prose||n>0))break;
+     if(n===5)return 'unknown';
     }
     if(invalid||!(math||prose)||!valid()||!live()||doc.version!==revision||editor.selections.length!==1)return 'unknown';
     const pos=doc.offsetAt(editor.selection.active);
-    if(doc.offsetAt(editor.selection.anchor)!==pos||
-       !(pos===to+math.length+1+prose.length||(!prose&&pos===to+math.length)))return 'unknown';
+    const inside=!prose&&pos===to+math.length;
+    const outside=!fixed&&pos===to+math.length+1+prose.length;
+    if(doc.offsetAt(editor.selection.anchor)!==pos||!(inside||outside))return 'unknown';
     const current=doc.getText();
-    if(current!==text.slice(0,to)+math+'$'+prose+text.slice(to+1))return 'unknown';
+    if(current!==text.slice(0,to)+math+(fixed?text.slice(to):'$'+prose+text.slice(to+1)))return 'unknown';
     // Re-evaluate the committed operand at its recorded boundary. Everything
     // to the right stays in VS Code's buffer, including the current caret.
     const fresh=plan(current.slice(0,to)+current.slice(to+math.length),to);
@@ -140,7 +178,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
     const range=new v.Range(doc.positionAt(from),doc.positionAt(to));
     try{
      const at=to+math.length+1;
-     const {left,right}=spacing?.gaps(editor,at,prose)??{};
+     const {left,right}=fixed?{}:spacing?.gaps(editor,at,prose)??{};
      const prefix=left===undefined?current.slice(0,from):current.slice(0,left)+' '+current.slice(left,from);
      const suffix=right?current.slice(to,at)+' '+current.slice(at):current.slice(to);
      const accepted=await editor.edit(b=>{
@@ -209,4 +247,4 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
   return actual===text&&doc.version===version?'unchanged':'unknown';
  };
 }
-module.exports={stage};
+module.exports={stage,confirmChild};

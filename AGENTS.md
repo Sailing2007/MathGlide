@@ -10,17 +10,17 @@
 
 - 五小时额度剩 2% 时暂停，说明已做改动、验证进度和下一步，留给下一轮继续。长任务分段核对剩余额度。
 - 仓库只维护当前正式插件。旧实现从 Git 历史找回。不要保留并行引擎、旧版专属测试、研究原型、个人笔记、日志或安装包。当前原包只在本机 Current 中保留一份。
-- [唯一入口](src/reforge/extension.cjs)负责按键和上下文。共享词库和解析器由 [library.cjs](src/reforge/library.cjs) 调用。[括号调用](src/reforge/calls.cjs)只在连续键入、参数齐全并闭合外层后整组展开，复用内置结构和自动符号开关。[空格填参](src/reforge/notation.cjs)只在核实连续输入和完整参数后随行内退出或参数前进提交，不靠停顿或加减号推断边界。其他结构和自定义短写显式展开。[自动符号](src/reforge/symbols.cjs)限于内置静态词条和单字母数字下标，按词界、运算符和函数左括号判定，搜索标记与实际开关共用同一张表。保护未提交的填参调用，连续输入的前缀和紧邻模板一起提交。参数内 Tab 按当前源码判断，自动符号与前进共用一次 Tab，模板优先展开，其他输入保留原生跳转。参数提示、范围和短消息共用底栏，避免与诊断冲突。自定义词库替代内置触发器，受限工作区禁止执行自定义代码。
+- [唯一入口](src/reforge/extension.cjs)负责按键和上下文。共享词库和解析器由 [library.cjs](src/reforge/library.cjs) 调用。[括号调用](src/reforge/calls.cjs)只在连续键入、参数齐全并闭合外层后整组展开，复用内置结构和自动符号开关。[空格填参](src/reforge/notation.cjs)只在核实连续输入和完整参数后随行内退出或参数前进提交，不靠停顿或加减号推断边界。其他结构和自定义短写显式展开。[自动符号](src/reforge/symbols.cjs)限于内置静态词条和单字母数字下标，按词界、运算符和函数左括号判定，搜索标记与实际开关共用同一张表。保护未提交的填参调用，连续输入的前缀和紧邻模板一起提交。Tab 可在行首和紧邻公式的正文预先接收，执行时必须复核当前源码，禁止据此启用数学缩写。参数内 Tab 按当前源码判断，自动符号与前进共用一次 Tab，模板优先展开，其他输入保留原生跳转。参数提示、范围和短消息共用底栏，避免与诊断冲突。自定义词库替代内置触发器，受限工作区禁止执行自定义代码。
 - 内置词库默认用 / 建分式，Alt+/ 保留字面斜线。具名填参内的斜线留给参数解析器。希腊字母和数字下标共用[定界规则](src/reforge/greek.cjs)，不能因停顿或分母抢先而改变数字后的字母归属。Tab 优先展开、恢复参数，再越过相邻右括号或公式结束符。独立公式只跨过末尾空白。Markdown 尖括号只移除本次配对产生的右符号。
 - [中文间距](src/reforge/spacing.cjs)复用当前光标的行内公式边界，前后共用 ultraSnips.spaceAfterInlineMath。只补刚编辑公式前的汉字间距和紧跟行内结束符新输入或重打的中文间距。整词上屏和分段提交都核对编辑边界，不按字数设限。保护输入法组合、标点、撤销和已有文档，不做全文整理。与 Tab 重试共用提交，避免竞争。
 - VS Code 提供实时选区与公式分类，第三方集成可用 `ultraSnips.reforge.inputContext` 读取。Neovim 负责输入法策略与切换，避免双重控制。验证时区分干净配置和真实用户配置，插入模式下不能假设 Neovim 的光标已同步。
 - [结构读取](src/reforge/read.cjs)识别成对分隔符和根指数。[模板停点](src/reforge/routes.cjs)从内置静态模板恢复参数顺序，只授权移动，不能据此改写源码。[多行环境](src/reforge/layout.cjs)按当前源码恢复格子和空位，供移动、提示和格内编辑共用。重入后格末 Tab 优先展开、再走已有格。自由填写只在首行末尾或短行末尾追加列。按嵌套层判断边界，保留原始源码。根指数不可在改型时无声丢失。无关的具名宏声明不应阻断整篇编辑，重定义、未知调用和无法配对的结构仍保守拒绝。
 - [嵌套参数](src/reforge/fields.cjs)只在外层后续源码逐字匹配时合并顺序停点，防止插入子模板时丢失等号右侧和下一行。只保留外层出口，Tab 前进到下一实际参数。离开模板会话后仅在源码能确认参数末尾时恢复前进。避免先选区再异步插入。
-- [事务](src/reforge/transaction.cjs)按操作时的源码、选区、文档版本提交。分母先到时，Tab 立即确定边界。仅在宿主明确拒绝后，逐次核实单处追加、原操作数及光标，再计划一次。未知结果、撤销、替换、多选、切换编辑器不重放。详见[架构](docs/ARCHITECTURE.zh-CN.md)与[输入语言](docs/INPUT_LANGUAGE.zh-CN.md)。
+- [事务](src/reforge/transaction.cjs)按操作时的源码、选区、文档版本提交。分母先到时，Tab 立即确定边界。分式或根号插入被拒绝时，按实际收到的 Tab 和核实过的单键追加恢复空参数，不能从最终字符串猜测嵌套。格末和嵌套结构须核对完整右侧源码，不能套用跨行内结束符的重试。仅在宿主明确拒绝后，逐次核实单处追加、原操作数及光标，再计划一次。未知结果、撤销、替换、多选、切换编辑器不重放。详见[架构](docs/ARCHITECTURE.zh-CN.md)与[输入语言](docs/INPUT_LANGUAGE.zh-CN.md)。
 - 维护 [中](README.zh-CN.md)英文指南及 package.nls*.json。保留扩展 ID 和可用命令别名，停用设置须明确标记。首页面向首次使用者，贡献指南面向外部开发者。只说明已验证的能力，不在公开指南中加入个人维护流程。
 
 ## 验证与交付
 
-- Node.js 24，首次 npm ci --ignore-scripts。npm run verify 检查新版、共享单测、检索、类型、lint 和打包。输入变动跑 npm run release:local 及 node scripts/reforge/desktop.cjs materials phrases suite writing compose cold handoff structures flow hybrid search catalog aligned layouts regression continuation stress spacing。另用 burst 对照 5 和 10 毫秒极限输入，单独报告失焦与失败。按需跑 library、lint、combined、aligned-vim、layouts-vim。核对源码和光标，说明未验证和偏差。
+- Node.js 24，首次 npm ci --ignore-scripts。npm run verify 检查新版、共享单测、检索、类型、lint 和打包。输入变动跑 npm run release:local 及 node scripts/reforge/desktop.cjs first-tab materials phrases suite writing compose cold handoff structures flow hybrid search catalog aligned layouts regression continuation stress spacing。另用 burst 对照 5 和 10 毫秒极限输入，单独报告失焦与失败。按需跑 library、lint、combined、first-tab-vim、aligned-vim、layouts-vim。核对源码和光标，说明未验证和偏差。
 - 本机与公开 main 默认同步，当前指令优先。破坏兼容性用 major，兼容新增用 minor，修复用 patch。每次安装只执行一次 npm version <级别> --no-git-tag-version。核对差异和待推提交，仅提交本次文件及版本锁。干净工作区运行 npm run dev:sync，核对本机、原包和远端，提醒保存后重载。若仅推送失败，核对后只重试推送。纯文档可直接提交推送。
 - 商店只在维护者明确要求时发布。核对商店版本、已装版本和唯一 Current/mathglide.vsix，只上传试用一致且高于商店的原包，不临时重打包。CI 不发布。

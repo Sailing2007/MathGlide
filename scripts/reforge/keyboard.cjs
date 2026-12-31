@@ -1,5 +1,7 @@
 const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
+const firstTab=mode==='first-tab'||mode==='first-tab-vim';
+const vim=['vim','combined','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cmd=v.commands.executeCommand;
 async function connect(){
@@ -20,7 +22,7 @@ async function connect(){
 const names={Tab:['Tab',9],Escape:['Escape',27],Enter:['Enter',13],ArrowRight:['ArrowRight',39],ArrowLeft:['ArrowLeft',37],ArrowDown:['ArrowDown',40],Backspace:['Backspace',8]};
 const punctuation={"'":['Quote',222],'`':['Backquote',192],';':['Semicolon',186],'/':['Slash',191],'.':['Period',190],',':['Comma',188],'=':['Equal',187],'-':['Minus',189],' ':['Space',32],'[':['BracketLeft',219],']':['BracketRight',221],'\\':['Backslash',220]};
 function stroke(token){
- if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
+ if(vim&&/^ctrl:[mjrol]$/.test(token))token=token.replace('ctrl:','ctrl:alt:');
  const parts=token.split(':'),letter=parts.pop();
  const shifted='!@#$%^&*()_+{}<>~',normal='1234567890-=[],.`';
  const shift=shifted.includes(letter)||/^[A-Z]$/.test(letter)||parts.includes('shift');
@@ -68,7 +70,10 @@ exports.run=async()=>{
    await wait(400);
   }
   for(const id of [...(mode==='control'?[]:['zhengze.mathglide']),...JSON.parse(process.env.LAB_IDS)]){
-   const ext=v.extensions.getExtension(id);assert(ext,id);await ext.activate();
+   const ext=v.extensions.getExtension(id);assert(ext,id);
+   // Opening a supported file must activate the extension for the first
+   // physical Tab, without a test command masking slow activation.
+   if(!firstTab||id!=='zhengze.mathglide')await ext.activate();
    extensions[id]=ext.packageJSON.version;
   }
   async function trial(name,start,keys,expected,pace=55,ext='md'){
@@ -76,10 +81,17 @@ exports.run=async()=>{
    const marker=start.includes('▏')?'▏':'|';
    fs.writeFileSync(file,start.replace(marker,''));
    const doc=await v.workspace.openTextDocument(file),e=await v.window.showTextDocument(doc,{preview:false});
-   await cmd('workbench.action.focusActiveEditorGroup');await wait(seq===1?1100:160);
-   const pos=doc.positionAt(start.indexOf(marker));e.selection=new v.Selection(pos,pos);
+   await cmd('workbench.action.focusActiveEditorGroup');await wait(seq===1&&(!firstTab||vim)?1100:160);
+   const pos=doc.positionAt(start.indexOf(marker));
+   const placed=performance.now();
+   let acknowledged;
+   const watching=firstTab&&v.window.onDidChangeTextEditorSelection(ev=>{
+    if(ev.textEditor===e&&ev.selections[0]?.active.isEqual(pos))acknowledged=Math.round(performance.now()-placed);
+   });
+   e.selection=new v.Selection(pos,pos);
    await wait(160);
-   if(['vim','combined','aligned-vim','layouts-vim'].includes(mode)&&name!=='normal'){
+   if(watching)watching.dispose();
+   if(vim&&name!=='normal'){
     await cmd('vscode-neovim.lua','vim.cmd.startinsert()');await wait(200);
     e.selection=new v.Selection(pos,pos);await wait(130);
     assert.equal(state(e),start);
@@ -89,6 +101,7 @@ exports.run=async()=>{
     await wait(100);await send('Input.insertText',{text:'数'});await wait(140);
    }
    const events=[],focused=v.window.state.focused,t=performance.now();
+   if(firstTab)events.push([0,'initial selection',acknowledged??'unconfirmed',state(e)]);
    const tick=what=>events.push([Math.round(performance.now()-t),what,state(e).slice(-75)]);
    const sub=v.workspace.onDidChangeTextDocument(ev=>{if(ev.document===doc&&ev.contentChanges.length)tick(['edit',...ev.contentChanges.map(c=>[c.rangeOffset,c.rangeLength,c.text.slice(0,12)])]);});
    const focus=v.window.onDidChangeWindowState(w=>tick(['focus',w.focused]));
@@ -130,6 +143,37 @@ exports.run=async()=>{
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(firstTab){
+   for(const pace of [55,20,10]){
+    await trial('open-'+pace,'若 $n|$',['Tab','+'],'若 $n$+|',pace);
+    await trial('return-'+pace,'若 $n$|',['ArrowLeft','Tab','+'],'若 $n$+|',pace);
+    await trial('nested-'+pace,'$|$',[...'fr','Tab',...'rt','Tab','x','Tab','y','Tab','+','z'],'$\\frac{\\sqrt{x}}{y}+z|$',pace);
+    await trial('resume-'+pace,'$\\frac{x}{b}|$',['ArrowLeft','c','Tab','+'],'$\\frac{x}{bc}+|$',pace);
+   }
+   await trial('native-after','$n$|',['Tab'],'$n$ |');
+   await trial('inline-tex','\\(n|\\)',['Tab','+'],'\\(n\\)+|',35,'tex');
+   await trial('inline-quarto','若 $n|$',['Tab','+'],'若 $n$+|',35,'qmd');
+   await trial('native-before','|See $n$',['Tab'],'    |See $n$');
+   await trial('no-intent','$|$',[...'frrt','Tab'],'$frrt$|');
+   await trial('nested-undo','$|$',[...'fr','Tab',...'rt','Tab',230,'cmd:z'],'$\\frac{rt|}{}$');
+   await trial('nested-reopen','$|$',[...'fr','Tab',...'rt','Tab','x','Tab','y','Tab','ArrowLeft','z','Tab','+'],'$\\frac{\\sqrt{x}}{yz}+|$');
+   for(const pace of [25,55]){
+    const write=[...'fr','Tab',...'rt','Tab','x','Tab','y','Tab','+','z','Tab'];
+    const revise=['ArrowLeft','ArrowLeft','ArrowLeft','ArrowLeft','+','1','Tab','ArrowRight','ArrowRight','Tab'];
+    await trial('sentence-'+pace,'设 $|$',[...write,...revise,{text:'成立，继续比较。'}],
+     '设 $\\frac{\\sqrt{x}}{y+1}+z$ 成立，继续比较。|',pace);
+    await trial('symbols-'+pace,'取 $|$',[...'fr','Tab',';','m','Tab',';','p','Tab','+','z','Tab',{text:'作为初值。'}],
+     '取 $\\frac{\\mu }{\\pi }+z$ 作为初值。|',pace);
+    const terms=Array.from({length:3},()=>write.slice(0,-2)).flat();
+    await trial('series-'+pace,'设 $|$',[...terms,'z','Tab',{text:'作为初值。'}],
+     '设 $'+'\\frac{\\sqrt{x}}{y}+'.repeat(3)+'z$ 作为初值。|',pace);
+    const reenter=Array.from({length:4},()=>['ArrowLeft','c','Tab']).flat();
+    await trial('reenter-'+pace,'$\\frac{x}{y}|$',[...reenter,'+','z','Tab',{text:'可得'}],
+     '$\\frac{x}{ycccc}+z$ 可得|',pace);
+   }
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
   }
   if(mode==='search'){
    const doc=await v.workspace.openTextDocument({language:'markdown',content:'$x$'});
@@ -230,6 +274,8 @@ exports.run=async()=>{
    await trial('resume',grid('a| & b'+row+'c & d'),['Tab','Tab','Tab','Tab','+','z'],grid('a & b'+row+'c & d','+z|'));
    await trial('tab-pair','$f([x|])$',['Tab','+','y','Tab','+','z'],'$f([x]+y)+z|$');
    await trial('tab-sized','$\\left(x|\\right)$',['Tab','+','z'],'$\\left(x\\right)+z|$');
+   await trial('tab-spaced','$\\left\\langle x|\\,\\right\\rangle$',['Tab','+','z'],'$\\left\\langle x\\,\\right\\rangle+z|$');
+   await trial('tab-spaced-inner','$f([x|\\,])$',['Tab','+','y','Tab','+','z'],'$f([x\\,]+y)+z|$');
    await trial('tab-pair-prose','$f(n|)$',['Tab','Tab',{text:'且为'}],'$f(n)$ 且为|');
    await trial('subscripts','$|$',[...'x12+y3I+;m0I+;p2r'],'$x_{12}+y_{3}I+\\mu_{0}I+\\pi_{2}r|$');
    await trial('slow-scripts','$|$',[...'x12+;m01I'],'$x_{12}+\\mu_{01}I|$',170);
@@ -268,6 +314,7 @@ exports.run=async()=>{
    await trial('prime','$|$',[..."f'(x)",'/','y','Tab','+','z'],"$\\frac{f'(x)}{y}+z|$");
    await trial('prime-only','$|$',[..."f''(x)+g'(x)"],"$f''(x)+g'(x)|$");
    await trial('literal','$x|$',['alt:/','y'],'$x/y|$');
+   await trial('literal-after-toggle','$x|$',['ctrl:shift:/',180,'alt:/','y','ctrl:shift:/',180],'$x/y|$');
    await trial('slash-undo','$x|$',['/',220,'cmd:z'],'$x|$');
    await trial('slash-reopen','$x|$',['/','y','Tab','ctrl:shift:l','+','z','Tab'],'$\\frac{x}{y+z}|$');
    await trial('slash-pair','$(a+b)|$',['/','c','Tab'],'$\\frac{(a+b)}{c}|$');
@@ -704,7 +751,7 @@ exports.run=async()=>{
    fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
    return;
   }
-  if(['vim','combined','aligned-vim','layouts-vim'].includes(mode))await trial('normal','|abc',['l'],'a|bc');
+  if(vim)await trial('normal','|abc',['l'],'a|bc');
   await trial('text','Hi |',[...'abc.'],'Hi abc.|');
   const inline=['ctrl:m',...'xjik2','Tab','ArrowRight','.'];
   const frac=['ctrl:/','y','Tab','ArrowRight','.'];

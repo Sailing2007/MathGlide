@@ -1,5 +1,5 @@
-const v=require('vscode'),{stage}=require('./transaction.cjs');
-const {displayExit,inlineExit,canResume}=require('./actions.cjs');
+const v=require('vscode'),{stage,confirmChild}=require('./transaction.cjs');
+const {displayExit,inlineExit,resumeField}=require('./actions.cjs');
 const {layoutAt}=require('./layout.cjs');
 const {scanContext,clear:clearScan}=require('./context.cjs');
 exports.activate=ctx=>{
@@ -20,13 +20,16 @@ exports.activate=ctx=>{
   const next=override??v.workspace.getConfiguration("ultraSnips",editor?.document).get("autoFraction.enabled",true);
   if(fast!==next){fast=next;void v.commands.executeCommand("setContext","ultraSnips.reforge.fast",fast);}
  }
- let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,gridEnd=false,cache;
+ let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,gridEnd=false,cache,tabScope=false;
+ let guideTimer,contentTimer;
  function scope(){
+  clearTimeout(contentTimer);
   const e=v.window.activeTextEditor;
-  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,grid=false,help='',bounds,spacingText;
+  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,grid=false,help='',bounds,spacingText,edge=false;
   if(cache?.editor!==e){status.clear();clearScan();syncSlash(e);}
   if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
      e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
+  clearTimeout(guideTimer);
   cache=e?{editor:e,version:e.document.version,lang:e.document.languageId,sel:e.selections.length===1?e.selection:null}:undefined;
   if(e&&e.selections.length===1&&e.selection.isEmpty&&['markdown','quarto','latex'].includes(e.document.languageId)){
    const d=e.document,p=e.selection.active,state=load(d),{config}=state;
@@ -43,20 +46,33 @@ exports.activate=ctx=>{
      // Between two dollars the parser still sees prose until the first
      // keystroke. Arm only Tab early, then validate the live document.
      const at=d.offsetAt(p);
+     // A cursor move and Tab can reach the workbench before setContext
+     // returns from the extension host. Keep only Tab armed across the
+     // closing delimiter and the initial selection of a formula line.
+     if(canInsert&&state.closing){
+      const before=text[at-1]==='$'?at-1:text.slice(at-2,at)==='\\)'?at-2:-1;
+      edge=before>=0&&inlineExit(scanContext(text,before,{language:d.languageId==='latex'?'latex':'markdown'}),before)===at||
+       (p.character===0&&/\$|\\[([]/.test(d.lineAt(p.line).text.slice(0,256)));
+     }
      canExpand=canInsert&&config.snippets.enabled&&(proseTrigger(text,at,state.line)||
       text[at-1]==='$'&&text[at]==='$'&&text[at-2]!=='$'&&text[at+1]!=='$');
      if(next&&config.snippets.enabled&&!state.custom){
       // Prime before the final key so a fast iint + Tab cannot skip the
       // template while VS Code is still updating the keybinding context.
-      canNest=text[at-1]==='{'&&text[at]==='}'||symbols.waiting(e)||!!state.nested?.(text,at)||
-       /(?:[a-zA-Z]{2}|;|(?:^|[^A-Za-z0-9_\\])[fr])$/.test(text.slice(Math.max(0,at-2),at));
+      canNest=text[at-1]==='{'&&text.startsWith('}{',at)||symbols.waiting(e)||
+       /(?:[a-zA-Z]{2}|;|(?:^|[^A-Za-z0-9_\\])[fr])$/.test(text.slice(Math.max(0,at-2),at))||
+       text.slice(Math.max(0,at-9),at)==='\\frac{}{}'||
+       !!state.nested?.(text,at);
       const layout=c.environments.length?layoutAt(text,d.offsetAt(p),d.languageId):undefined;
       atEnd=layout?.cell?.end===d.offsetAt(p);
       grid=atEnd&&!!state.grids?.has(layout.env.name.replace(/\*$/,''));
       if(config.parameterHints!=='off'){
-       help=hint(text,at,bounds,state,layout);
-       if(bounds.mode==='inlineMath'&&at===bounds.inner_end&&text[at]==='$'&&d.languageId!=='latex'&&
-          symbols.ready(e,text,at,state))help+=(help?'  ·  ':'')+'→ 退出并展开';
+       help=()=>{
+        let message=hint(text,at,bounds,state,layout);
+        if(bounds.mode==='inlineMath'&&at===bounds.inner_end&&text[at]==='$'&&d.languageId!=='latex'&&
+           symbols.ready(e,text,at,state))message+=(message?'  ·  ':'')+'→ 退出并展开';
+        return message;
+       };
       }
      }
     }
@@ -67,14 +83,24 @@ exports.activate=ctx=>{
    if(state.config.parameterHints!=='off'&&state.fieldHint&&d.offsetAt(d.lineAt(d.lineCount-1).range.end)<=250000)
     help=state.fieldHint(d.getText(),d.offsetAt(e.selection.start),d.offsetAt(e.selection.end));
   }
-  spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText,gaps);
-  status.guide(help);
+  if(tabScope!==(next||edge)){
+   tabScope=next||edge;
+   void v.commands.executeCommand('setContext','ultraSnips.reforge.tabScope',tabScope);
+  }
   if(next!==enabled){enabled=next;void v.commands.executeCommand('setContext','ultraSnips.reforge.math',next);}
   if(gridEnd!==grid){gridEnd=grid;void v.commands.executeCommand('setContext','ultraSnips.reforge.gridEnd',grid);}
   if(cellEnd!==atEnd){cellEnd=atEnd;void v.commands.executeCommand('setContext','ultraSnips.reforge.cellEnd',cellEnd);}
   if(nested!==canNest){nested=canNest;void v.commands.executeCommand('setContext','ultraSnips.reforge.nestedTrigger',nested);}
   if(trigger!==canExpand){trigger=canExpand;void v.commands.executeCommand('setContext','ultraSnips.reforge.proseTrigger',trigger);}
   if(canInsert!==prose){prose=canInsert;void v.commands.executeCommand('setContext','ultraSnips.reforge.prose',canInsert);}
+  spacing.track(e,spacingText?e.document.offsetAt(e.selection.active):0,bounds,spacingText,gaps);
+  // Coalesce only display work. Never debounce input, selection or spacing.
+  if(typeof help==='function'){
+   const snapshot=cache;
+   guideTimer=setTimeout(()=>{
+    if(cache===snapshot&&e===v.window.activeTextEditor&&e.document.version===snapshot.version)status.guide(help());
+   },24);
+  }else status.guide(help);
  }
  // Other editor integrations may need the same classification while
  // their own document mirror lags. Return only a label, never source text.
@@ -105,8 +131,15 @@ exports.activate=ctx=>{
   // key context at that stale position while a selection update is pending.
   v.workspace.onDidChangeTextDocument(e=>{
    if(e.document!==v.window.activeTextEditor?.document||!e.contentChanges.length)return;
-   setImmediate(scope);
-  }),{dispose:clearScan});
+   // Re-arm native field jumps only once the new root is in the buffer.
+   // A rejected insert can still receive a Tab in the original session.
+   if(nested&&!e.reason&&e.contentChanges.length===1&&e.contentChanges[0].text.startsWith('\\sqrt{}')){
+    nested=false;
+    void v.commands.executeCommand('setContext','ultraSnips.reforge.nestedTrigger',false);
+   }
+   clearTimeout(contentTimer);
+   contentTimer=setTimeout(scope,16);
+  }),{dispose(){clearTimeout(guideTimer);clearTimeout(contentTimer);clearScan();}});
  // Only the inline command can authorize expansion between newly inserted dollars.
  let ticket;
  const clear=()=>{ticket=undefined;};
@@ -175,6 +208,7 @@ exports.activate=ctx=>{
  let request=0;
  for(const op of ['write','fr','rt','alter','slash','tab']){
   const run=async(args)=>{
+   if(op==='tab'&&confirmChild(v.window.activeTextEditor))return true;
    const id=++request;
    if(op==='slash'&&!fast)return typeSlash();
    let continuation;
@@ -236,8 +270,8 @@ exports.activate=ctx=>{
     if(text[at]==='}'&&(!code||state.auto?.has(code))){
      const submitted=symbols.flush(()=>{
       const source=doc.getText(),p=doc.offsetAt(editor.selection.active);
-      if(canResume(source,p,doc.languageId,layoutAt(source,p,doc.languageId)?.cell))
-       return v.commands.executeCommand('ultraSnips.reforge.advance');
+      const step=resumeField(source,p,doc.languageId,layoutAt(source,p,doc.languageId)?.cell);
+      if(step)return api.advance(step.direct);
       return true;
      });
      if(submitted)return submitted;
@@ -264,9 +298,8 @@ exports.activate=ctx=>{
       const added=gridAction('matrixCell',true);
       if(added)return added;
      }
-     if(cell?.end===at||
-        canResume(source,at,doc.languageId,cell))
-      return v.commands.executeCommand('ultraSnips.reforge.advance');
+     const step=cell?.end===at?{}:resumeField(source,at,doc.languageId,cell);
+     if(step)return api.advance(step.direct);
      if(state.closing&&context.mathBounds?.closed&&at<context.mathBounds.inner_end&&
         !context.comment&&!context.codeBlock&&!context.inlineCode&&!context.mode.textEnv&&!context.mode.snippetlessEnv){
       const end=require('../core/features.ts').findTabOutTarget(source,at,context.mathBounds,state.closing,true);

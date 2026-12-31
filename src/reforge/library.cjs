@@ -77,6 +77,7 @@ function create(ctx,status,refresh,slash){
     change.keepWhitespace=true;
    }
    change.snippet=toVscodeSnippet(template);
+   change.fieldTemplate=template;
    change.remember=()=>{
     parent=linear(template)?{from:change.from,trailing:text.length-change.to,template}:undefined;
     if(active===state)refresh();

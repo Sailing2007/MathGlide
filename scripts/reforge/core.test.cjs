@@ -219,7 +219,7 @@ test('mixed long-document edits agree with the full scanner at arbitrary offsets
 
 // Exercise the failure path deterministically, including Tab arriving before
 // VS Code replies. No production delay or alternate keyboard handler.
-function interrupted(op='fr',source='$q+x_i$'){
+function interrupted(op='fr',source='$q+x_i$',split=source.length-1){
  const {v,doc,editor}=setup(),handlers={},messages=[];
  const listen=k=>fn=>{handlers[k]=fn;return {dispose(){}};};
  v.window.onDidChangeActiveTextEditor=listen('switch');
@@ -232,7 +232,7 @@ function interrupted(op='fr',source='$q+x_i$'){
   editor.selection={anchor:at,active:at,isEmpty:true};editor.selections=[editor.selection];
   handlers.select?.({textEditor:editor,selections:editor.selections});
  };
- caret(source.length-1);
+ caret(split);
  const fraction=require('../../src/reforge/denominator.cjs').create(v,{subscriptions:[]},x=>messages.push(x));
  let answer;
  editor.insertSnippet=()=>new Promise((resolve,reject)=>{answer=x=>x==='throw'?reject(Error()):resolve(x);});
@@ -638,6 +638,24 @@ test('automatic vectors leave macros, ordinary names and unevaluated arguments a
  }
 });
 
+for(const crossed of [false,true])test('refused fraction Tab stays in its cell, crossed='+crossed,async()=>{
+ const line='$$\n\\begin{aligned}\nx_i & a \\\\\n b & c\n\\end{aligned}\n$$';
+ const split=line.indexOf(' &');
+ const {v,doc,editor,append,caret,answer,fraction,done}=interrupted('slash',line,split);
+ append('y');answer(false);await done;
+ const plan=fraction.take(),write=editor.edit;
+ let attempts=0;
+ editor.edit=async fn=>{
+  if(attempts++)return write(fn);
+  append('+');append('z');
+  if(crossed)caret(split+4);
+  return false;
+ };
+ assert.equal(await stage(v,'tab',undefined,plan,plan.valid)(),crossed?'unknown':'applied');
+ assert.equal(attempts,crossed?1:2);
+ assert.equal(doc.text,line.replace('x_i',crossed?'x_iy+z':'\\frac{x_i}{y}+z'));
+});
+
 test('refused slash confirmation waits for the queued punctuation after exit',async()=>{
  const {v,doc,editor,append,caret,answer,fraction,done}=interrupted('slash');
  append('y');answer(false);await done;
@@ -737,11 +755,23 @@ test('display padding stays outside a wrapped operand',()=>{
  assert.equal(apply('$$\nx+\ny|\n$$','fr'),undefined);
 });
 test('only verified structure ends recover field Tab',()=>{
- const {canResume}=require('../../src/reforge/actions.cjs');
+ const {resumeField}=require('../../src/reforge/actions.cjs');
  for(const input of ['$\\frac{(x|)}{b}$','$\\sqrt{x|}$','$\\binom{a}{x|}$'])
-  assert(canResume(input.replace('|',''),input.indexOf('|'),'markdown'),input);
+  assert(resumeField(input.replace('|',''),input.indexOf('|'),'markdown'),input);
  for(const input of ['$\\text{x|}$','$\\foo{x|}$','$\\frac{x|+z}{y}$','$\\sqrt{x|$','$(x|)$'])
-  assert(!canResume(input.replace('|',''),input.indexOf('|'),'markdown'),input);
+  assert(!resumeField(input.replace('|',''),input.indexOf('|'),'markdown'),input);
+});
+test('a direct exit agrees with normal movement and retains inner stops',()=>{
+ const {resumeField,choices,jump}=require('../../src/reforge/actions.cjs');
+ for(const marked of ['$\\frac{x}{bc|}$','$\\sqrt{y|}$','$\\binom{x}{b|}$']){
+  const text=marked.replace('|',''),active=marked.indexOf('|');
+  const items=choices(text,active,active,'markdown');
+  const step=jump({text,active,anchor:active,lang:'markdown',items},'l');
+  assert.equal(resumeField(text,active,'markdown').direct.b,step.b);
+  assert.equal(step.b,text.length-1);
+ }
+ for(const marked of ['$\\frac{x|}{b}$','$\\frac{\\sqrt{x|}}{y}$','$\\sqrt{x|}+z$'])
+  assert.deepEqual(resumeField(marked.replace('|',''),marked.indexOf('|'),'markdown'),{});
 });
 
 test('exit commits only a complete compact call and preserves argument arithmetic',()=>{
@@ -807,6 +837,78 @@ test('a refused field insertion carries only verified keys before the first stop
  }
 });
 
+for(const scenario of ['child','chain','greek','literal','undo','paste','move','switch','unknown','accepted','changed suffix']){
+ test('overtaking child Tab: '+scenario,async()=>{
+  const {confirmChild}=require('../../src/reforge/transaction.cjs');
+  const {v,doc,editor}=setup(),handlers={},calls=[];
+  const listen=k=>fn=>{handlers[k]=fn;return {dispose(){}};};
+  v.workspace={onDidChangeTextDocument:listen('edit')};
+  v.window.onDidChangeActiveTextEditor=listen('switch');
+  v.window.onDidChangeTextEditorSelection=listen('select');
+  v.Range=class{constructor(a,b){this.a=a;this.b=b;}};
+  v.SnippetString=class{
+   constructor(value=''){this.value=value;}
+   appendText(s){this.value+=s;return this;}
+   appendTabstop(n){this.value+='$'+n;return this;}
+  };
+  const caret=n=>{
+   editor.selection={anchor:n,active:n,isEmpty:true};editor.selections=[editor.selection];
+   handlers.select?.({textEditor:editor,selections:editor.selections});
+  };
+  const type=(text,reason)=>{
+   const i=editor.selection.active;
+   doc.text=doc.text.slice(0,i)+text+doc.text.slice(i);doc.version++;
+   handlers.edit({document:doc,reason,contentChanges:[{rangeOffset:i,rangeLength:0,text}]});
+   caret(i+text.length);
+  };
+  doc.text='$fr$ and text';caret(3);
+  const library={auto:new Map([[';m','\\mu '],[';p','\\pi ']]),prepareFields(c){
+   if(!c.parts.includes(null))return;
+   c.fieldTemplate=require('../../src/reforge/fields.cjs').fields(c.parts);
+   let n=0;
+   c.snippet=c.parts.map(s=>s===null?'$'+(++n):s).join('')+'$0';
+  }};
+  let confirmed;
+  editor.insertSnippet=async({value},{a,b})=>{
+   calls.push([a,b,value]);
+   if(calls.length===1){
+    if(scenario==='greek'){type(';');type('m');}
+    else if(scenario==='paste')type('rt');
+    else {type('r');type('t',scenario==='undo'?1:undefined);}
+    if(scenario==='move'){caret(3);caret(5);}
+    if(scenario==='switch')handlers.switch();
+    if(scenario==='changed suffix')doc.text+='!';
+    if(scenario!=='literal')confirmed=confirmChild(editor);
+    if(scenario==='unknown')throw Error();
+    if(scenario==='child')type('x');
+    if(scenario==='greek'){type(';');type('p');confirmChild(editor);type('+');type('z');}
+    if(scenario==='chain'){
+     type('x');confirmChild(editor);type('y');confirmChild(editor);type('+');type('z');
+    }
+    return scenario==='accepted';
+   }
+   doc.text=doc.text.slice(0,a)+value.replace(/\$\d/g,'')+doc.text.slice(b);doc.version++;
+   return true;
+  };
+  const outcome=await stage(v,'tab',undefined,undefined,()=>true,library)();
+  const applied=['child','chain','greek','literal'].includes(scenario);
+  assert.equal(outcome==='applied',applied);
+  assert.equal(calls.length,applied?2:1);
+  if(scenario==='child'){
+   assert(confirmed);
+   assert.deepEqual(calls[1],[1,6,'\\frac{\\sqrt{x$1}}{$2}$0']);
+   assert.equal(doc.text,'$\\frac{\\sqrt{x}}{}$ and text');
+  }else if(scenario==='greek'){
+   assert.equal(doc.text,'$\\frac{\\mu }{\\pi }+z$ and text');
+  }else if(scenario==='chain'){
+   assert.deepEqual(calls[1],[1,9,'\\frac{\\sqrt{x}}{y}+z$0']);
+   assert.equal(doc.text,'$\\frac{\\sqrt{x}}{y}+z$ and text');
+  }else if(scenario==='literal')assert.equal(doc.text,'$\\frac{rt}{}$ and text');
+  else if(!['accepted','unknown'].includes(scenario))assert.equal(confirmed,false);
+  assert(!confirmChild(editor));
+ });
+}
+
 test('explicit fraction consumes a complete root and preserves selections and relation boundaries',()=>{
  for(const lang of ['markdown','quarto','latex']){
   assert.equal(apply('$q+rt x+1|$','fr',lang),'$q+\\frac{\\sqrt{x+1}}{□}$');
@@ -846,6 +948,22 @@ test('Greek factors keep trailing variables outside numeric indices',()=>{
   for(const raw of ['plain ;m0I|',...(lang==='latex'?[]:['\x60$;m0I|$\x60']),'$\\text{;m0I|}$','$fr ;m0I|$','$;J0I|$'])
    assert.equal(apply(raw,'slash',lang),undefined,raw);
  }
+});
+for(const sample of [
+ '$$\n\\begin{aligned}\nx &= x_i| \\\\\n &= z\n\\end{aligned}\n$$',
+ '$$\n\\begin{matrix}\nx_i| & b\n\\end{matrix}\n$$',
+ '$\\sqrt{x_i|}$','$\\frac{x_i|}{b}$','$$(x_i|)$$','$$x_i|$$'
+])test('overtaking denominator preserves surrounding structure '+sample,async()=>{
+ const {v,doc,answer,append,fraction,done}=interrupted('slash',sample.replace('|',''),sample.indexOf('|'));
+ for(const key of '2;pr')append(key);
+ const plan=fraction.take();
+ answer(false);
+ assert.equal(await done,'refused');
+ assert(plan?.fixedRight);
+ assert.equal(plan(doc.text+'!',sample.indexOf('|')+4,doc.languageId),undefined);
+ const apply=stage(v,'tab',undefined,plan,plan.valid);
+ assert.equal(await apply(),'applied');
+ assert.equal(doc.text,sample.replace('x_i|','\\frac{x_i}{2\\pi r}'));
 });
 test('an overtaking Greek denominator retains the slash boundary',async()=>{
  const {v,doc,answer,append,fraction,done}=interrupted('slash');

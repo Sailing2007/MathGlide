@@ -11,14 +11,14 @@ function create(v,bar,beforeInvoke,load){
  const valid=s=>s.epoch===epoch&&v.window.activeTextEditor===s.editor&&!s.doc.isClosed&&
   s.doc===s.editor.document&&s.lang===s.doc.languageId&&s.doc.version===s.version&&s.editor.selections.length===1&&
   same(s.sel,s.editor.selection)&&s.doc.getText()===s.text;
- function snapshot(key){
+ function snapshot(key,direct){
   const editor=v.window.activeTextEditor;
   if(!editor||editor.selections.length!==1)return;
   const doc=editor.document,sel=editor.selection;
   if(doc.isClosed||doc.lineCount>12000)return;
   const text=doc.getText(),anchor=doc.offsetAt(sel.anchor),active=doc.offsetAt(sel.active);
   const prev=back&&back.editor===editor&&back.version===doc.version&&same(sel,back.to)?back:undefined;
-  const items=choices(text,anchor,active,doc.languageId,prev);
+  const items=direct?[direct]:choices(text,anchor,active,doc.languageId,prev);
   if(items.length||prev||key)return {routes:load?.(doc).routes,prev,editor,doc,text,anchor,active,sel,version:doc.version,lang:doc.languageId,epoch,items};
  }
  async function apply(s,item){
@@ -107,12 +107,12 @@ function create(v,bar,beforeInvoke,load){
    v.commands.executeCommand('setContext','ultraSnips.reforge.active',true);
   });
  }
- async function invoke(key){
+ async function invoke(key,direct){
   beforeInvoke?.();
   if(menu)return 'busy';
-  const s=snapshot(key);
+  const s=snapshot(key,direct);
   if(!s)return 'unsupported';
-  const item=key?jump(s,key,false):await show(s);
+  const item=direct??(key?jump(s,key,false):await show(s));
   if(key&&item&&!s.items.includes(item))s.items.push(item);
   if(!item)return !valid(s)?'stale':key?'unsupported':'cancelled';
   return apply(s,item);
@@ -138,7 +138,7 @@ function create(v,bar,beforeInvoke,load){
     }))
   ];
  }
- return {register,get menu(){return menu;}};
+ return {register,advance:direct=>invoke('l',direct),get menu(){return menu;}};
 }
 exports.activate=(ctx,bar,beforeInvoke,load)=>{
  const api=create(require('vscode'),bar,beforeInvoke,load);

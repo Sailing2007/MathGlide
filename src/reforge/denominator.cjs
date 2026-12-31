@@ -35,7 +35,11 @@ function create(v,ctx,show=()=>{}){
   const editor=v.window.activeTextEditor;
   if(!editor.selection.isEmpty)return commit();
   const doc=editor.document,split=doc.offsetAt(editor.selection.active),source=doc.getText();
-  if(source[split]!=='$'||source[split+1]==='$'||source[split-1]==='$')return commit();
+  // The staged fraction already validated the operand. Its right boundary
+  // can also be a grid separator or a closing delimiter in a larger formula.
+  const right=source.slice(split);
+  if(source[split-1]==='$'||!(/^\$(?!\$)/.test(right)||
+    /^\s*(?:&|\\\\|\$\$|\\end\{|\\[)\]]|[)}\]])/.test(right)))return commit();
   const p=pending={editor,doc,source,split,last:split,op,wrapper,lang:doc.languageId,tail:'',version:doc.version};
   p.done=commit().then(async result=>{
    p.result=result;
@@ -56,9 +60,11 @@ function create(v,ctx,show=()=>{}){
   if(!p?.tail){reset();return;}
   const {editor,doc,source,split,lang,op,tail,version}=p;
   const at=split+tail.length;
+  const fixed=source[split]!=='$'||source[split+1]==='$';
   function plan(text,end,language){
-   if(language!==lang||end!==at||text.length>250000||text[at]!=='$'||
-      text.slice(0,at)!==source.slice(0,split)+tail)return;
+   if(language!==lang||end!==at||text.length>250000||
+      text.slice(0,at)!==source.slice(0,split)+tail||
+      (fixed?text.slice(at)!==source.slice(split):text[at]!=='$'))return;
    const before=text.slice(0,split)+text.slice(at);
    const original=p.wrapper??prepare(before,split,split,lang,op);
    if(!original||original.from>=split||original.to!==split||
@@ -75,6 +81,7 @@ function create(v,ctx,show=()=>{}){
   reset();
   if(!matches)return;
   const id=generation;
+  plan.fixedRight=fixed;
   plan.valid=()=>id===generation;
   if(!p.result)plan.ready=p.done;
   return plan;

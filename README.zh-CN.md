@@ -33,7 +33,7 @@
 
 也可以边想边写。在公式里写 `x`，按 **Ctrl+/**，写 `y+1`，按 **Tab**，再接着写 `+z`，就得到 `\frac{x}{y+1}+z`。使用内置词库时，直接写 `x/y` 再按 **Tab** 也可以。**Alt+/** 输入字面斜线。关闭 `ultraSnips.autoFraction.enabled` 可恢复普通斜线。
 
-在独立公式的最后一项后按 **Tab** 可以越过下一行的 `$$`。在括号或 `\boxed{…}` 内，先按 **Tab** 离开当前括号。Markdown 公式中输入 `x<[y]` 时，MathGlide 会移除编辑器自动配对的 `>`，已有的比较符号保持原样。
+在独立公式的最后一项后按 **Tab** 可以越过下一行的 `$$`。在括号或 `\boxed{…}` 内，先按 **Tab** 离开当前括号。例如在 `\left(x\,\right)` 的 `x` 后按 **Tab**，光标会越过间距命令和右括号。Markdown 公式中输入 `x<[y]` 时，MathGlide 会移除编辑器自动配对的 `>`，已有的比较符号保持原样。
 
 ### 从物理量写到正文
 
@@ -149,7 +149,7 @@ oint   S   Bvv**dvec   S
 | 找下一处空参数 | **Ctrl+O** |
 | 反向移动 | 上述两种移动加 **Shift** |
 | 拆根号，或切换分式与二项式 | **Ctrl+.** |
-| 在当前窗口切换斜线建分式 | **Ctrl+Shift+/**，开启后用 **Alt+/** 输入斜线 |
+| 在当前窗口切换斜线建分式 | **Ctrl+Shift+/**，开关两种状态下都可用 **Alt+/** 输入斜线 |
 
 macOS 的 Ctrl 指 Control 键。使用 VSCode Neovim 时，在 Insert 模式下用 **Ctrl+Alt**（Mac 上为 Control+Option）配合 M、J、R、L、O。
 

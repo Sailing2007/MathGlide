@@ -67,7 +67,7 @@ function stops(t,text,p){
 }
 // Arrowing out of a placeholder can end VS Code's native snippet session.
 // Only resume at a verified argument end, never in arbitrary braces.
-function canResume(text,at,lang,cell){
+function resumeField(text,at,lang,cell){
  if(!/^[)\]]*}/.test(text.slice(at,at+16)))return false;
  if(cell){
   if(at<cell.lo||at>=cell.end||!domain(text,at,lang))return false;
@@ -80,7 +80,14 @@ function canResume(text,at,lang,cell){
  if(!tree)return false;
  for(let p=at;tree.closers.has(p);p++){
   const field=tree.closers.get(p);
-  if(['num','den','radicand','top','bottom'].includes(field.role))return true;
+  if(['num','den','radicand','top','bottom'].includes(field.role)){
+   // The outermost final argument has a unique exit. A live Tab can use
+   // it without constructing transformations and previews for the picker.
+   if(!cell&&p===at&&p+1===tree.to&&field.owner.from===tree.from&&
+      field.owner.to===tree.to&&field.owner.args.at(-1)===field)
+    return {direct:move('l','退出当前层',tree.to)};
+   return {};
+  }
   if(field.role!=='body'||field.owner.to!==p+1)break;
  }
  return false;
@@ -249,4 +256,4 @@ function validate(text,a,b,lang,item){
  const after=scope(text.slice(0,from)+insert+text.slice(to),item.b,lang)?.tree;
  return !!after&&after.from===before.from&&after.to===before.to+insert.length-(to-from);
 }
-module.exports={displayExit,inlineExit,canResume,scope,preview,choices,validate,jump,holes,marker};
+module.exports={displayExit,inlineExit,resumeField,scope,preview,choices,validate,jump,holes,marker};

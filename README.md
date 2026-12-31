@@ -33,7 +33,7 @@ Let $\frac{x_{i}^{2}}{\sqrt{y_{j}}}+z$.
 
 Prefer to build a fraction as you go? Type `x`, press **Ctrl+/**, type `y+1` and press **Tab**. Continue with `+z` to get `\frac{x}{y+1}+z`. With the built-in snippets, `x/y` followed by **Tab** also works. Use **Alt+/** for a literal slash or disable `ultraSnips.autoFraction.enabled`.
 
-Press **Tab** after the last term of display math to move past the closing `$$`, even on the next line. Inside brackets or `\boxed{…}`, press **Tab** to leave the current pair first. In Markdown math, typing `x<[y]` removes the editor’s automatic `>` and keeps existing comparisons intact.
+Press **Tab** after the last term of display math to move past the closing `$$`, even on the next line. Inside brackets or `\boxed{…}`, press **Tab** to leave the current pair first. For example, pressing **Tab** just after `x` in `\left(x\,\right)` skips the spacing command and the closing delimiter. In Markdown math, typing `x<[y]` removes the editor’s automatic `>` and keeps existing comparisons intact.
 
 ### From a fraction back to prose
 
@@ -148,7 +148,7 @@ Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a la
 | Find the next empty argument | **Ctrl+O** |
 | Move in reverse | Add **Shift** to either movement |
 | Unwrap a square root or switch between a fraction and a binomial | **Ctrl+.** |
-| Toggle slash fractions for this window | **Ctrl+Shift+/**, then **Alt+/** for a literal slash |
+| Toggle slash fractions for this window | **Ctrl+Shift+/**. **Alt+/** inserts a literal slash in either mode |
 
 On macOS, Ctrl means Control. With VSCode Neovim in Insert mode, use **Ctrl+Alt** (Control+Option on Mac) with M, J, R, L and O.
 

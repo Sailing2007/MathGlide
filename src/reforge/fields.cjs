@@ -14,6 +14,19 @@ function fields(parts){
  stop();
  return {insert,tabstops};
 }
+// A refused insertion may have carried later fields from a parent. Only
+// plain, empty stops can be reconstructed from a sequence of typed Tabs.
+function emptyParts(template){
+ if(!linear(template))return;
+ const parts=[];
+ let start=0;
+ for(const s of template.tabstops.slice(0,-1)){
+  if(s.from!==s.to)return;
+  parts.push(template.insert.slice(start,s.from),null);
+  start=s.to;
+ }
+ return [...parts,template.insert.slice(start)];
+}
 function locate(parent,text,from,to){
  if(!parent||from<parent.from)return;
  const {insert,tabstops}=parent.template;
@@ -76,4 +89,4 @@ function join(parent,child,text,from,to){
  for(const s of tail)stops.push({...s,from:s.from+shift,to:s.to+shift,index:[stops.length]});
  return {insert:child.insert+closing+insert.slice(cut),tabstops:stops};
 }
-module.exports={fields,finish,join,linear,locate};
+module.exports={fields,emptyParts,finish,join,linear,locate};
