@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.13** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.14** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -140,6 +140,22 @@ oint   S   Bvv**dvec   S
 ```
 
 This produces `\oint_{S} \boldsymbol{B}\cdot \mathrm{d}\boldsymbol{S}`.
+
+### Continue from the row above
+
+Type at the start of an empty cell in `aligned`, `align` or `split`. MathGlide reads the source in the cell immediately above and keeps the current row’s relation sign. This also works after reopening the file.
+
+| Cell above | Type | Result |
+| --- | --- | --- |
+| `F_1 s_1` | `.up` | `F_1 s_1` |
+| `F_1 s_1` | `.u2` | `F_2 s_2` |
+| `\frac{U^2}{R}` | `.ud(R1+R2)` | `\frac{U^2}{R_{1}+R_{2}}` |
+| `\frac{U^2}{R}` | `.un(Vsr)` | `\frac{V^{2}}{R}` |
+| `2mg(h_1-h_2)` | `.uc(3)` | `3mg(h_1-h_2)` |
+
+Use `.un` for the numerator and `.ud` for the denominator of a single outermost fraction. Use `.uc` to replace the leading number, variable or fraction in a product, including an attached leading sign. Nested calls such as `fr` and `rt` expand with the replacement when you close the outer parentheses. Ambiguous targets leave the input unchanged.
+
+Replace `2` in `.u2` with any single digit or `x`, `y`, `z`. Reindexing requires matching subscripts. Use `.up` to copy mixed indices unchanged.
 
 ### Return to a matrix or piecewise function
 

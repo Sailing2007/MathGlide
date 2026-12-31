@@ -164,6 +164,13 @@ function create(ctx,status,refresh,slash){
      ['.'+code,'当前表达式 / Wrap current expression '+name,'\\'+name+'{x+y}','x+y.'+code]):[]),
     ...(state.auto?[2,3].map(n=>['.sum'+n,'分量求和 / Component sum',
      ['v_{1}^{2}','v_{2}^{2}','v_{3}^{2}'].slice(0,n).join('+'),'v1sr.sum'+n]):[]),
+    ...(state.auto?[
+     ['.un','上一行换分子 / Replace numerator','\\frac{x^{2}}{b}','.un(xsr)'],
+     ['.ud','上一行换分母 / Replace denominator','\\frac{a}{2m}','.ud(2m)'],
+     ['.uc','上一行换系数 / Replace coefficient','3x^{2}','.uc(3)']
+    ]:[]),
+    ...(state.auto?[['.up','复用上一行同列 / Copy previous aligned cell','F_{1}s_{1}','.up'],
+     ['.u2','复用上一行换下标 / Reindex previous cell · 0–9 x y z','F_{2}s_{2}','.u2']]:[]),
     ['rt','根号 / Square root','\\sqrt{□}','rt x']
    ])entries.push({label,description,preview,examples:[sample],group:'公式结构/分式与根式',terms:description,aliases:[]});
   }

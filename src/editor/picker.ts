@@ -14,6 +14,8 @@ function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
 	if(auto&&/^\.sum[23]$/.test(code)){return ui("自动 · 第一项下标为 x 或 1","Auto after a term indexed by x or 1");}
 	if(auto&&/^\.\.(rt|box|bar|hat|vv)$/.test(code)){return ui("自动 · 当前表达式","Auto on the current expression");}
 	if(code.startsWith(".")&&auto&&[".rt",".box",".bar",".hat",".vv"].includes(code)){return ui("自动 · 接在完整结构后","Auto after a complete expression");}
+	if(auto&&/^\.u[ndc]$/.test(code)){return ui("对齐环境空白单元格 · 闭合括号自动","Auto on closing ) in an empty alignment cell");}
+	if(auto&&(code===".up"||code===".u2")){return ui("自动 · 对齐环境空白单元格","Auto at start of empty alignment cell");}
 	if(code==="sq(x)"){return ui("闭合括号自动展开","Auto on closing parenthesis");}
 	if(auto&&["fr","rt","sum","int"].includes(code)){return ui("自动 · (参数) 或行内填完退出 · Tab","Auto · (args) or exit filled inline math · Tab");}
 	if(!auto?.has(code)){return ui("手动 · Tab","Manual · Tab");}

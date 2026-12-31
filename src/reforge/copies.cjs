@@ -1,5 +1,5 @@
 'use strict';
-const {read,binders}=require('./read.cjs');
+const {read,binders,domain}=require('./read.cjs');
 
 // Only top-level separators delimit a seed. Never cut through an argument.
 function tail(source) {
@@ -82,4 +82,80 @@ function components(seed,count){
  const extra=copies(seed,undefined,'+',count);
  if(extra)return seed+'+'+extra;
 }
-module.exports={plan,components};
+// Re-read the adjacent row on each invocation. The destination's
+// alignment marker and relation belong to that row, never to the copy.
+function previous(text,start,end,lang){
+ if(!domain(text,start,lang))return;
+ const layout=require('./layout.cjs').layoutAt(text,start,lang);
+ const cell=layout?.cell;
+ if(!cell||!/^(?:align(?:ed)?|split)\*?$/.test(layout.env.name)||
+    start<cell.lo||end>cell.to||text.slice(cell.lo,start).trim()||text.slice(end,cell.to).trim())return;
+ const prev=layout.env.cells.find(c=>c.row===cell.row-1&&c.col===cell.col);
+ if(!prev||prev.empty||prev.end-prev.lo>512)return;
+ const seed=text.slice(prev.lo,prev.end).trim();
+ if(/[&%#\r\n]|\\\\|\\(?:begin|end)\b|\{\}/.test(seed))return;
+ const tree=read('$'+seed+'$',1);
+ if(!tree||tree.holes.length||tree.fields[0].relation||tree.atoms.some(a=>a.opaque))return;
+ return {seed,tree};
+}
+function above(text,start,end,lang){
+ const m=/^\.u([p0-9xyz])(?![A-Za-z0-9])/.exec(text.slice(start,end));
+ if(!m)return;
+ const source=previous(text,start,end,lang);
+ if(!source)return;
+ const value=m[1]==='p'?source.seed:copies(source.seed,[m[1]],'');
+ if(value)return {from:start,to:start+3,value};
+}
+
+const changes=new Map([['.un','分子'],['.ud','分母'],['.uc','系数']]);
+const fraction=a=>/^[dt]?frac$/.test(a.kind);
+const number=/^[+-]?\d+(?:\.\d+)?/;
+const signLength=s=>/^[+-]/.test(s)?1:0;
+function scalar(a){
+ return fraction(a)||a.kind==='letter'||require('./greek.cjs').names.has(a.kind);
+}
+// One leading factor of a product, never the first term of a sum.
+// Atom offsets in these trees include the synthetic opening dollar.
+function coefficient(seed,tree){
+ const items=tree.fields[0].items;
+ const first=items[0];
+ if(!first||first.from!==1+signLength(seed)||!scalar(first))return;
+ const stop=number.exec(seed)?.[0].length??first.to-1;
+ const rest=items.filter(a=>a.from>stop);
+ const last=rest.at(-1);
+ if(!last||last.to!==seed.length+1||!scalar(last)&&!['pair','sqrt'].includes(last.kind))return;
+ let at=stop;
+ for(const a of rest){
+  if(seed.slice(at,a.from-1).trim()||a.kind==='pm')return;
+  at=a.to-1;
+ }
+ return stop;
+}
+function change(text,start,end,lang,code,input){
+ const source=previous(text,start,end,lang);
+ const value=input.trim();
+ if(!source||!changes.has(code)||!value||value.length>512||/[&#%$]|\\\\|\\(?:begin|end)\b|\{\}/.test(value))return;
+ const {seed,tree}=source;
+ const part=read('$'+value+'$',1);
+ if(!part||part.holes.length||part.fields[0].relation||
+    [tree,part].some(t=>t.atoms.some(a=>binders.has(a.kind)||a.opaque||a.kind==='begin')))return;
+ let result;
+ if(code==='.uc'){
+  const stop=coefficient(seed,tree);
+  const [a,...rest]=part.fields[0].items;
+  if(!stop||!a||(number.exec(value)?.[0]!==value&&
+     (rest.length||a.from!==1+signLength(value)||a.to!==value.length+1||!scalar(a)&&a.kind!=='pair')))return;
+  const tail=seed.slice(stop);
+  if(/\d$/.test(value)&&/^[.\d]/.test(tail))return;
+  const gap=/\\[A-Za-z]+$/.test(value)&&/^[a-zA-Z]/.test(tail)?' ':'';
+  result=value+gap+tail;
+ }else{
+  const fractions=tree.atoms.filter(fraction);
+  const outer=fractions.filter(a=>!fractions.some(b=>b.from<a.from&&b.to>=a.to));
+  if(outer.length!==1)return;
+  const field=outer[0].args[code==='.un'?0:1];
+  result=seed.slice(0,field.from-1)+value+seed.slice(field.to-1);
+ }
+ if(read('$'+result+'$',1))return result;
+}
+module.exports={plan,components,above,changes,change};

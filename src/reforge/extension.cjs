@@ -187,6 +187,10 @@ exports.activate=ctx=>{
   const source=doc.getText(),layout=layoutAt(source,at,doc.languageId);
   if(layout?.cell?.end!==at||!state.grids.has(layout.env.name.replace(/\*$/,'')))return;
   const {env,cell,index}=layout;
+  if(!auto&&symbols.cellPending(editor,source,at)){
+   const submitted=symbols.flush(()=>gridAction(command));
+   if(submitted)return submitted;
+  }
   if(command==='matrixExit'){
    const pos=doc.positionAt(env.after);
    editor.selection=new v.Selection(pos,pos);
@@ -267,6 +271,10 @@ exports.activate=ctx=>{
    if(op==='tab'&&!nestedTab&&!continuation&&symbols.waiting(editor)&&!state.custom){
     const doc=editor.document,text=doc.getText(),at=doc.offsetAt(editor.selection.active);
     const code=state.nested?.(text,at);
+    if(symbols.cellPending(editor,text,at)&&layoutAt(text,at,doc.languageId)?.cell?.end===at){
+     const submitted=symbols.flush(()=>id===request&&(gridAction('matrixCell',true)??api.advance()));
+     if(submitted)return submitted;
+    }
     if(code==='postfix'||text[at]==='}'&&(!code||state.auto?.has(code))){
      const submitted=symbols.flush(()=>{
       const source=doc.getText(),p=doc.offsetAt(editor.selection.active);

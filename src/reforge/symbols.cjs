@@ -48,7 +48,7 @@ function plan(text,lang,auto,candidates,frame,prior,end=candidates.at(-1)?.to){
   const boundary=prev?.to===from||!/[A-Za-z0-9_\\]$/.test(before);
   let value=auto.get(code);
   if(index){
-   if(!boundary||/[;^]$/.test(before)||code.length>17)continue;
+   if(!boundary||before.endsWith('.')&&code.startsWith('u')||/[;^]$/.test(before)||code.length>17)continue;
    value=code[0]+'_{'+code.slice(1)+'}';
   }else if(code.startsWith(';')){
    const digits=/^j?([0-9]+)/.exec(text.slice(to,to+64));
@@ -128,7 +128,9 @@ function watch(v,ctx,load,held){
   const list=hits(text,job.start,job.end);
   if(!state.auto||list.length>64)return [];
   const prior=job.prior;
+  const above=text.startsWith('.u',job.start)&&require('./copies.cjs').above(text,job.start,job.end,job.editor.document.languageId);
   let edits=plan(text,job.editor.document.languageId,state.auto,list,state.frame,prior,job.end);
+  if(above)edits=[above,...edits.filter(e=>e.from>=above.to)];
   if(job.call){
    const {roots,active}=parsed??calls.scan(text,job.start,job.end);
    if(active)return [];
@@ -137,7 +139,7 @@ function watch(v,ctx,load,held){
    for(const root of roots){
     if(!root.invalid)edits=postfix.apply(text,job.editor.document.languageId,root.from,root.to,edits,state.frame);
    }
-   edits=calls.merge(text,job.editor.document.languageId,roots,edits);
+   edits=calls.merge(text,job.editor.document.languageId,roots,edits,job.end);
   }
   // Only extend a script this watcher just produced at this caret.
   // A pre-existing _{0} followed by 1 is a separate editing decision.
@@ -308,6 +310,9 @@ function watch(v,ctx,load,held){
    // A selected placeholder can be replaced by the first key of a code.
    reset();
   }else if(rangeLength||(!pair&&text.length!==1)||/[\r\n]/.test(text))return reset();
+  // When the user types &= and the next code without pausing, the
+  // relation is already part of the cell prefix, not the abbreviation.
+  if(pending&&text==='.'&&/^=[ \t]*$/.test(pending.tail))reset();
   if(!pending){
    if(!pair&&!/^[.a-zA-Z;*!<>=~-]$/.test(text[0]))return;
    // An outer pair may predate this burst. Only overtype the exact
@@ -326,7 +331,7 @@ function watch(v,ctx,load,held){
    const match=/(?:^|=)((?:fr|rt|sum|int) )$/.exec(job.tail);
    if(match)job.compact=job.end-match[1].length;
   }
-  if(/(?:fr|rt|sq|sum|int)\($/.test(job.tail))job.call=true;
+  if(/(?:fr|rt|sq|sum|int|\.u[ndc])\($/.test(job.tail))job.call=true;
   if(delivery){
    clearTimeout(delivery);delivery=undefined;
    job.submitting=false;
@@ -405,6 +410,14 @@ function watch(v,ctx,load,held){
   if(whole)return withPrefix(job,state,text,whole);
   return editsFor(job,state,text).filter(e=>e.from>=bounds.inner_start&&e.to<=job.end);
  }
- return {wrap,prepend,flush,take,ready,waiting:editor=>pending?.editor===editor&&!!timer};
+ function cellPending(editor,text,at){
+  const job=pending;
+  return job?.editor===editor&&job.version===editor.document.version&&job.end===at&&
+   (job.call||/^\.u[p0-9xyz](?![A-Za-z0-9])/.test(text.slice(job.start,at)));
+ }
+ // A call may pause inside its arguments. Keep native-field Tab
+ // available while waiting for the closing key, even without a timer.
+ return {wrap,prepend,flush,take,ready,cellPending,
+  waiting:editor=>pending?.editor===editor&&!!(timer||pending.call)};
 }
 module.exports={compile,plan,hits,watch,fraction,accents};

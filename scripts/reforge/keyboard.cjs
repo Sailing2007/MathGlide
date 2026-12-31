@@ -131,7 +131,7 @@ exports.run=async()=>{
    }
    await wait(440);
    sub.dispose();focus.dispose();selection.dispose();const actual=state(e);
-   const cost=['handoff','burst','compose'].includes(mode)?keys.filter(x=>typeof x==='string').reduce((a,k)=>{
+   const cost=['derive','derive-vim','handoff','burst','compose'].includes(mode)?keys.filter(x=>typeof x==='string').reduce((a,k)=>{
     const {modifiers,key}=stroke(k);
     a.keys++;
     if(modifiers&8)a.shift++;
@@ -157,6 +157,57 @@ exports.run=async()=>{
    await trial('speed-long','由 $|$',[...'v=rt(v1sr+v2sr+v3sr)','ArrowRight',{text:'可知'}],'由 $v='+speed+'$ 可知|');
    await trial('work-long','$|$',[...'W=F1s1+F2s2+F3s3+Q'],'$W='+dot+'+Q|$');
    await trial('negative','$p-v_{1}|$',[...'.sum3'],'$p-v_{1}.sum3|$');
+   const work=(x,y='F_{1}s_{1}')=>'$$\n\\begin{aligned}\nW_1 &= '+y+' \\\\\nW_2 &= '+x+'\n\\end{aligned}\n$$';
+   for(const pace of [25,65]){
+    await trial('reuse-'+pace,work('|'),[...'.u2+Q'],work('F_{2}s_{2}+Q|'),pace);
+    await trial('continue-'+pace,work('|'),[...'.up+Q'],work('F_{1}s_{1}+Q|'),pace);
+   }
+   const derivation='$$\n\\begin{aligned}\nW_{1} &= F_{1}s_{1} \\\\\nW_{2} &= F_{2}s_{2}\n\\end{aligned}|\n$$';
+   for(const last of ['F2s2','.u2']){
+    await trial('work-rows-'+last,'$$\n|\n$$',[...'align2','Tab',...'W1','Tab',...'F1s1','Tab',...'W2','Tab',...last,'Tab'],derivation,65);
+   }
+   const power='\\frac{U^{2}}{R_{1}}',updated='\\frac{U^{2}}{R_{2}}';
+   for(const pace of [25,65]){
+    await trial('den-'+pace,work('|',power),[...'.ud(R2)+Q'],work(updated+'+Q|',power),pace);
+    await trial('num-'+pace,work('|',power),[...'.un(rt(x1))+Q'],work('\\frac{\\sqrt{x_{1}}}{R_{1}}+Q|',power),pace);
+    await trial('coefficient-'+pace,work('|','12m v^{2}'),[...'.uc(3)+Q'],work('3m v^{2}+Q|','12m v^{2}'),pace);
+   }
+   const lines='$$\n\\begin{aligned}\nP_{1} &= '+power+' \\\\\nP_{2} &= '+updated+'\n\\end{aligned}|\n$$';
+   for(const last of ['fr(Usr,R2)','.ud(R2)']){
+    await trial('power-rows-'+last,'$$\n|\n$$',[...'align2','Tab',...'P1','Tab',...'fr(Usr,R1)','Tab',...'P2','Tab',...last,'Tab'],lines,55);
+   }
+   const resistance='R_{1}+R_{2}';
+   const series='$$\n\\begin{aligned}\nP &= \\frac{U^{2}}{R} \\\\\n&= \\frac{U^{2}}{'+resistance+'} \\\\\n&= \\frac{(I('+resistance+'))^{2}}{'+resistance+'}\n\\end{aligned}|\n$$';
+   for(const [label,den,num] of [['full','fr(Usr,R1+R2)','fr((I(R1+R2))sr,R1+R2)'],['reuse','.ud(R1+R2)','.un((I(R1+R2))sr)']]){
+    await trial('series-'+label,'$$\n|\n$$',[...'chain3','Tab','P','Tab',...'fr(Usr,R)','Tab',...den,'Tab',...num,'Tab'],series,45);
+   }
+   const kinetic='$$\n\\begin{aligned}\nE_{1} &= \\frac{1}{2}m v^{2} \\\\\nE_{2} &= \\frac{3}{2}m v^{2}\n\\end{aligned}|\n$$';
+   for(const [label,term] of [['full','fr(3,2)m vsr'],['reuse','.uc(fr(3,2))'],['numerator','.un(3)']])
+    await trial('energy-'+label,'$$\n|\n$$',[...'align2','Tab',...'E1','Tab',...'fr(1,2)m vsr','Tab',...'E2','Tab',...term,'Tab'],kinetic,55);
+   const resumed=(term,next)=>work(term,power).replace('\n\\end{aligned}', ' \\\\\n&= '+next+'\n\\end{aligned}');
+   for(const [input,out] of [['.ud(R2)',updated],['.up',power],['.u2',updated],['fr(Usr,R2)',updated],['.ud(R2)+Q',updated+'+Q']]){
+    await trial('reopen-'+input,resumed('|','z'),[...input,'Tab','+','a'],resumed(out,'z+a|'),55);
+   }
+   await trial('reopen-manual',work('|',power).replace('W_2 &= ','W_2 &'),[...'= .ud(R2)'],work(updated+'|',power));
+   await trial('reopen-enter',work('|',power),[...'.ud(R2)','Enter','Q'],work(updated+' \\\\\nQ|',power));
+   await trial('den-exit',work('|',power),[...'.ud(R2)','shift:Enter'],work(updated,power).replace('\\end{aligned}','\\end{aligned}|'));
+   await trial('den-undo',work('|',power),[...'.ud(R2)',300,'cmd:z'],work('.ud(R2)|',power));
+   await trial('den-slow',work('|',power),[...'.ud(',{hint:'替换分母'},...'R2',260,')'],work(updated+'|',power));
+   await trial('coef-frac',work('|','\\frac{1}{2}m v^{2}'),[...'.uc(fr(3,2))'],work('\\frac{3}{2}m v^{2}|','\\frac{1}{2}m v^{2}'));
+   const gravity='$$\n\\begin{aligned}\nE_{1} &= 2mg(h_{1}-h_{2}) \\\\\nE_{2} &= 3mg(h_{1}-h_{2})\n\\end{aligned}|\n$$';
+   for(const [label,term] of [['full','3mg(h1-h2)'],['reuse','.uc(3)']])
+    await trial('gravity-'+label,'$$\n|\n$$',[...'align2','Tab',...'E1','Tab',...'2mg(h1-h2)','Tab',...'E2','Tab',...term,'Tab'],gravity,55);
+   await trial('den-continue',work('|',power),[...'.ud(R2)',260,'ArrowLeft','+','r','ArrowRight','+','Q'],work('\\frac{U^{2}}{R_{2}+r}+Q|',power));
+   await trial('den-ambiguous',work('|',power+'+'+power),[...'.ud(R2)'],work('.ud(R2)|',power+'+'+power));
+   await trial('coef-sign',work('|','2kx'),[...'.uc(-3)'],work('-3kx|','2kx'));
+   await trial('coef-sum',work('|','2x+y'),[...'.uc(3)'],work('.uc(3)|','2x+y'));
+   await trial('den-paste',work('|',power),[{text:'.ud(R2)'}],work('.ud(R2)|',power));
+   await trial('den-tex',work('|',power),[...'.ud(R2)'],work(updated+'|',power),55,'tex');
+   await trial('num-qmd',work('|',power),[...'.un(Vsr)'],work('\\frac{V^{2}}{R_{1}}|',power),55,'qmd');
+   await trial('reuse-undo',work('|'),[...'.u2',300,'cmd:z'],work('.u2|'));
+   await trial('reuse-mixed',work('|','F_1 s_2'),[...'.u2'],work('.u2|','F_1 s_2'));
+   await trial('reuse-full',work('x|'),[...'.up'],work('x.up|'));
+   await trial('reuse-nested',work('|','\\frac{m v_1^{2}}{2}'),[...'.u2',250,'+','Q'],work('\\frac{m v_2^{2}}{2}+Q|','\\frac{m v_1^{2}}{2}'));
    await trial('axes','$E_x^{2}|$',[...'.sum3..rt'],'$\\sqrt{E_x^{2}+E_y^{2}+E_z^{2}}|$');
    await trial('undo','$W=F_{1}s_{1}|$',[...'.sum3',300,'cmd:z'],'$W=F_{1}s_{1}.sum3|$');
    await trial('slow','$|$',[...'v1',220,...'sr.sum3',230,...'..rt'],'$'+speed+'|$');
@@ -303,6 +354,7 @@ exports.run=async()=>{
    await label('sq(x)',/Auto|自动/);
    await label('oint',/Manual|手动/);
    await label('mk',/Manual|手动/);
+   for(const code of ['.up','.u2','.un','.ud','.uc'])await label(code,/Auto|自动/);
    await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
    await label('fr',/Manual|手动/);
    await label(';m',/Manual|手动/);

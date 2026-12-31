@@ -18,7 +18,7 @@ const wrappers=new Map([
  ['.rt','sqrt'],['.box','boxed'],['.bar','overline'],['.hat','hat'],['.vv','boldsymbol']
 ]);
 const codes=/(?<!\.)(?:\.{1,2}(?:rt|box|bar|hat|vv)|\.sum[23])(?![A-Za-z0-9])/g;
-const ending=/\.(?:rt|box|bar|hat|vv|sum[23])$/;
+const ending=/\.(?:rt|box|bar|hat|vv|sum[23]|u[p0-9xyz])$/;
 const accents=/^\\(?:boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot)\{(?:[A-Za-z]|\\[a-zA-Z]+)\}$/;
 const simple=/^(?:letter|pair|sqrt|[dt]?frac|binom|boxed|boldsymbol|vec|hat|overline|tilde|widehat|widetilde|ddot)$/;
 

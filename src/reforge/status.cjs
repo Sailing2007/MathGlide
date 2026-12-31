@@ -76,7 +76,10 @@ function hint(text,at,b,state={},layout){
  if(!b||!b.closed||b.inner_start>at||b.inner_end<at||b.inner_end-b.inner_start>8192)return '';
  const source=text.slice(b.inner_start,b.inner_end),p=at-b.inner_start;
  if(state.auto&&source.includes('(')){
-  const call=require('./calls.cjs').scan(source,Math.max(0,p-1024),p).active;
+  const start=layout?.cell?layout.cell.lo-b.inner_start:0;
+  const left=Math.max(start,p-1024);
+  const call=require('./calls.cjs').scan(source,left+source.slice(left,p).search(/\S|$/),p).active;
+  if(call?.code.startsWith('.u'))return '上一行 · 替换'+require('./copies.cjs').changes.get(call.code)+'  ·  ) 结束';
   if(call&&call.index<forms.get(call.code).length-1)return guide(call.code,call.index)+'  ·  '+(call.index<forms.get(call.code).length-2?', 下一项':') 结束');
  }
  const short=shorthand(source.slice(0,p),state.frame,state.guides);

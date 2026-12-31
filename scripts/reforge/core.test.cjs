@@ -1187,3 +1187,44 @@ test('component sums change one consistent index in the last positive term',()=>
  for(const code of ['...rt','..boxcar','.sum4','.sum32','..sum3'])
   assert.equal(apply('$a+x_{1}|$',code),undefined,code);
 });
+
+test('reuse reads the preceding row of the same alignment without copying its relation',()=>{
+ const {above}=require('../../src/reforge/copies.cjs');
+ const reuse=(seed,code='.up',name='aligned',dest='&= ',tail='')=>{
+  const text='$$\n\\begin{'+name+'}\nA &= '+seed+' \\\\\n'+dest+code+tail+'\n\\end{'+name+'}\n$$';
+  const start=text.indexOf(code);
+  return above(text,start,start+code.length,'markdown')?.value;
+ };
+ assert.equal(reuse('\\frac{m v_1^2}{2}','.u2'),'\\frac{m v_2^2}{2}');
+ assert.equal(reuse('E_x B_x','.uy','align*'),'E_y B_y');
+ assert.equal(reuse('a+b','.up','split','&\\approx '),'a+b');
+ assert.equal(reuse('F_1 s_2'),'F_1 s_2');
+ for(const args of [['F_1 s_2','.u2'],['a','.u3'],['a','.up','matrix'],['x','.up','aligned','&= b'],
+  ['x','.up','aligned','&= ','+a'],['\\unknown{x}'],['\\frac{x}{}'],['\\text{a}'],['x=y'],['\\iint_{1}x','.u2']])
+  assert.equal(reuse(...args),undefined,args.join(' '));
+});
+
+test('aligned substitution preserves nested fractions and changes only an unambiguous target',()=>{
+ const calls=require('../../src/reforge/calls.cjs');
+ function run(seed,keys,lang='markdown',env='aligned'){
+  const before='$$\n\\begin{'+env+'}\nP &= '+seed+' \\\\\n&= ',text=before+keys+'\n\\end{'+env+'}\n$$';
+  const end=before.length+keys.length;
+  const {roots}=calls.scan(text,before.length,end);
+  const edits=calls.merge(text,lang,roots,[],end);
+  return edits[0]?.value;
+ }
+ const seed='\\dfrac{a+\\frac{b}{c}}{d}';
+ for(const lang of ['markdown','quarto','latex']){
+  assert.equal(run(seed,'.ud(rt(x))',lang),'\\dfrac{a+\\frac{b}{c}}{\\sqrt{x}}');
+  assert.equal(run(seed,'.un(a+b)',lang),'\\dfrac{a+b}{d}');
+  assert.equal(run('2.75m v^{2}','.uc(fr(1,2))',lang),'\\frac{1}{2}m v^{2}');
+  assert.equal(run('-2kx','.uc(3)',lang),'3kx');
+  assert.equal(run('2kx','.uc(-3)',lang),'-3kx');
+  assert.equal(run('m v^{2}','.uc(3)',lang,'split'),'3 v^{2}');
+  assert.equal(run('2x','.uc(\\mu)',lang,'align*'),'\\mu x');
+ }
+ for(const [s,keys] of [[seed+'+'+seed,'.un(x)'],[seed,'.un()'],[seed,'.ud(x,y)'],[seed,'.un(rt(x)'],
+  [seed,'.ud(\\unknown{b})'],[seed,'.ud(x=1)'],[seed,'.ud(rt())'],[seed,'.ud(x+)'],[seed,'.uc(2)'],
+  ['a+b','.uc(2)'],['\\sum_{i}x','.uc(2)'],['2x','.uc(a+b)'],['x','.ud(2)']])
+  assert.equal(run(s,keys),undefined,keys);
+});
