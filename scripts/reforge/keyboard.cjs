@@ -1,7 +1,7 @@
 const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
 const firstTab=mode==='first-tab'||mode==='first-tab-vim';
-const vim=['vim','combined','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
+const vim=['vim','combined','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cmd=v.commands.executeCommand;
 async function connect(){
@@ -143,6 +143,50 @@ exports.run=async()=>{
    const compact=s=>s.length>512?s.length+' UTF-16 … '+s.slice(-90):s;
    rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
+  }
+  if(mode==='wrappers'||mode==='wrappers-vim'){
+   const menu=(word,accept='Enter')=>['ctrl:j',240,...word,100,accept,180];
+   const group=Array(3).fill('shift:ArrowLeft');
+   const set=async(key,value)=>{
+    await v.workspace.getConfiguration('ultraSnips.bracketEnlargement').update(key,value,v.ConfigurationTarget.Global);
+    await wait(200);
+   };
+   const frac='\\frac{x}{y}',plain='('+frac+')',tall='\\left('+frac+'\\right)';
+   await trial('default','$('+frac+'|)$',['Tab','+','z'],'$'+plain+'+z|$');
+   await trial('box','$a|+b=c$',[...menu('box'),'+','d'],'$\\boxed{a+b=c}+d|$');
+   await trial('unbox','$\\boxed{a+b=c}|$',menu('unbox'),'$a+b=c|$');
+   await trial('boxed-undo','$x=y|$',[...menu('box'),'cmd:z'],'$x=y|$');
+   await trial('box-selected','$x+y|=z$',[...group,...menu('box')],'$\\boxed{x+y}|=z$');
+   await trial('annotate','$x+y|=z$',[...group,...menu('ubr'),'n','Tab','+','z'],'$\\underbrace{x+y}_{n}+z|=z$');
+   await trial('overbrace','$x+y|$',[...menu('obr'),'k','Tab','+','z'],'$\\overbrace{x+y}^{k}+z|$');
+   await trial('uncancel','$\\cancel{a+b}|$',menu('uncancel'),'$a+b|$');
+   await trial('undo-annotation','$a+b|$',[...menu('ubr'),'cmd:z'],'$a+b|$');
+   await trial('cancel-preview','$x+y|$' ,menu('can','Escape'),'$x+y|$');
+   await trial('cancel-selected','$x+y|=z$',[...group,...menu('can')],'$\\cancel{x+y}|=z$');
+   await trial('size-prefix','$(x+y)|^{2}$',menu('size'),'$\\left(x+y\\right)|^{2}$');
+   await trial('restore','$\\left(x+y\\right)|$',menu('size'),'$(x+y)|$');
+   await set('enabled',true);
+   for(const pace of [25,55]){
+    await trial('derive-'+pace,'由 $(|)$',['x','/','y','Tab','Tab','+','z','Tab',{text:'可知'}],'由 $'+tall+'+z$ 可知|',pace);
+    await trial('reopen-'+pace,'$('+frac+'|)$',['Tab','ctrl:shift:l','+','z','Tab'],'$\\left('+frac+'+z\\right)|$',pace);
+   }
+   await trial('undo-size','$('+frac+'|)$',['Tab',250,'cmd:z'],'$('+frac+'|)$');
+   await trial('inner-only','$[('+frac+'|)]$',['Tab','+','1'],'$['+tall+'+1|]$');
+   await trial('two-level','$[('+frac+'|)]$',['Tab','Tab','+','1'],'$\\left['+tall+'\\right]+1|$');
+   await trial('neighbor','$('+frac+'|)$ 与 $('+frac+')$',['Tab','+','1'],'$'+tall+'+1|$ 与 $('+frac+')$');
+   await trial('integral','$[\\oiint_{S} F|]$',['Tab','+','c'],'$\\left[\\oiint_{S} F\\right]+c|$');
+   await trial('already-sized','$\\left('+frac+'|\\right)$',['Tab','+','z'],'$'+tall+'+z|$');
+   await trial('ordinary','$(x+y|)$',['Tab','+','z'],'$(x+y)+z|$');
+   const block=body=>'$$\n\\begin{aligned}\na &= '+body+' \\\\\n  &= '+plain+'\n\\end{aligned}\n$$';
+   await trial('aligned',block('('+frac+'|)'),['Tab','+','z'],block(tall+'+z|'));
+   await trial('tex','\\(('+frac+'|)\\)',['Tab','+'],'\\('+tall+'+|\\)',55,'tex');
+   await trial('quarto','$('+frac+'|)$',['Tab','+'],'$'+tall+'+|$',55,'qmd');
+   await set('triggers',['\\sqrt']);
+   await trial('excluded','$('+frac+'|)$',['Tab','+'],'$'+plain+'+|$');
+   await set('insertSpaces',true);
+   await trial('opt-spaces','$[\\sqrt[3]{x}|]$',['Tab','+'],'$\\left[ \\sqrt[3]{x} \\right]+|$');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));
+   return;
   }
   if(firstTab){
    for(const pace of [55,20,10]){

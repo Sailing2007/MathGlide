@@ -1,11 +1,10 @@
 'use strict';
 // No parsing during ordinary typing. Derive ALL visible actions from one tree,
 // then re-read the chosen edit only. No shortcuts depend on a learned ranking.
-const {read}=require('./read.cjs');
+const {binders,read}=require('./read.cjs');
 const scriptNames={_:'下标','^':'上标'};
 const argumentNames={degree:'根指数',body:'括号内',num:'分子',den:'分母',radicand:'根号内',top:'上项',bottom:'下项',...scriptNames};
-const binder=/^(sum|prod|int|lim)$/;
-const wrapUnsafe=/\\(?:sum|prod|int|lim|begin|end)(?![a-zA-Z])/;
+const wrapUnsafe=new RegExp('\\\\(?:'+[...binders,'begin','end'].join('|')+')(?![a-zA-Z])');
 const hint=(s,a,b=a)=>{
  const clip=(start,end)=>s.slice(Math.max(start,0),end).replace(/\s+/g,' ');
  return clip(a-18,a)+(a===b?'▏':'【'+clip(a,Math.min(b,a+30))+(b-a>30?'…':'')+'】')+clip(b,b+18);
@@ -56,7 +55,7 @@ function choices(text,anchor,active,lang='markdown',back){
     (arr.findLast(x=>x<hi)??(hi===t.from?arr.at(-1):undefined));
    if(dest!==undefined)move(key,(dir===1?'下一空位':'上一空位')+' · '+argumentNames[t.closers.get(dest).role],dest);
   }
-  if(atom&&!binder.test(atom.kind)&&!atom.opaque&&atom.kind!=='begin'){
+  if(atom&&!binders.has(atom.kind)&&!atom.opaque&&atom.kind!=='begin'){
    for(const [key,side] of [['j','_'],['k','^']]){
     const s=atom.scripts.find(f=>f.role===side);
     if(!s)continue;

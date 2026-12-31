@@ -1,6 +1,6 @@
 'use strict';
 const legacy=require('./targets.cjs');
-const {read}=require('./read.cjs');
+const {binders,read}=require('./read.cjs');
 // Stable internal identifiers. The picker accepts names, not these IDs.
 const forms=[
  ['sqrt','根号','r','s'],['vec','向量','v','w'],
@@ -17,7 +17,7 @@ function forward(t,text,p){
  if(!f)return;
  const a=f.items.find(x=>x.from===p||x.scripts.some(s=>s.open!==undefined?s.open-1===p:s.from-1===p)||
    (x.from>p&&/^[ \t]*[+-]?[ \t]*$/.test(text.slice(p,x.from))));
- if(!a||a.opaque||/^(begin|sum|prod|int|lim|cdot|times|le|ge)$/.test(a.kind))return;
+ if(!a||a.opaque||binders.has(a.kind)||/^(begin|cdot|times|le|ge)$/.test(a.kind))return;
  if(a.from>p&&p!==f.from&&!f.items.some(x=>x.to===p)&&!/[+\-]/.test(text[p]))return;
  // A digit in a multi-digit number is not an independent stop.
  if(a.kind==='letter'&&/\d/.test(text[a.from])&&/\d/.test(text[a.to]||''))return;

@@ -4,8 +4,11 @@ const {names:layouts}=require('./layout.cjs');
 const roles=new Map([['frac',['num','den']],['tfrac',['num','den']],['dfrac',['num','den']],
  ['sqrt',['radicand']],['binom',['top','bottom']],['boldsymbol',['vector']],['vec',['vector']],['hat',['accent']],['overline',['bar']]]);
 for(const accent of ['ddot','tilde','widehat','widetilde'])roles.set(accent,['accent']);
-const symbols=new Set(('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau phi psi chi omega Delta Gamma Omega Sigma Phi Pi Theta partial nabla infty sum prod int lim sin cos tan log ln exp cdot times pm le ge').split(' '));
+for(const name of ['boxed','cancel','underbrace','overbrace'])roles.set(name,['content']);
+const symbols=new Set(('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau phi psi chi omega Delta Gamma Omega Sigma Phi Pi Theta partial nabla infty sin cos tan log ln exp cdot times pm le ge').split(' '));
 for(const name of require('./greek.cjs').names)symbols.add(name);
+const binders=new Set('sum prod int lim bigcup bigcap iint iiint oint oiint oiiint'.split(' '));
+for(const name of binders)symbols.add(name);
 const gapRoles=new Set(['num','den','radicand','top','bottom']);
 const pairs=new Map([['(',')'],['[',']'],['\\left(','\\right)'],['\\left[','\\right]']]);
 for(const [left,right] of [['|','|'],['\\{','\\}'],['\\langle','\\rangle'],['\\lVert','\\rVert'],
@@ -155,4 +158,4 @@ function read(text,at,lang='markdown'){
   return {...scope,fields,atoms,holes,closers};
  }catch(e){if(!(e instanceof SyntaxError))throw e;}
 }
-module.exports={read,domain};
+module.exports={read,domain,binders};

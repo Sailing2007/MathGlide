@@ -1078,3 +1078,59 @@ test('symbol Tab enters only the untouched next empty argument',()=>{
  parent.template.tabstops[1].from--;
  assert.equal(plan('$\\frac{;p}{}$'),undefined);
 });
+
+const {enlarge}=require('../../src/reforge/wrappers.cjs');
+function sizeAt(marked,names=['\\frac','\\sum','\\int'],spaces=false){
+ const text=marked.replace('|',''),at=marked.indexOf('|');
+ const item=enlarge(text,at,'markdown',new Set(names),spaces);
+ if(!item)return;
+ const change=require('../../src/reforge/core.cjs').rewrite(text,at,at,'markdown',item);
+ assert(change);
+ const result=text.slice(0,change.from)+change.parts[0]+text.slice(change.to);
+ return result.slice(0,item.b)+'|'+result.slice(item.b);
+}
+test('sizing on exit matches a whole trigger only inside the exiting pair',()=>{
+ const f='\\frac{x}{y}';
+ assert.equal(sizeAt('$[('+f+'|)]^2$'),'$[\\left('+f+'\\right)|]^2$');
+ assert.equal(sizeAt('$( '+f+' |)$',undefined,true),'$\\left( '+f+' \\right)|$');
+ assert.equal(sizeAt('$[\\sum_{i=1}^{n} x_i|]$'),'$\\left[\\sum_{i=1}^{n} x_i\\right]|$');
+ assert.equal(sizeAt('$('+f+'|)^{2}$'),'$\\left('+f+'\\right)|^{2}$');
+ assert.equal(sizeAt('$(\\sqrt[3]{x}|)$',['\\sqrt'],true),'$\\left( \\sqrt[3]{x} \\right)|$');
+ for(const name of require('../../package.json').contributes.configuration.properties['ultraSnips.bracketEnlargement.triggers'].default){
+  const term=name==='\\frac'?f:name+'_{S} x';
+  assert.equal(sizeAt('$('+term+'|)$',[name]),'$\\left('+term+'\\right)|$');
+ }
+ assert.equal(sizeAt('$(\\begin{matrix}'+f+' & x\\end{matrix}|)$'),undefined);
+ for(const input of ['$(x|)+'+f+'$','$'+f+'+(y|)$','$\\left('+f+'|\\right)$',
+  '$\\big('+f+'|\\big)$','$\\sqrt['+f+'|]{x}$','$(\\iint x|)$','$(\\integer|)$',
+  '$(x+|)$','$('+f+'|+y)$','$(\\foo{'+f+'}|)$','$(\\text{sum}|)$',
+  '$('+f+'|]$','\x60$('+f+'|)$\x60','\\renewcommand{\\frac}{} $('+f+'|)$'])
+  assert.equal(sizeAt(input),undefined,input);
+});
+
+test('menu wraps exact math, validates the composed result, and preserves selections',()=>{
+ const {view,filter}=require('../../src/reforge/navigation.cjs');
+ const menu=(marked,query)=>{
+  const text=marked.replace(/[|«»]/g,''),lang='markdown';
+  const anchor=marked.indexOf('«')<0?marked.indexOf('|'):marked.indexOf('«');
+  const active=marked.indexOf('»')<0?anchor:marked.indexOf('»')-1;
+  const items=choices(text,anchor,active,lang);
+  if(!items.length)return;
+  const result=filter(view({text,anchor,active,items,lang},''),query)[0]?.result;
+  if(!result)return;
+  const last=result.trace.at(-1);
+  return last.text.slice(0,last.active)+'|'+last.text.slice(last.active);
+ };
+ assert.equal(menu('$a|+b=c$','box'),'$\\boxed{a+b=c}|$');
+ assert.equal(menu('$$\n  x|=y\n$$','box'),'$$\n  \\boxed{x=y}|\n$$');
+ assert.equal(menu('$«a+b»=c$','ubr'),'$\\underbrace{a+b}_{|}=c$');
+ assert.equal(menu('$a+«b»=c$','obr'),'$a+\\overbrace{b}^{|}=c$');
+ assert.equal(menu('$«a+b»=c$','can'),'$\\cancel{a+b}|=c$');
+ assert.equal(menu('$\\boxed{a+b=c}|$','unbox'),'$a+b=c|$');
+ assert.equal(menu('$\\boxed{x}^2|$','unbox'),undefined);
+ assert.equal(menu('$\\fr«ac{x}»{y}$','box'),undefined);
+ assert.equal(menu('$\\sqrt[«3»]{x}$','box'),'$\\sqrt[\\boxed{3}|]{x}$');
+ assert.equal(menu('$\\left[x+y\\right]|_i$','size'),'$[x+y]|_i$');
+ for(const sample of ['$\\unknown{a}|$','$$\na| &= b \\\\\nc &= d\n$$','$$\\begin{matrix}x| & y\\end{matrix}$$'])
+  assert.equal(menu(sample,'box'),undefined);
+});

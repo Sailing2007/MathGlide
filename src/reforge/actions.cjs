@@ -1,7 +1,7 @@
 'use strict';
 const {layoutAt,position}=require('./layout.cjs');
 const old=require('./transforms.cjs');
-const {read,domain}=require('./read.cjs');
+const {binders,read,domain}=require('./read.cjs');
 const routes=require('./routes.cjs');
 const {scanContext}=require('./context.cjs');
 const roles={num:'分子',den:'分母',top:'上项',bottom:'下项',radicand:'根号内'};
@@ -45,7 +45,7 @@ function decorate(text,t,item){
 function stops(t,text,p){
  const field=t.fields.findLast(f=>f.from<=p&&p<=f.to);
  if(!field)return {};
- const safe=x=>!x.opaque&&!/^(begin|sum|prod|int|lim|cdot|times|le|ge)$/.test(x.kind);
+ const safe=x=>!x.opaque&&!binders.has(x.kind)&&!/^(begin|cdot|times|le|ge)$/.test(x.kind);
  const prev=field.items.findLast(x=>x.to<=p),next=field.items.find(x=>x.to>p);
  const between=(a,b)=>/^[ \t\r\n]*[+-]?[ \t\r\n]*$/.test(text.slice(a,b));
  const out={};
@@ -61,7 +61,10 @@ function stops(t,text,p){
   }else if(between(p,next.from)&&(!prev||between(prev.to,next.from))&&
     !(next.kind==='letter'&&/\d/.test(text[next.from])&&/\d/.test(text[next.to]||'')))out.forward=next.to;
  }
- if(prev&&safe(prev)&&between(prev.to,p))out.reverse=prev.to===p?prev.from:prev.to;
+ if(prev&&safe(prev)&&between(prev.to,p)){
+  const body=prev.kind==='pair'&&prev.args[0];
+  out.reverse=prev.to!==p?prev.to:body?.after===p?body.to:prev.from;
+ }
  if(t.to>p&&/^\s+$/.test(text.slice(p,t.to)))out.forward=t.to;
  return out;
 }
@@ -121,6 +124,7 @@ function choices(text,anchor,active,lang='markdown',back){
   if(!out.some(x=>x.key==='l')&&forward>active)out.push(move('l','到下一个结构位置',forward));
 
  }
+ if(source===text)out.push(...require('./wrappers.cjs').wrappers(text,t,anchor,active));
  return out.map(x=>decorate(text,t,x));
 }
 function move(key,title,p){return {key,title,a:p,b:p,kind:'移动'};}
@@ -172,18 +176,20 @@ function jump(s,key,cycle=false){
    // A recognized inner expression can already exit multiple completed
    // layers. Do not stop it one brace early just to match a sub-template.
    const native=key==='l'?items.some(item=>item.key==='l'):read(text,active,lang);
-   for(const arg of native?[]:context.macros.slice(0,8)){
+   for(const arg of context.macros.slice(0,8)){
+    // The generic reader sees integral limits as ordinary scripts. A
+    // matching integral route also knows the integrand and differential.
     if(arg.closed&&/^(?:[dtc]?frac|sqrt|binom|boldsymbol|vec)$/.test(arg.name))
-     spans.push([arg.inner_start,arg.inner_end]);
+     spans.push([arg.inner_start,arg.inner_end,!!native]);
    }
-   for(const [from,to] of spans){
+   for(const [from,to,integralsOnly] of spans){
     const body=text.slice(from,to),start=from+body.length-body.trimStart().length;
     const value=body.trimStart().replace(/[\r\n]+\s*$/,'');
     // A coefficient such as \mu_{0} is outside the integral's fields.
     const coefficient=/^(?:\\[A-Za-z]+|[A-Za-z0-9]+)(?:[_^]\{[A-Za-z0-9]+\}){0,2}[ \t]*(?=\\o?i{1,3}nt_)/.exec(value);
     for(const skip of coefficient?[0,coefficient[0].length]:[0]){
      const source=value.slice(skip),at=active-start-skip;
-     if(at<0||at>source.length)continue;
+     if(at<0||at>source.length||integralsOnly&&!/^\\o?i{1,3}nt_/.test(source))continue;
      const dest=routes.target(s.routes,source.trimEnd(),at,key==='l')??
       routes.target(s.routes,source.replace(/ +$/,' '),at,key==='l');
      if(dest!==undefined)return move(key,'模板参数',start+skip+dest);

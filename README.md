@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.10** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.11** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -140,6 +140,10 @@ After reopening a file or pressing Esc to end a snippet, you can keep filling th
 ## Edit an existing formula
 
 Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a larger edit, press **Ctrl+J**. Use **Right** to widen the range, **Left** to step back and **Space** to combine actions. **Enter** applies the preview. **Esc** cancels it.
+
+Type `ubr` in the preview and press **Enter**. The selection becomes `\underbrace{a+b}_{}` with the cursor in the empty label. Type `n`, then **Tab** to continue. Use `obr` for an overbrace, `box` for a box or `can` for a cancellation mark (requires the `cancel` package in LaTeX). With no selection these actions wrap the whole recognized equation, stopping at row or column boundaries. Use `unbox` or `uncancel` to remove an outer box or cancellation mark from the equation.
+
+Search for `size` to toggle sizing for parentheses or square brackets. To turn `(\frac{x}{y})` into `\left(\frac{x}{y}\right)` as you **Tab** out, enable `ultraSnips.bracketEnlargement.enabled` (off by default, requires the built-in library and Tab out). Only the pair you leave changes. Set `triggers` to recognized command names and `insertSpaces` to add inner spaces.
 
 | Action | Keys |
 | --- | --- |

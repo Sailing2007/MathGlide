@@ -30,6 +30,12 @@ function create(ctx,status,refresh,slash){
    state.grids=new Set(options.get('matrixShortcuts.environments'));
   if(!custom&&options.get('tabOut.enabled'))
    state.closing=new Set(options.get('tabOut.closingSymbols'));
+  if(state.closing&&options.get('bracketEnlargement.enabled')){
+   const names=options.get('bracketEnlargement.triggers');
+   const triggers=new Set(Array.isArray(names)?names:[]);
+   const spaces=options.get('bracketEnlargement.insertSpaces');
+   state.enlarge=(text,at)=>require('./wrappers.cjs').enlarge(text,at,doc.languageId,triggers,spaces);
+  }
   state.ready=repo.get(doc,config).then(bundle=>{
    if(repo.isCurrent(bundle)){
     state.bundle=bundle;

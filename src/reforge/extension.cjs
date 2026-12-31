@@ -303,7 +303,14 @@ exports.activate=ctx=>{
      if(state.closing&&context.mathBounds?.closed&&at<context.mathBounds.inner_end&&
         !context.comment&&!context.codeBlock&&!context.inlineCode&&!context.mode.textEnv&&!context.mode.snippetlessEnv){
       const end=require('../core/features.ts').findTabOutTarget(source,at,context.mathBounds,state.closing,true);
-      if(end>at&&end<=context.mathBounds.inner_end)return moveTo(end);
+      if(end>at&&end<=context.mathBounds.inner_end){
+       const resize=end===at+1&&state.enlarge?.(source,at);
+       if(resize){
+        const apply=stage(v,'menu',undefined,resize,valid);
+        if(apply)return (await apply())==='applied';
+       }
+       return moveTo(end);
+      }
      }
     }
     return fallback();

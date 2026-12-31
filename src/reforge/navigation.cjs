@@ -2,7 +2,7 @@
 const {plan}=require('./plan.cjs');
 const {scope,preview,holes}=require('./actions.cjs');
 const last=r=>r.trace.at(-1).item;
-const order='rubjkdpolzaevhnmwits';
+const order='rubjkdpolzaevhnmwitscfgxyq';
 function view(s,path,mode='compact'){
  const current=path?plan(s,path):undefined;
  if(path&&!current)return;

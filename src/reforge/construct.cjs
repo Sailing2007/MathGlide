@@ -1,11 +1,11 @@
 'use strict';
 // R01, R04–07, R10–12. Source ranges authorize wrapping, not re-expansion.
 const {layoutAt}=require('./layout.cjs');
-const {read,domain}=require('./read.cjs');
+const {binders,read,domain}=require('./read.cjs');
 const {plan}=require('./notation.cjs');
 const patterns=new Map(['fr','rt'].map(name=>[name,plan('$'+name+'$',name.length+1).parts]));
 function address(text,tree,lo,hi,op){
- if(tree.layout||tree.atoms.some(a=>a.opaque||/^(begin|sum|prod|int|lim|le|ge|pm)$/.test(a.kind)))return;
+ if(tree.layout||tree.atoms.some(a=>a.opaque||binders.has(a.kind)||/^(begin|le|ge|pm)$/.test(a.kind)))return;
  const field=tree.fields.findLast(f=>f.from<=lo&&hi<=f.to);
  if(!field||!['formula','num','den','radicand','top','bottom','body'].includes(field.role))return;
  // A command may not select half a control word, a bare script or half a pair.

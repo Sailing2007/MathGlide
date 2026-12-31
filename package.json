@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -830,11 +830,10 @@
         },
         "ultraSnips.bracketEnlargement.enabled": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "scope": "resource",
           "order": 60,
-          "markdownDescription": "%ultraSnips.bracketEnlargement.enabledHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.bracketEnlargement.enabledHelp%"
         },
         "ultraSnips.bracketEnlargement.triggers": {
           "type": "array",
@@ -844,6 +843,11 @@
           "default": [
             "\\sum",
             "\\int",
+            "\\iint",
+            "\\iiint",
+            "\\oint",
+            "\\oiint",
+            "\\oiiint",
             "\\frac",
             "\\prod",
             "\\bigcup",
@@ -851,16 +855,14 @@
           ],
           "scope": "resource",
           "order": 61,
-          "markdownDescription": "%ultraSnips.bracketEnlargement.triggersHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.bracketEnlargement.triggersHelp%"
         },
         "ultraSnips.bracketEnlargement.insertSpaces": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "scope": "resource",
           "order": 62,
-          "markdownDescription": "%ultraSnips.bracketEnlargement.insertSpacesHelp%",
-          "deprecationMessage": "%ultraSnips.retired%"
+          "markdownDescription": "%ultraSnips.bracketEnlargement.insertSpacesHelp%"
         },
         "ultraSnips.debug": {
           "type": "string",

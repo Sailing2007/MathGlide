@@ -214,7 +214,15 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
    }
    try{
     if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range,{keepWhitespace:!!change.keepWhitespace,undoStopBefore:true,undoStopAfter:true});
-    else if(!change.target&&(parts.includes(null)||anchor!==active)){
+    else if(op==='menu'&&change.target&&change.target[0]===change.target[1]&&
+            change.target[0]>=from&&change.target[0]<=from+insert.length){
+     // Submit literal TeX and the exit together. An interior cursor may
+     // otherwise stay at its old offset inside the replacement.
+     const split=change.target[0]-from;
+     const snippet=new v.SnippetString().appendText(insert.slice(0,split))
+      .appendTabstop(0).appendText(insert.slice(split));
+     ok=await editor.insertSnippet(snippet,range,{keepWhitespace:true,undoStopBefore:true,undoStopAfter:true});
+    }else if(!change.target&&(parts.includes(null)||anchor!==active)){
      const snippet=new v.SnippetString();
      for(const part of parts)part===null?snippet.appendTabstop():snippet.appendText(part);
      snippet.appendTabstop(0);

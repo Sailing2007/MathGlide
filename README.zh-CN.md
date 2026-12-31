@@ -17,7 +17,7 @@
 
 在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
 
-本页介绍 `main` 分支的 **2.10** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+本页介绍 `main` 分支的 **2.11** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
 
 ## 写出第一句话
 
@@ -140,6 +140,10 @@ oint   S   Bvv**dvec   S
 ## 修改已有公式
 
 在 `$a+b=c$` 中选中 `a+b`，按 **Ctrl+R**，得到 `$\sqrt{a+b}=c$`。需要组合多步操作时，按 **Ctrl+J** 打开预览。按 **→** 扩大范围，**←** 退回，**空格** 继续组合，**Enter** 一次提交，**Esc** 取消。
+
+在预览中输入 `ubr`，按 **Enter**，选中的 `a+b` 变成 `\underbrace{a+b}_{}`，光标落在空标注里。输入 `n` 后按 **Tab** 即可继续。用 `obr` 在上方标注，`box` 加框，`can` 划消（LaTeX 需加载 `cancel` 宏包）。未选中时，这些操作作用于可识别的整条公式，不跨行列分隔符。用 `unbox` 或 `uncancel` 拆掉整式外层的框或划消。
+
+输入 `size` 可切换当前圆括号或方括号的大小。若希望 **Tab** 退出 `(\frac{x}{y})` 时直接得到 `\left(\frac{x}{y}\right)`，开启 `ultraSnips.bracketEnlargement.enabled`（默认关闭，需内置词库与 Tab 跳出）。每次只处理退出的这一层。`triggers` 指定可识别的完整命令，`insertSpaces` 控制是否补内侧空格。
 
 | 操作 | 按键 |
 | --- | --- |
