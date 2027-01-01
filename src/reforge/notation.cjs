@@ -121,6 +121,14 @@ function plan(text,at,lang='markdown'){
   }
  }
  if(!/^[}\])$\n]/.test(text[at]||'')&&at!==b.inner_end&&!text.startsWith('\\right',at))return;
+ // Preserve the same digit boundary as an unexpanded ;mj0I. A complete
+ // named call above owns its arguments before a local script is considered.
+ const greek=/(\\[A-Za-z]+(?:\{\}| ?))j([A-Za-z]|\d+[A-Za-z]*)$/.exec(head);
+ if(greek&&head.at(-greek[0].length-1)!=='\\'){
+  const base=normalize(greek[1].trimEnd());
+  const value=base.startsWith(';')&&expand(base+'j'+greek[2]);
+  if(value&&domain(text,at,lang))return {from:at-greek[0].length,to:at,parts:[value]};
+ }
  if(/[+,]@/.test(head)){
   // Materialize a compact first term before resolving the explicit copies.
   const marker=head.search(/[+,]@/);

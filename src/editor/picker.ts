@@ -24,6 +24,7 @@ function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
 	if(code==="sr"||code==="cb"||code==="invs"){return ui("变量、下标、数字或完整结构后自动","Auto after a variable, index, number or complete structure");}
 	if(code==="nabla"){return ui("接 (、xx 或 ** 自动","Auto before (, xx or **");}
 	if(code==="xx"){return ui("nabla、粗体向量后或 vxxB 等自动","Auto after nabla, bold vectors or in vxxB");}
+	if(/^(?:a?(?:sin|cos|tan)h?|cot|sec|csc)$/.test(code)){return ui("接 ( 或空格自动","Auto before ( or space");}
 	if(/^[a-z]+$/.test(code)){return ui("接 ( 自动","Auto before (");}
 	return ui("自动","Auto");
 }

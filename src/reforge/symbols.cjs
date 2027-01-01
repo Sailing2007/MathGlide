@@ -6,7 +6,7 @@ const functions=new Set('sin cos tan asin acos atan sinh cosh tanh cot sec csc e
 const accents=new Set(Object.keys(postfix.accentsByCode));
 const punctuation=/^(?:;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->)$/;
 
-const tokens=new RegExp(String.raw`[A-Za-z]\d+|;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->|${Array.from(accents).join('|')}|sr|cb|invs|nabla(?=xx|\*\*|\()|xx|(?:${Array.from(functions).join('|')})(?=\()`,'g');
+const tokens=new RegExp(String.raw`[A-Za-z]\d+|;{1,2}[A-Za-z]|\*\*|!=|<=|>=|~=|=>|<->|->|${Array.from(accents).join('|')}|sr|cb|invs|nabla(?=xx|\*\*|\()|xx|(?:${Array.from(functions).join('|')})(?=[( ])`,'g');
 
 // Only static built-ins. No replacement function runs while typing.
 function compile(snippets){
@@ -71,7 +71,7 @@ function plan(text,lang,auto,candidates,frame,prior,end=candidates.at(-1)?.to){
    }else if(filling)value=value.trimEnd()+'{}';
    else if(/[\s_^]/.test(text[to]||''))value=value.trimEnd();
   }else if(functions.has(code)){
-   if(!boundary||text[to]!=='(')continue;
+   if(!boundary||text[to]!=='('&&!(text[to]===' '&&/^(?:a?(?:sin|cos|tan)h?|cot|sec|csc)$/.test(code)))continue;
    value=value.trimEnd();
   }else if(code==='nabla'){
    if(!boundary||text[to]!=='('&&!['xx','**'].includes(text.slice(to,to+2)))continue;
@@ -227,7 +227,7 @@ function watch(v,ctx,load,held){
      !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==end||
      doc.offsetAt(doc.lineAt(doc.lineCount-1).range.end)>250000)return;
   const text=doc.getText(),state=load(doc);
-  if(!next&&state.autoEntry&&/(?:mk|dm)$/.test(job.tail)&&
+  if(!next&&state.autoEntry&&!/[A-Za-z0-9_]/.test(text[end]||'')&&/(?:mk|dm)$/.test(job.tail)&&
      require('./library.cjs').proseTrigger(text,end)&&
      require('./context.cjs').scanContext(text,end,{language:doc.languageId==='latex'?'latex':'markdown'}).kind==='text'){
    const entry=state.expand(text,end,end,'write');
@@ -372,7 +372,7 @@ function watch(v,ctx,load,held){
   }
   if(job.submitting)return;
   if(!(/(?:mk|dm)$/.test(job.tail)&&load(doc).autoEntry)&&text!=='<>'&&!postfix.ending.test(job.tail)&&!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
-     !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|invs|xx[A-Z(]?|[a-z]{2}\()$/.test(job.tail))return;
+     !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|invs|xx[A-Z(]?|[a-z]{2}[( ])$/.test(job.tail))return;
   clearTimeout(timer);
   timer=setTimeout(()=>flush(),job.closers.some(c=>c.ch==='>')?8:110);
  }

@@ -79,9 +79,16 @@ function shorthand(head,frame,map=parameterLabels){
 function hint(text,at,b,state={},layout){
  if(!b||!b.closed||b.inner_start>at||b.inner_end<at||b.inner_end-b.inner_start>8192)return '';
  const source=text.slice(b.inner_start,b.inner_end),p=at-b.inner_start;
- if(state.modulePlan&&b.mode==='blockMath'&&!layout){
+ if(state.modulePlan&&!layout){
   const step=require('./modules.cjs').hint(source.slice(0,p),(code,i)=>guide(code,i,state.guides),state.modules);
-  if(step)return step;
+  if(step){
+   const code=state.nested?.(text,at);
+   if(step.includes('/')&&code){
+    const action=code==='script'?'下标':code==='call'||code==='postfix'?'本行短写':code;
+    return step.split(' · Tab ')[0]+' · Tab 先展开'+action;
+   }
+   return step;
+  }
  }
  if(state.auto&&source.includes('(')){
   const start=layout?.cell?layout.cell.lo-b.inner_start:0;

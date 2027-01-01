@@ -17,13 +17,13 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.16** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.17** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
 Open a Markdown file and type `Let ` with a trailing space.
 
-1. Type `mk` and press <kbd>Tab</kbd> to put the cursor between two dollar signs.
+1. Type `mk` at a word boundary. MathGlide puts the cursor between two dollar signs.
 2. Type `fr xjik2 rt yjj` and press <kbd>Tab</kbd>. Here `fr` takes two arguments. The second is itself a square root, `rt yjj`.
 3. Type `+z`, press <kbd>Right</kbd> to leave math and type a period.
 
@@ -35,7 +35,7 @@ Prefer to build a fraction as you go? Type `x`, press **Ctrl+/**, type `y+1` and
 
 Press **Tab** after the last term of display math to move past the closing `$$`, even on the next line. Inside brackets or `\boxed{…}`, press **Tab** to leave the current pair first. For example, pressing **Tab** just after `x` in `\left(x\,\right)` skips the spacing command and the closing delimiter. In Markdown math, typing `x<[y]` removes the editor’s automatic `>` and keeps existing comparisons intact.
 
-Enable `ultraSnips.autoMathEntry` to enter math automatically. Type `mk` at a text boundary or `dm` on an empty line and wait for the delimiters to appear. By default both require **Tab**. Press **Shift+Tab** just after the closing delimiter to return to the formula.
+At a text boundary, `mk` opens inline math automatically. On a blank line, `dm` opens display math. Disable `ultraSnips.autoMathEntry` to require **Tab**. Press **Shift+Tab** just after the closing delimiter to return to the formula.
 
 ### From a fraction back to prose
 
@@ -86,7 +86,7 @@ Type `F=q(E+vxxB)`, `E=-nabla(V)` or `xdot+xddot` without Tab. After a single le
 
 ### One argument per line
 
-On an empty line in display math, type `sum`. Press **Tab** to open the snippet or **Enter** to fill arguments on separate lines. Follow the active argument in the status bar. The blank line below omits the upper limit. Press **Tab** after the last line.
+In inline or display math, type `sum`. Press **Tab** to open the snippet or **Enter** to fill arguments on separate lines. Follow the active argument in the status bar. The blank line below omits the upper limit. Press **Tab** after the last line.
 
 ```latex
 sum
@@ -107,6 +107,20 @@ ujd
 ```
 
 Press **Tab** to create two aligned rows starting with `u_{d}`. Undo once to recover the original lines. A nested `fr` on its own line takes the next two lines as numerator and denominator. With compact input enabled, supported built-ins show an **Enter** hint in the status bar.
+
+Try `fr`, **Enter**, `x`, **Tab** after an equals sign. The cursor lands in the denominator. Continue with `rt`, **Tab**, `y`, **Tab** for `\frac{x}{\sqrt{y}}`. You can edit an earlier line before committing. Later arguments are included. In a numerator, **Tab** steps over a closing parenthesis or square bracket before advancing.
+
+**The current line gets the first Tab.** Type `fr`, **Enter**, `xji`, **Tab**. Only `xji` expands to `x_{i}`. Continue the numerator with `+y`, then press **Enter** for another line or **Tab** to open the fraction at the denominator.
+
+Type `A sin kx+B cos kx` for a wave function. A space after `sin` or `cos` adds the backslash and leaves `kx` intact. After `\sigma`, type ` js` and press **Tab** for `\sigma_{s}`.
+
+### Markdown tables
+
+Tables work without a separate extension. On a blank line, `table` and **Tab** give you three columns and two data rows. For a custom size, type `table1x2` and press **Tab**. Fill both headers, then the two data cells. When you return, **Tab** and **Shift+Tab** skip the separator row and align columns. **Tab** in the last cell appends a row. Math inside a cell retains its own shortcuts.
+
+Press **Ctrl+Alt+J** in a text cell to format the table, insert or move columns, or change alignment. To convert CSV or TSV, select whole lines including the header and press the same shortcut. Use rectangular data with no multiline fields.
+
+Right-click and choose **MathGlide · Markdown Table** or search the Command Palette for **MathGlide Table**. **Format All Tables** skips code blocks and can be undone in one step. To keep manual spacing, choose **Next Cell without Formatting** or **Previous Cell without Formatting**, or disable `ultraSnips.table.formatOnTab`.
 
 ### Writing nested expressions
 
@@ -207,11 +221,11 @@ Select a complete math expression and press **Ctrl+Alt+J**, then **Shift+U** for
 
 Type `ubr` in the preview and press **Enter**. The selection becomes `\underbrace{a+b}_{}` with the cursor in the empty label. Type `n`, then **Tab** to continue. Use `obr` for an overbrace, `box` for a box or `can` for a cancellation mark (requires the `cancel` package in LaTeX). With no selection these actions wrap the whole recognized equation, stopping at row or column boundaries. Use `unbox` or `uncancel` to remove an outer box or cancellation mark from the equation.
 
-Search for `size` to toggle sizing for parentheses or square brackets. To turn `(\frac{x}{y})` into `\left(\frac{x}{y}\right)` as you **Tab** out, enable `ultraSnips.bracketEnlargement.enabled` (off by default, requires the built-in library and Tab out). Only the pair you leave changes. Set `triggers` to recognized command names and `insertSpaces` to add inner spaces.
+Search for `size` to toggle sizing for parentheses or square brackets. MathGlide turns `(\frac{x}{y})` into `\left(\frac{x}{y}\right)` as you **Tab** out. To disable this, turn off `ultraSnips.bracketEnlargement.enabled` (requires the built-in library and Tab out). Only the pair you leave changes. Set `triggers` to recognized command names and `insertSpaces` to add inner spaces.
 
 | Action | Keys |
 | --- | --- |
-| Start inline or display math | **Ctrl+M** or `mk` + **Tab**, `dm` + **Tab** on a blank line |
+| Start inline or display math | **Ctrl+M** or `mk`, `dm` on a blank line |
 | Advance through a formula or leave inline math at its end | **Ctrl+L** |
 | Find the next empty argument | **Ctrl+O** |
 | Move in reverse | Add **Shift** to either movement |

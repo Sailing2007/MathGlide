@@ -71,6 +71,7 @@ function stops(t,text,p){
 // Arrowing out of a placeholder can end VS Code's native snippet session.
 // Only resume at a verified argument end, never in arbitrary braces.
 function resumeField(text,at,lang,cell){
+ const original=at;
  if(!/^[)\]]*}/.test(text.slice(at,at+16)))return false;
  if(cell){
   if(at<cell.lo||at>=cell.end||!domain(text,at,lang))return false;
@@ -92,6 +93,8 @@ function resumeField(text,at,lang,cell){
    return {};
   }
   if(field.role!=='body'||field.owner.to!==p+1)break;
+  if(p===at&&/[)\]]/.test(text[p])&&tree.fields.some(f=>f.from<=field.owner.from&&f.to>=p+1&&f.owner))
+   return {direct:move('l','退出括号',original+1)};
  }
  return false;
 }

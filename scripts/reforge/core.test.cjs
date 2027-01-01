@@ -943,6 +943,9 @@ test('Greek factors keep trailing variables outside numeric indices',()=>{
    const line='$'+lhs+raw+'|$';
    assert.equal(apply(line,'tab',lang),'$'+lhs+'\\frac{\\mu_{0}I}{2\\pi r}$');
   }
+  for(const raw of [';mj0I','\\mu{}j0I','\\mu j0I'])
+   assert.equal(apply('$\\frac{'+raw+'|}{}$','tab',lang),'$\\frac{\\mu_{0}I}{}$');
+  assert.equal(apply('$fr x ;sjs|$','tab',lang),'$\\frac{x}{\\sigma_{s}}$');
   assert.equal(apply('$fr xj0I y12|$','tab',lang),'$\\frac{x_{0}I}{y_{12}}$');
   assert.equal(apply('$fr xj{0I} y12|$','tab',lang),'$\\frac{x_{0I}}{y_{12}}$');
   assert.equal(apply('$fr ;mj{0I} 2;pr|$','tab',lang),'$\\frac{\\mu_{0I}}{2\\pi r}$');
@@ -1282,6 +1285,13 @@ test('newlines delimit arguments and only an explicit empty limit can disappear'
   const at=text.indexOf('ujd')+3;
   assert.deepEqual(prepare(text,at,at,lang,'tab')?.parts,['u_{d}']);
  }
+ for(const newline of ['\n','\r\n']){
+  const source='$$'+newline+'chain2 a b c'+newline+'$$';
+  const at=source.lastIndexOf('c')+1;
+  const layout=(name,args)=>name+':'+args.join(',');
+  assert.deepEqual(plan(source,at,'markdown',layout)?.parts,['chain2:a,b,c']);
+  assert.equal(plan(source,at-2,'markdown',layout),undefined);
+ }
  assert.equal(render(['sum','k','','ajk']),'\\sum_{k} a_{k}');
  assert.equal(apply('$sum k {} ajk|$','tab'),'$\\sum_{k} a_{k}$');
  assert.equal(render(['sum','','','x + y']),'\\sum x + y');
@@ -1301,4 +1311,70 @@ test('reverse entry requires the exact outside boundary of closed math',()=>{
  const {reenter}=require('../../src/reforge/actions.cjs');
  for(const [text,end] of [['若 $n$',4],['\\(x\\)',3],['$$\nx\n$$',4],['\\[x\\]',3],['若 $n$ ',undefined],['\x60$x$\x60',undefined],['$x',undefined],['$x$。',undefined]])
   assert.equal(reenter(text,text.length,'markdown'),end,text);
+});
+
+test('line input preserves the prefix, unfinished siblings and edits to earlier arguments',()=>{
+ const {plan,hint}=require('../../src/reforge/modules.cjs');
+ const {guide}=require('../../src/reforge/status.cjs');
+ for(const lang of ['markdown','quarto','latex'])for(const fence of ['$','$$']){
+  const prefix=fence+'\\frac{1}{3} ';
+  const t=prefix+'fr\r\nsum\r\ni'+fence;
+  const p=plan(t,t.length-fence.length,lang);
+  assert.equal(p.from,prefix.length);
+  assert.deepEqual(p.missing,[['sum',1],['sum',2],['fr',1]]);
+  assert.equal(p.parts.map(x=>x??'!').join(''),'\\frac{\\sum_{i}^{!} !}{!}');
+  const source=prefix+'fr\nx+z\ny'+fence;
+  const q=plan(source,source.indexOf('+'),lang);
+  assert.equal(q.parts.join(''),'\\frac{x+z}{y}');
+  assert.equal(q.target[0],prefix.length+q.parts[0].length);
+  assert.match(hint('a=fr\nsum\ni\n',guide),/fr.*上限/);
+ }
+ for(const text of ['$\\text{fr\nx}$','$\\fr\nx$','$prefr\nx$','$fr\nx\nb\nc$','$fr\nx\n(unclosed$','$fr\nx\n$ and $y$']){
+  const i=text.lastIndexOf('$');
+  assert.equal(plan(text,i,'markdown'),undefined,text);
+ }
+});
+
+test('a field-local Tab never consumes other lines, even with unfinished arguments',()=>{
+ const {plan}=require('../../src/reforge/modules.cjs');
+ for(const row of ['xji','a+ujd','\\sigma js','rt','fr','sum','fr x y']){
+  for(const suffix of ['','\ny']){
+   const {doc,editor,v}=setup();
+   const prefix='$$\na=fr\n',at=prefix.length+row.length;
+   doc.text=prefix+row+suffix+'\n$$';
+   editor.selection={anchor:at,active:at};
+   let found;
+   const library={modulePlan:(t,i)=>plan(t,i,'markdown'),expand:()=>undefined,prepareFields:c=>{found=c;}};
+   stage(v,'tab',undefined,undefined,undefined,library);
+   assert.equal(found?.from,prefix.length,row+suffix);
+   assert.equal(found.to,at);
+  }
+ }
+});
+
+test('table movement skips the separator and formatting preserves escaped content',()=>{
+ const {at,step,format,records}=require('../../src/reforge/table.cjs');
+ const text='| 甲 | B |\r\n| :--- | ---: |\r\n| x\\|y | \x60a|b\x60 |';
+ const compact='A|B\n:-|:-:\n1|二';
+ assert.match(format(at(compact,0,'markdown'),'format').parts[0],/:--- .*:---:/);
+ const t=at(text,text.indexOf('B'),'markdown');
+ const x=text.indexOf('y')+1;
+ assert.equal(step(t,false).move,x);
+ assert.equal(step(at(text,x,'quarto'),true).move,text.indexOf('B')+1);
+ const add=step(at(text,text.indexOf('b')+2,'markdown'),false);
+ assert.equal(add.parts[0],'\r\n|  |  |');
+ const swap=format(t,'prev');
+ assert.equal(swap.parts[0].slice(0,swap.target[0]),'|     B');
+ assert.match(swap.parts[0],/a\|b.*x\\\|y/);
+ assert.equal(format(t,'after').parts[0].split('\r\n')[1].split('|').length,5);
+ for(const bad of ['x | y\nx | y','| a | b |\n| --- | --- |\n| x |','~~~\n'+text+'\n~~~']){
+  assert.equal(at(bad,bad.indexOf('|')+1,'markdown'),undefined);
+ }
+ for(const data of ['a,b\n1,"2,3"','a\tb\n1\t2|3']){
+  const out=format(records(data,0,data.length,'markdown'),'format');
+  assert.match(out.parts[0],/2(?:,|\\\|)3/);
+ }
+ for(const data of ['a,b\n1','a,b\n"x,y','a,b','a,b\nx,y,z']){
+  assert.equal(records(data,0,data.length,'markdown'),undefined);
+ }
 });

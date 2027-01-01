@@ -14,6 +14,7 @@ exports.activate=ctx=>{
   void v.commands.executeCommand('setContext','ultraSnips.reforge.denominator',visible);
  });
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.cancelFraction',fraction.reset));
+ require('./table.cjs').register(v,ctx,load,status);
  const api=require('./menu.cjs').activate(ctx,status,fraction.reset,load);
  let fast=false,override;
  function syncSlash(editor){
@@ -21,11 +22,11 @@ exports.activate=ctx=>{
   if(fast!==next){fast=next;void v.commands.executeCommand("setContext","ultraSnips.reforge.fast",fast);}
  }
  let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,gridEnd=false,cache,tabScope=false;
- let outside=false,visual=false,guideTimer,contentTimer;
+ let tableActive=false,outside=false,visual=false,guideTimer,contentTimer;
  function scope(){
   clearTimeout(contentTimer);
   const e=v.window.activeTextEditor;
-  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,grid=false,help='',bounds,spacingText,edge=false,returnable=false;
+  let table=false,gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,grid=false,help='',bounds,spacingText,edge=false,returnable=false;
   if(cache?.editor!==e){status.clear();clearScan();syncSlash(e);}
   if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
      e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
@@ -49,6 +50,8 @@ exports.activate=ctx=>{
      // A cursor move and Tab can reach the workbench before setContext
      // returns from the extension host. Keep only Tab armed across the
      // closing delimiter and the initial selection of a formula line.
+     if(canInsert&&!state.custom&&config.snippets.enabled&&d.languageId!=='latex'&&d.lineAt(p.line).text.includes('|'))
+      table=!!require('./table.cjs').at(text,at,d.languageId,c);
      if(canInsert&&state.closing){
       returnable=reenter(text,at,d.languageId)!==undefined;
       const before=text[at-1]==='$'?at-1:text.slice(at-2,at)==='\\)'?at-2:-1;
@@ -58,14 +61,15 @@ exports.activate=ctx=>{
      canExpand=canInsert&&config.snippets.enabled&&(proseTrigger(text,at,state.line)||
       text[at-1]==='$'&&text[at]==='$'&&text[at-2]!=='$'&&text[at+1]!=='$');
      if(config.parameterHints!=='off'&&!state.custom){
-      if(returnable)help='Shift+Tab 返回公式';
+      if(table)help='表格 · Tab 下一格 · Shift+Tab 上一格 · Ctrl+Alt+J 编辑列';
+      else if(returnable)help='Shift+Tab 返回公式';
       else if(canExpand&&!state.autoEntry&&/(?:mk|dm)$/.test(text.slice(at-2,at)))
        help=text[at-1]==='k'?'mk · Tab 行内公式':'dm · Tab 独立公式';
      }
      if(next&&config.snippets.enabled&&!state.custom){
       // Prime before the final key so a fast iint + Tab cannot skip the
       // template while VS Code is still updating the keybinding context.
-      canNest=text[at-1]==='{'&&text.startsWith('}{',at)||symbols.waiting(e)||
+      canNest=state.closing?.has(text[at])&&/[)\]]/.test(text[at])||text[at-1]==='{'&&text.startsWith('}{',at)||symbols.waiting(e)||
        /(?:[a-zA-Z]{2}|;|(?:^|[^A-Za-z0-9_\\])[fr])$/.test(text.slice(Math.max(0,at-2),at))||
        text.slice(Math.max(0,at-9),at)==='\\frac{}{}'||
        !!state.nested?.(text,at);
@@ -97,6 +101,10 @@ exports.activate=ctx=>{
     const menuKey='Ctrl+Alt+J';
     if(hints)help=field||(legend?(direct?'选区 · ':menuKey+' → ')+legend:'');
    }
+  }
+  if(tableActive!==table){
+   tableActive=table;
+   void v.commands.executeCommand('setContext','ultraSnips.reforge.table',table);
   }
   if(outside!==returnable){
    outside=returnable;
@@ -135,6 +143,8 @@ exports.activate=ctx=>{
      text[at-2]!=='\\'&&text[at+1]!=='$')return 'math';
   return 'prose';
  }
+ ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.tableStep',back=>
+  require('./table.cjs').run(v,back===true)??v.commands.executeCommand(back?'outdent':'tab')));
  ctx.subscriptions.push(v.commands.registerCommand('ultraSnips.reforge.inputContext',()=>{
   scope();
   if(cache?.context)return cache.context;
@@ -255,6 +265,17 @@ exports.activate=ctx=>{
     if(!editor.selection.isEmpty||!state.nested)return fallback();
     const text=editor.document.getText(),at=editor.document.offsetAt(editor.selection.active);
     const code=state.nested(text,at);
+    if((!code||state.auto?.has(code))&&state.closing?.has(text[at])&&/[)\]]/.test(text[at])){
+     const leavePair=()=>{
+      if(id!==request||editor!==v.window.activeTextEditor||!editor.selection.isEmpty)return false;
+      const doc=editor.document,p=doc.offsetAt(editor.selection.active),source=doc.getText();
+      if(source[p]!==text[at]||!require('./read.cjs').domain(source,p,doc.languageId))return false;
+      const dest=doc.positionAt(p+1);
+      editor.selection=new v.Selection(dest,dest);
+      return true;
+     };
+     return symbols.flush(leavePair)??leavePair();
+    }
     if(code==='script'){
      const p=require('./notation.cjs').plan(text,at,editor.document.languageId);
      if(p&&!p.parts.includes(null))scriptEnd=p.from+p.parts.join('').length;

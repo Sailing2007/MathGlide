@@ -52,6 +52,7 @@ function create(ctx,status,refresh,slash){
      state.nested=(text,at)=>{
       if(state.auto&&require('./postfix.cjs').ending.test(text.slice(Math.max(0,at-5),at)))return 'postfix';
       const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}[1-9]?(?:x[1-9])?|af[1-9]|vv|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
+      if(/\\[A-Za-z]+(?:\{\}| ?)j(?:[A-Za-z]|\d+[A-Za-z]*)$/.test(text.slice(Math.max(0,at-64),at)))return 'script';
       if(code&&!names.has(code)&&require('./notation.cjs').indexed(code))return 'script';
       if(code&&(names.has(code)||shape(code)||code==='fr'||code==='rt'))return code;
       const line=text.slice(Math.max(0,at-512),at).split(/[\n&{(\[]/).at(-1);
@@ -68,7 +69,7 @@ function create(ctx,status,refresh,slash){
   state.resetFields=()=>{parent=undefined;};
   state.fieldHint=(text,from,to)=>{
    const match=locate(parent,text,from,to);
-   if(!match||from===to&&match.cut===match.insert.length)return '';
+   if(!match||match.current===match.tabstops.length-1)return '';
    return match.tabstops[match.current].hint||'';
   };
   state.prepareFields=(change,text,nested)=>{
@@ -76,7 +77,9 @@ function create(ctx,status,refresh,slash){
    if(custom){change.snippet=toVscodeSnippet(change.template);return;}
    const child=change.template??fields(change.parts);
    const code=text.slice(change.from,change.to);
-   if(state.guides?.has(code)||['fr','rt','sum','int'].includes(code)){
+   if(change.missing){
+    for(const [i,[name,index]] of change.missing.entries())child.tabstops[i].hint=guide(name,index,state.guides);
+   }else if(state.guides?.has(code)||['fr','rt','sum','int'].includes(code)){
     child.tabstops=child.tabstops.map(s=>({...s,hint:guide(code,s.index[0],state.guides)}));
    }
    const carried=nested&&join(parent,child,text,change.from,change.to);
@@ -119,6 +122,7 @@ function create(ctx,status,refresh,slash){
    const math=c.mathBounds?.closed&&!c.mode.textEnv&&!c.mode.snippetlessEnv;
    if(c.inlineCode||c.codeBlock||c.comment||(!math&&(c.kind!=='text'||!proseTrigger(text,end,state.line))))return;
    if(math&&start<c.mathBounds.inner_start)return;
+   if(math&&!custom&&/\\(?:arc)?(?:sin|cos|tan|cot|sec|csc)h?[ \t]+k[A-Za-z]+$/.test(text.slice(Math.max(0,end-80),end)))return;
    const floor=math?c.mathBounds.inner_start:0;
    try{
     const parsed=math?formulaInput(repo.templates,text,c,config,false,start===end?undefined:start,undefined,true):undefined;
@@ -196,7 +200,7 @@ function create(ctx,status,refresh,slash){
  for(const [name,command] of Object.entries(aliases))register(name,()=>v.commands.executeCommand('ultraSnips.reforge.'+command));
  for(const {command} of ctx.extension.packageJSON.contributes.commands){
   const name=command.slice('ultraSnips.'.length);
-  if(name.startsWith('reforge.')||name in aliases||['matrixCell','matrixNewline','matrixExit','find','reloadSnippets','openSettings','toggleEnabled'].includes(name))continue;
+  if(name.startsWith('reforge.')||name.startsWith('table.')||name in aliases||['matrixCell','matrixNewline','matrixExit','find','reloadSnippets','openSettings','toggleEnabled'].includes(name))continue;
   register(name,()=>v.window.showInformationMessage(v.env.language.startsWith('zh')?
    'MathGlide 2 已停用该命令。请在命令面板搜索 MathGlide。':
    'This command was retired in MathGlide 2. Search the Command Palette for MathGlide.'));

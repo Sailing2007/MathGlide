@@ -16,12 +16,18 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
  const [anchor,active]=[editor.selection.anchor,editor.selection.active].map(p=>doc.offsetAt(p));
  const plan=(source,end)=>{
   if(op==='tab'&&item)return item(source,end,languageId);
-  if(anchor===end&&(op==='tab'||op==='write')){
-   const module=library?.modulePlan?.(source,end);
-   if(module)return module;
-  }
+  // A line is still an ordinary math editor. Resolve its local shorthand
+  // first. Never take a match that spans the preceding argument boundary.
+  const group=!nested&&anchor===end&&(op==='tab'||op==='write')&&library?.modulePlan?.(source,end);
   const basic=wrapper?{...wrapper}:prepare(source,anchor,end,languageId,op,ticket?.editor===editor&&ticket.doc===doc&&ticket.version===version&&ticket.at===end);
-  return basic&&library?.resolve?library.resolve(basic,source,anchor,end,op):basic;
+  const local=basic&&library?.resolve?library.resolve(basic,source,anchor,end,op):basic;
+  if(!group)return local;
+  const line=source.lastIndexOf('\n',end-1)+1;
+  if(line<=group.from)return group;
+  const entry=local??library.expand(source,anchor,end,op);
+  if(entry&&entry.from>=line&&entry.from<end&&entry.to===end&&
+     (entry.template||entry.parts.includes(null)||entry.parts.join('')!==source.slice(entry.from,end)))return entry;
+  return group;
  };
  const change=op==='menu'?rewrite(text,anchor,active,languageId,item):
   (library?.custom?undefined:plan(text,active))??library?.expand(text,anchor,active,op);
@@ -218,7 +224,7 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
    }
    try{
     if(change.snippet)ok=await editor.insertSnippet(new v.SnippetString(change.snippet),range,{keepWhitespace:!!change.keepWhitespace,undoStopBefore:true,undoStopAfter:true});
-    else if(op==='menu'&&change.target&&change.target[0]===change.target[1]&&
+    else if(change.target&&change.target[0]===change.target[1]&&
             change.target[0]>=from&&change.target[0]<=from+insert.length){
      // Submit literal TeX and the exit together. An interior cursor may
      // otherwise stay at its old offset inside the replacement.
@@ -252,7 +258,9 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
    const replaced=Math.min(anchor,active)<=from&&Math.max(anchor,active)>=to&&
     Math.min(a,b)===Math.min(anchor,active)&&Math.max(a,b)===map(Math.max(anchor,active))&&
     (a<b)===(anchor<active);
-   if(!mapped&&!replaced)return 'changed';
+   // Formatting can preserve the exact pre-edit offset in a wider row.
+   const unchangedTable=op==='table'&&a===anchor&&b===active;
+   if(!mapped&&!replaced&&!unchangedTable)return 'changed';
    editor.selection=new v.Selection(doc.positionAt(start),doc.positionAt(end));
    return 'applied';
   }

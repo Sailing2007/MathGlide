@@ -1,7 +1,7 @@
 const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
 const firstTab=mode==='first-tab'||mode==='first-tab-vim';
-const vim=['vim','combined','modules-vim','natural-vim','derive-vim','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
+const vim=['vim','combined','bridge-vim','modules-vim','natural-vim','derive-vim','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cmd=v.commands.executeCommand;
 async function connect(){
@@ -94,7 +94,7 @@ exports.run=async()=>{
    if(vim&&name!=='normal'){
     await cmd('vscode-neovim.lua','vim.cmd.startinsert()');await wait(200);
     e.selection=new v.Selection(pos,pos);await wait(130);
-    assert.equal(state(e),start);
+    assert.equal(state(e),start.replace(marker,'|'));
    }
    if(name==='ime'){
     await send('Input.imeSetComposition',{text:'shu',selectionStart:3,selectionEnd:3});
@@ -122,7 +122,8 @@ exports.run=async()=>{
     }else if(typeof token==='number')await wait(token);
     else {
      if(typeof token==='object'){
-      if(token.batch)await e.edit(b=>b.insert(e.selection.active,token.batch));
+      if(token.table)await cmd('ultraSnips.table.'+token.table);
+      else if(token.batch)await e.edit(b=>b.insert(e.selection.active,token.batch));
       else if(token.preedit)await send('Input.imeSetComposition',{text:token.preedit,selectionStart:token.preedit.length,selectionEnd:token.preedit.length});
       else await send('Input.insertText',{text:token.text});
      }else await key(send,token);
@@ -144,6 +145,80 @@ exports.run=async()=>{
    rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
   }
+  if(mode==='tables'){
+   assert(!v.extensions.getExtension('takumii.markdowntable'));
+   const table='| A | B |\n| --- | --- |\n| x | y |\n';
+   const start=table.replace('x','x▏');
+   const choose=n=>['ctrl:alt:j',360,...Array(n).fill('ArrowDown'),'Enter',200];
+   await trial('plain-table','|',[...'table','Tab','A','Tab','B','Tab','C','Tab','x'],
+    '| A | B | C |\n| --- | --- | --- |\n| x| |  |  |\n|  |  |  |\n');
+   await trial('right',start,[...choose(1),'z'],'| A   |     | B   |\n| --- | --- | --- |\n| x   | z|    | y   |\n');
+   await trial('left',start,[...choose(2),'z'],'|     | A   | B   |\n| --- | --- | --- |\n| z|    | x   | y   |\n');
+   await trial('move-right',start,choose(3),'| B   | A   |\n| --- | --- |\n| y   | x|   |\n');
+   await trial('move-left',table.replace('y','y▏'),choose(3),'| B   | A   |\n| --- | --- |\n| y|   | x   |\n');
+   await trial('center',start,choose(5),'|   A   | B   |\n| :---: | --- |\n|   x|   | y   |\n');
+   await trial('align-left',start,choose(4),'| A    | B   |\n| :--- | --- |\n| x|    | y   |\n');
+   await trial('align-right',start,choose(6),'|    A | B   |\n| ---: | --- |\n|    x| | y   |\n');
+   await trial('tab-separated','A\tB\nx\ty|',['cmd:a',200,...choose(0)],'| A|   | B   |\n| --- | --- |\n| x   | y   |');
+   const wide='| A   | B   |\n| --- | --- |\n| x   | y   |\n';
+   const fenced='~~~\n'+table+'~~~\n';
+   await trial('all','▏\n'+table+'\n'+fenced+'\n'+table,[{table:'formatAll'}],'|\n'+wide+'\n'+fenced+'\n'+wide);
+   await trial('undo-all','▏\n'+table+'\n'+table,[{table:'formatAll'},220,'cmd:z'],'|\n'+table+'\n'+table);
+   await trial('fast-table',table.replace('B','B▏'),['Tab','1','Tab','2','Tab','3'],
+    '| A   | B   |\n| --- | --- |\n| x1  | y2  |\n| 3|    |     |\n',50);
+   await trial('plain-next',start,[{table:'nextCellWithoutFormat'}],table.replace('y','y|'));
+   await trial('plain-back',start,[{table:'previousCellWithoutFormat'}],table.replace('B','B|'));
+   await trial('command-csv','a,b\n1,2|',['cmd:a',180,{table:'fromCSV'}],'| a|   | b   |\n| --- | --- |\n| 1   | 2   |');
+   await trial('cancel',start,['ctrl:alt:j',350,'Escape'],table.replace('x','x|'));
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));return;
+  }
+  if(['bridge','bridge-vim'].includes(mode)){
+   const block=x=>'$$\n'+x+'\n$$';
+   const prefix='\\sum_{i} (\\sigma_{i}-\\sigma_{m})^{2}=\\frac{1}{3} ';
+   const body='(\\sigma_{j}-\\sigma_{i})^{2}',sum='\\sum_{i<j} '+body;
+   for(const shell of [x=>'$'+x+'$',block]){
+    const kind=shell('x')[1]==='$'?'block':'inline';
+    await trial(kind+'-sum',shell(prefix+'|'),[...'sum','Enter',{hint:'下限'},...'i<j','Enter',{hint:'上限'},'Enter',{hint:'求和项'},{text:body},'Tab'],shell(prefix+sum+'|'));
+    await trial(kind+'-partial',shell('y=|'),[...'fr','Enter','x','Tab',{hint:'分母'},'y','Tab','+','z'],shell('y=\\frac{x}{y}+z|'));
+   }
+   await trial('partial-sum',block('|'),[...'sum','Enter','i','Tab',{hint:'上限'},'n','Tab',{hint:'求和项'},'x','Tab','+','z'],block('\\sum_{i}^{n} x+z|'));
+   await trial('partial-child',block('|'),[...'fr','Enter',...'fr','Enter','a','Tab','b','Tab','c','Tab','+','z'],block('\\frac{\\frac{a}{b}}{c}+z|'));
+   await trial('partial-snip',block('|'),[...'fr','Enter','x','Tab',...'rt','Tab','y','Tab','+','z'],block('\\frac{x}{\\sqrt{y}}+z|'));
+   await trial('row-script',block('|'),[...'fr','Enter',...'xji',{hint:'先展开下标'},'Tab',{hint:'分子'},'+','z'],block('fr\nx_{i}+z|'));
+   await trial('row-continue',block('|'),[...'fr','Enter',...'xji','Tab','Tab','b','Tab','+','z'],block('\\frac{x_{i}}{b}+z|'));
+   await trial('row-script-undo',block('fr\nxji|'),['Tab',200,'cmd:z'],block('fr\nxji|'));
+   await trial('row-greek',block('fr\n\\sigma js|'),['Tab'],block('fr\n\\sigma_{s}|'));
+   await trial('row-script-revisit',block('fr\nx+ujd|\ny'),['Tab'],block('fr\nx+u_{d}|\ny'));
+   await trial('row-script-nested',block('fr\nsum\ni\n\najk|'),['Tab',{hint:'求和项'},'Enter','b','Tab'],block('\\frac{\\sum_{i} a_{k}}{b}|'));
+   await trial('row-snip',block('fr\n|'),[...'rt','Tab','x','Tab','+','y','Enter','G','Tab'],block('\\frac{\\sqrt{x}+y}{G}|'));
+   await trial('early-edit',block('q=fr\nx|\ny'),[{hint:'分子'},'+','a','Tab'],block('q=\\frac{x+a}{y}|'));
+   await trial('undo-lines',block('q=fr\nx|'),['Tab',200,'cmd:z'],block('q=fr\nx|'));
+   await trial('greek-script',block('u_{d,lim}=\\frac{\\sigma js|}{}'),['Tab'],block('u_{d,lim}=\\frac{\\sigma_{s}|}{}'));
+   for(const pace of [30,75]){
+    await trial('js-'+pace,'$|$',[...'fr','Tab',...';s',210,...'js','Tab','G','Tab','+','z'],'$\\frac{\\sigma_{s}}{G}+z|$',pace);
+    await trial('pair-'+pace,'$|$',[...'fr','Tab','(','x','Tab','+','y','Tab','b','Tab','+','z'],'$\\frac{(x)+y}{b}+z|$',pace);
+    await trial('nested-pair-'+pace,'$|$',[...'fr','Tab','(','[','x','Tab','Tab','+','y','Tab','b','Tab'],'$\\frac{([x])+y}{b}|$',pace);
+    await trial('wave-'+pace,'$|$',[...'w(x)=A sin kx+B cos kx',240,'Tab','.'],'$w(x)=A \\sin kx+B \\cos kx$.|',pace);
+   }
+   await trial('wave-native','$w(x)=A \\sin kx+B \\cos kx|$',['Tab','.'],'$w(x)=A \\sin kx+B \\cos kx$.|');
+   await trial('wave-undo','$|$',[...'sin ',230,'cmd:z'],'$sin |$');
+   await trial('word','$|$',[...'design x+basin y+cosine x'],'$design x+basin y+cosine x|$');
+   await trial('text','$\\text{|}$',[...'sin x'],'$\\text{sin x|}$');
+   await trial('js-fast','$|$',[...'fr','Tab',...';sjs','Tab','G','Tab','+','z'],'$\\frac{\\sigma_{s}}{G}+z|$',45);
+   await trial('entry-word','|draft',[...'mk',220],'mk|draft');
+   await trial('mk-default','若|',[...'mk',210,'x','Tab',{text:'成立'}],'若 $x$ 成立|');
+   await trial('dm-default','|',[...'dm',210,'x'],block('x|'));
+   const table='| A | B |\n| --- | --- |\n| x | y |\n';
+   await trial('table','|',[...'table1x2','Tab','A','Tab','B','Tab','x','Tab','y','Tab'],table+'|');
+   await trial('table-resume',table.replace('B','B▏'),['Tab'],'| A   | B   |\n| --- | --- |\n| x|   | y   |\n');
+   await trial('table-back',table.replace('x','x▏'),['shift:Tab'],'| A   | B|   |\n| --- | --- |\n| x   | y   |\n');
+   await trial('table-add',table.replace('y','y▏'),['Tab','z'],'| A   | B   |\n| --- | --- |\n| x   | y   |\n| z|    |     |\n');
+   await trial('table-math',table.replace('x','$x▏$'),['Tab','!'],table.replace('x','$x$!|'));
+   if(!vim)await trial('table-import','A,B\nx,y|',['cmd:a',180,'ctrl:alt:j',360,'Enter'],'| A|   | B   |\n| --- | --- |\n| x   | y   |');
+   if(!vim)await trial('table-undo',table.replace('x','x▏'),['ctrl:alt:j',360,'Enter',250,'cmd:z'],table.replace('x','x|'));
+   await trial('table-format',table.replace('x','x▏'),['ctrl:alt:j',360,'Enter'],'| A   | B   |\n| --- | --- |\n| x|   | y   |\n');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));return;
+  }
   if(mode==='modules'||mode==='modules-vim'){
    const display=x=>'$$\n'+x+'\n$$';
    const aligned=(lhs,a,b)=>display('\\begin{aligned}\n'+lhs+' &= '+a+' \\\\\n&= '+b+'\n\\end{aligned}');
@@ -160,7 +235,7 @@ exports.run=async()=>{
     await trial('live-'+pace,block,[...'chain2','Tab',...'ujd','Tab','a','Tab','b','Tab'],aligned('u_{d}','a','b').replace('aligned}\n$$','aligned}|\n$$$$'),pace);
    }
    await trial('limits',block,[...'sum i {}',{hint:'求和项'},' ','x','Tab'],display('\\sum_{i} x|'));
-   await trial('limit-k',block,[...'sum','Enter','k','Enter','Enter',...'ajk','Tab'],display('\\sum_{k} a_{k}|'));
+   await trial('limit-k',block,[...'sum','Enter','k','Enter','Enter',...'ajk','Tab','Tab'],display('\\sum_{k} a_{k}|'));
    await trial('limit-k-cell',aligned('X','|','b'),[...'sum k {} ajk','Tab'],aligned('X','\\sum_{k} a_{k}|','b'));
    await trial('limit-after-equals','$X=|$',[...'sum i {} x','Tab'],'$X=\\sum_{i} x|$');
    await trial('limit-cell',aligned('X','|','b'),[...'sum i {} x','Tab'],aligned('X','\\sum_{i} x|','b'));
@@ -177,7 +252,7 @@ exports.run=async()=>{
    await trial('matrix-lines',block,[...'mat2','Enter','a','Enter','b','Enter',{hint:'第 2 行 第 1 列'},'c','Enter','d','Tab'],display('\\begin{bmatrix}\na & b \\\\\nc & d\n\\end{bmatrix}|'));
    await trial('omit-lower',block,[...'sum','Enter','Enter','n','Enter','x','Tab'],display('\\sum^{n} x|'));
    await trial('nested-chain',block,[...'chain2','Enter',...'ujd','Enter',...'sum','Enter','i','Enter','Enter',{hint:'求和项'},'x','Enter',{hint:'第 2 行右侧'},'y','Tab'],aligned('u_{d}','\\sum_{i} x','y').replace('aligned}\n$$','aligned}|\n$$$$'));
-   await trial('paren-fraction','$\\frac{(|)}{a}$',[...';s',190,'Tab','+','x'],'$\\frac{(\\sigma )}{a+x|}$');
+   await trial('paren-fraction','$\\frac{(|)}{a}$',[...';s',190,'Tab','+','x'],'$\\frac{(\\sigma )+x|}{a}$');
    await trial('paren-aligned',aligned('F','(|)','b'),[...';s',230,'Tab','+','x'],aligned('F','(\\sigma )+x|','b'));
    await trial('paren-resume','$sum i {} (|)$',[...';s'],'$sum i {} (\\sigma{}|)$');
    await trial('paren-return','$sum i {} (|)$',[...';s',220,'ArrowRight','Tab'],'$\\sum_{i} (\\sigma)|$');
@@ -188,7 +263,9 @@ exports.run=async()=>{
    await trial('lines-quarto',block,[...'sum','Enter','i','Enter','Enter','x','Tab'],display('\\sum_{i} x|'),50,'qmd');
    await trial('back-display',display('x')+'|',[{hint:'Shift+Tab 返回公式'},'shift:Tab','+','y'],display('x+y|'));
    await trial('back-latex','\\(x\\)|',['shift:Tab','+','y'],'\\(x+y|\\)',55,'tex');
-   await trial('default-mk','若|',[...'mk',{hint:'Tab 行内公式'}],'若mk|');
+   await v.workspace.getConfiguration('ultraSnips').update('autoMathEntry',false,v.ConfigurationTarget.Global);
+   await wait(200);
+   await trial('disabled-mk','若|',[...'mk',{hint:'Tab 行内公式'}],'若mk|');
    await v.workspace.getConfiguration('ultraSnips').update('autoMathEntry',true,v.ConfigurationTarget.Global);
    await wait(260);
    await trial('entry','若|',[...'mk',220,...'x','Tab',{text:'可知'}],'若 $x$ 可知|');
@@ -358,7 +435,9 @@ exports.run=async()=>{
     await wait(200);
    };
    const frac='\\frac{x}{y}',plain='('+frac+')',tall='\\left('+frac+'\\right)';
-   await trial('default','$('+frac+'|)$',['Tab','+','z'],'$'+plain+'+z|$');
+   await trial('default-enlarge','$('+frac+'|)$',['Tab','+','z'],'$'+tall+'+z|$');
+   await set('enabled',false);
+   await trial('disabled','$('+frac+'|)$',['Tab','+','z'],'$'+plain+'+z|$');
    await trial('box','$a|+b=c$',[...menu('box'),'+','d'],'$\\boxed{a+b=c}+d|$');
    await trial('unbox','$\\boxed{a+b=c}|$',menu('unbox'),'$a+b=c|$');
    await trial('boxed-undo','$x=y|$',[...menu('box'),'cmd:z'],'$x=y|$');
@@ -447,7 +526,7 @@ exports.run=async()=>{
    await label('sq',/Manual|手动/);
    await label('sq(x)',/Auto|自动/);
    await label('oint',/Manual|手动/);
-   await label('mk',/Manual|手动/);
+   await label('mk',/Auto|自动/);
    for(const code of ['.up','.u2','.un','.ud','.uc'])await label(code,/Auto|自动/);
    await v.workspace.getConfiguration('ultraSnips').update('autoSymbols',false,v.ConfigurationTarget.Global);
    await label('fr',/Manual|手动/);
@@ -711,7 +790,7 @@ exports.run=async()=>{
    await trial('join-parens',math('|'),[...'fr','Tab','(',...'rt','Tab','y','Tab','b','Tab'],math('\\frac{(\\sqrt{y})}{b}|'));
    await trial('split-trigger',math('(|)'),[...'sin(;',220,'m',')','+','z'],math('(\\sin(\\mu )+z|)'));
    await trial('nested-undo',math('|'),[...'fr','Tab','(',...'rt','Tab',150,'cmd:z'],fraction('(rt|)'));
-   await trial('nested-stay',math('|'),[...'fr','Tab','(',...'rt','Tab','y','ArrowRight','+','z','Tab','b','Tab'],math('\\frac{(\\sqrt{y}+z)}{b}|'));
+   await trial('nested-stay',math('|'),[...'fr','Tab','(',...'rt','Tab','y','ArrowRight','+','z','Tab','Tab','b','Tab'],math('\\frac{(\\sqrt{y}+z)}{b}|'));
    await trial('inside',math('(|)'),[...';m**Bvv'],math('(\\mu \\cdot \\boldsymbol{B}|)'));
    await trial('inside-call',math('(|)'),[...'fr x y','Tab'],math('(\\frac{x}{y}|)'));
    await trial('inside-field-call',math('|'),[...'fr','Tab','(',...'fr x y','Tab',')','Tab','b','Tab'],math('\\frac{(\\frac{x}{y})}{b}|'));

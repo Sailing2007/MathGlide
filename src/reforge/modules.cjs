@@ -44,11 +44,19 @@ function spec(code,templates){
  const n=Number(m[2]);
  return {code,count:m[1]==='chain'?n+1:['gather','af'].includes(m[1])?n:2*n};
 }
-function lines(head,templates){
- if(!head.includes('\n')||head.length>4096)return;
- const rows=head.trimStart().split(/\r?\n/).map(s=>s.trim());
- if(rows.length<2||rows.length>96||!spec(rows[0],templates))return;
- return rows;
+// Prefer the outermost unfinished module. A later module name is a
+// child, even when the caret is back in an earlier argument.
+function header(head,templates){
+ if(head.length>8192)return;
+ for(const m of head.matchAll(/(?:^|[\s=+,(])([A-Za-z][A-Za-z0-9]{1,32})[ \t]*(?=\r?\n|$)/g)){
+  const code=m[1];
+  if(spec(code,templates))return m.index+m[0].indexOf(code);
+ }
+}
+function lines(input){
+ if(input.length>4096||!input.includes('\n'))return;
+ const rows=input.split(/\r?\n/).map(s=>s.trim());
+ if(rows.length<=96)return rows;
 }
 function path(rows,templates){
  const stack=[];
@@ -64,12 +72,14 @@ function path(rows,templates){
  return stack;
 }
 function hint(head,guide,templates){
- const codeOnly=head.trimStart();
+ const start=header(head,templates);
+ if(start===undefined)return '';
+ const codeOnly=head.slice(start);
  if(codeOnly&&!/\s/.test(codeOnly)&&spec(codeOnly,templates)){
   const label=guide(codeOnly,0);
   if(label)return label+' · Tab 填参 · Enter 逐行';
  }
- const rows=lines(head,templates);
+ const rows=lines(codeOnly);
  if(!rows)return '';
  const stack=path(rows.slice(0,-1),templates);
  const item=stack?.at(-1);
@@ -79,7 +89,7 @@ function hint(head,guide,templates){
  const label=role?code+' 【'+role+'】':guide(code,index);
  const final=index===count-1&&stack.slice(0,-1).every(x=>x.index===x.count);
  const step=final?'Tab 展开':
-  /^(sum|int)$/.test(code)&&index<2?'Enter 下一项，留空省略':'Enter 下一项';
+  /^(sum|int)$/.test(code)&&index<2?'Enter 下一项，留空省略 · Tab 补齐':'Enter 下一项 · Tab 补齐';
  return stack.slice(0,-1).map(x=>x.code+' › ').join('')+label+' · '+(index+1)+'/'+count+' · '+step;
 }
 function literal(row){
@@ -98,7 +108,7 @@ function literal(row){
  if(s.includes(';')||!read('$'+s+'$',1))return;
  return s;
 }
-function render(rows,layout,templates){
+function render(rows,layout,templates,missing){
  let i=0;
  function take(depth){
   if(depth>10||i>=rows.length)return;
@@ -108,6 +118,11 @@ function render(rows,layout,templates){
   for(let j=0;j<item.count;j++){
    if((row==='sum'||row==='int')&&j<2&&['','{}'].includes(rows[i])){
     i++;args.push('');continue;
+   }
+   if(i===rows.length&&missing){
+    missing.push([row,j]);
+    args.push('\u0000');
+    continue;
    }
    const value=take(depth+1);
    if(!value)return;
@@ -149,15 +164,39 @@ function limits(head){
  if(value)return {value,length:m[0].length-m[0].indexOf(m[1])};
 }
 function plan(text,at,lang,layout,templates){
- const inputTail=text.slice(Math.max(0,at-4096),at);
- if(!/(?:^|[\s$])(?:[A-Za-z][A-Za-z0-9]{1,32}[ \t]*\r?\n|chain[1-9] )/.test(inputTail))return;
+ const tail=text.slice(Math.max(0,at-4096),at);
+ if(!/(?:^|[\s$=+,(])(?:[A-Za-z][A-Za-z0-9]{1,32}[ \t]*\r?\n|chain[1-9] )/.test(tail))return;
  const b=domain(text,at,lang);
- if(!b||b.layout||at>b.to||text.slice(at,b.to).trim())return;
- const head=text.slice(b.from,at),input=head.trimStart();
- if(input.length>4096||!['$$','\\['].includes(text.slice(b.from-2,b.from)))return;
- const rows=lines(head,templates)??(/^chain[1-9] /.test(input)&&!input.includes('\n')?separate(input):undefined);
- if(!rows)return;
- const value=render(rows,layout,templates);
- if(value)return {from:at-input.length,to:at,parts:[value]};
+ if(!b||b.layout||at>b.to)return;
+ const source=text.slice(b.from,b.to),pos=at-b.from;
+ const inline=!['$$','\\['].includes(text.slice(b.from-2,b.from));
+ const start=header(source,templates);
+ if(start===undefined){
+  const input=source.slice(0,pos).trimStart();
+  if(inline||!/^chain[1-9] /.test(input)||input.includes('\n')||source.slice(pos).trim()||input.length>4096)return;
+  const args=separate(input);
+  const value=args&&render(args,layout,templates);
+  if(value)return {from:at-input.length,to:at,parts:[value]};
+  return;
+ }
+ if(start>=pos||source.includes('\u0000'))return;
+ const end=Math.max(pos,source.trimEnd().length);
+ const input=source.slice(start,end),rows=lines(input);
+ if(!rows||pos<start+rows[0].length+1)return;
+ if(inline&&rows.some(row=>{const item=spec(row,templates);return item&&!item.form&&!item.template;}))return;
+ // A fresh line awaiting input differs from an empty, completed limit.
+ if(!rows.at(-1))rows.pop();
+ const missing=[];
+ const value=render(rows,layout,templates,missing);
+ if(!value)return;
+ const from=b.from+start,to=b.from+end;
+ if(!missing.length){
+  const exit=from+value.length;
+  return {from,to,parts:[value],...(at===to?{}:{target:[exit,exit]})};
+ }
+ // Never interpret user content as VS Code snippet syntax.
+ const parts=value.split('\u0000').flatMap((part,i)=>i?[null,part]:[part]);
+ if(parts.length!==2*missing.length+1)return;
+ return {from,to,parts,missing};
 }
 module.exports={compile,fill,limits,plan,hint,render};

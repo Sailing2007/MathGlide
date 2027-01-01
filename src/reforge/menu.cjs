@@ -129,6 +129,13 @@ function create(v,bar,beforeInvoke,load){
  async function invoke(key,direct){
   beforeInvoke?.();
   if(menu)return 'busy';
+  if(!key&&!direct){
+   const doc=v.window.activeTextEditor?.document,state=doc&&load?.(doc);
+   if(state?.config.enabled&&!state.custom&&state.config.snippets.enabled){
+    const table=require('./table.cjs').run(v);
+    if(table)return table;
+   }
+  }
   const s=snapshot(key,direct);
   if(!s)return 'unsupported';
   const item=direct??(key?jump(s,key,false):await show(s));
