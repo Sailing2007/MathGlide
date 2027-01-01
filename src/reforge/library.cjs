@@ -26,6 +26,7 @@ function create(ctx,status,refresh,slash){
   const state=active={doc,config,custom};
   if(!config.enabled||!config.snippets.enabled)return state;
   const options=v.workspace.getConfiguration('ultraSnips',doc);
+  state.autoEntry=!custom&&options.get('autoMathEntry',false);
   if(!custom&&options.get('matrixShortcuts.enabled'))
    state.grids=new Set(options.get('matrixShortcuts.environments'));
   if(!custom&&options.get('tabOut.enabled'))
@@ -42,6 +43,7 @@ function create(ctx,status,refresh,slash){
     if(!custom){
      if(config.autoSymbols)state.auto=require('./symbols.cjs').compile(bundle.snippets);
      state.guides=guides(bundle.snippets);
+     if(config.snippets.compactInput)state.modules=require('./modules.cjs').compile(bundle.snippets);
      state.routes=require('./routes.cjs').compile(bundle.snippets);
      const lines=bundle.snippets.filter(s=>s.options.mode.text);
      state.line=before=>canMatchAnySnippetTrigger(lines,{before,automatic:false});
@@ -50,6 +52,7 @@ function create(ctx,status,refresh,slash){
      state.nested=(text,at)=>{
       if(state.auto&&require('./postfix.cjs').ending.test(text.slice(Math.max(0,at-5),at)))return 'postfix';
       const code=/(?:;{1,2}[a-zA-Z]|<->|[!<>=+*~-][>*=+-]|(?<![a-zA-Z0-9_\\])(?:[a-zA-Z]{3,}[1-9]?(?:x[1-9])?|af[1-9]|vv|xx|fr|rt))$/.exec(text.slice(Math.max(0,at-64),at))?.[0];
+      if(code&&!names.has(code)&&require('./notation.cjs').indexed(code))return 'script';
       if(code&&(names.has(code)||shape(code)||code==='fr'||code==='rt'))return code;
       const line=text.slice(Math.max(0,at-512),at).split(/[\n&{(\[]/).at(-1);
       if(/(?:^|[=+\-,]) *(?:fr|rt|sum|int|pm) \S/.test(line)||state.frame?.(line))return 'call';
@@ -90,6 +93,12 @@ function create(ctx,status,refresh,slash){
     if(active===state)refresh();
    };
   };
+  if(!custom&&config.snippets.compactInput)state.modulePlan=(text,at)=>require('./modules.cjs').plan(text,at,doc.languageId,(name,args)=>{
+   // Use the same built-in layout and tabstop order as name + Tab.
+   const raw='$$\n'+name+'\n$$',end=3+name.length;
+   const result=state.expand(raw,end,end,'tab');
+   if(result?.from===3)return require('./modules.cjs').fill(result.template,args);
+  },state.modules);
   state.resolve=(basic,source,anchor,end,op)=>{
    // The shared index grammar understands k0, oo and the running index.
    // Accept it only for the same call. Keep explicit fractions and holes.
@@ -174,7 +183,7 @@ function create(ctx,status,refresh,slash){
     ['rt','根号 / Square root','\\sqrt{□}','rt x']
    ])entries.push({label,description,preview,examples:[sample],group:'公式结构/分式与根式',terms:description,aliases:[]});
   }
-  showCatalog(entries,repo.templates,undefined,state.auto);
+  showCatalog(entries,repo.templates,undefined,state.auto,state.autoEntry);
  });
  register('reloadSnippets',()=>{repo.clear();invalidate();status.message('MathGlide · 词库缓存已清除');});
  register('openSettings',()=>v.commands.executeCommand('workbench.action.openSettings','@ext:zhengze.mathglide'));

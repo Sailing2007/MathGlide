@@ -16,6 +16,10 @@ function stage(v,op,ticket,item,valid=()=>true,library,spacing,nested=false,prep
  const [anchor,active]=[editor.selection.anchor,editor.selection.active].map(p=>doc.offsetAt(p));
  const plan=(source,end)=>{
   if(op==='tab'&&item)return item(source,end,languageId);
+  if(anchor===end&&(op==='tab'||op==='write')){
+   const module=library?.modulePlan?.(source,end);
+   if(module)return module;
+  }
   const basic=wrapper?{...wrapper}:prepare(source,anchor,end,languageId,op,ticket?.editor===editor&&ticket.doc===doc&&ticket.version===version&&ticket.at===end);
   return basic&&library?.resolve?library.resolve(basic,source,anchor,end,op):basic;
  };

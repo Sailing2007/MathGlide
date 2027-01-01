@@ -9,6 +9,10 @@ const forms=new Map(Object.entries({
  fr:['\\frac{','}{','}'],rt:['\\sqrt{','}'],sum:['\\sum_{','}^{','} ',''],
  int:['\\int_{','}^{','} ',''],pm:['\\begin{pmatrix} ',' & ',' \\\\ ',' & ',' \\end{pmatrix}']
 }));
+// k alone after j is the index letter, as in the shared script grammar.
+// When followed by an exponent it may instead introduce the power.
+const scriptPattern=/^([a-zA-Z])(?:j([a-jl-zA-Z0-9]+|k))?(?:k([a-zA-Z0-9]+))?$/;
+const indexed=s=>s?.[1]==='j'&&scriptPattern.test(s);
 function atom(s,argument=false){
  if(/[+=-]/.test(s)){
   const terms=s.split(/([+=-])/);
@@ -27,7 +31,7 @@ function atom(s,argument=false){
  if(!s||!/^[a-zA-Z0-9_+^=().'-]+$/.test(s))return;
  const power=/^([a-zA-Z])(sr|cb)$/.exec(s);
  if(power)return power[1]+(power[2]==='sr'?'^{2}':'^{3}');
- const scripted=/^([a-zA-Z])(?:j([a-jl-zA-Z0-9]+))?(?:k([a-zA-Z0-9]+))?$/.exec(s);
+ const scripted=scriptPattern.exec(s);
  if(scripted&&(scripted[2]||scripted[3])){
   const [,base,sub,power]=scripted;
   if(s.length>2&&!/^[jk]$/.test(base))
@@ -76,6 +80,18 @@ function plan(text,at,lang='markdown'){
  if(!b?.closed||at>b.inner_end||at<b.inner_start||b.inner_end-b.inner_start>8192||
     ctx.mode.textEnv||ctx.mode.snippetlessEnv||ctx.comment||ctx.inlineCode||ctx.codeBlock)return;
  const head=text.slice(b.inner_start,at);
+ if(head.includes('{}')&&/(?:sum|int) /.test(head)){
+  const limit=require('./modules.cjs').limits(head.split(/[\n&]/).at(-1));
+  if(limit&&(at===b.inner_end||/^[\s&}\])$\\]/.test(text[at]))&&domain(text,at,lang))
+   return {from:at-limit.length,to:at,parts:[limit.value]};
+ }
+ const script=/(?:^|[\n&=+\-,(])\s*([a-zA-Z]j[a-zA-Z0-9]+)$/.exec(head)?.[1];
+ if(indexed(script)&&/^[ \t]*(?:&|\\\\|\\end\b)/.test(text.slice(at,at+80))){
+  const cell=require('./layout.cjs').layoutAt(text,at,lang)?.cell;
+  const parts=parse(script);
+  if(cell?.end===at&&at-script.length>=cell.lo&&parts&&domain(text,at,lang))
+   return {from:at-script.length,to:at,parts};
+ }
  // Paused Greek symbols have a TeX control-word terminator. Keep original
  // offsets and normalize only the argument string, never the document.
  const tail=head.slice(-520).split(/[\n&]/).at(-1);
@@ -176,4 +192,4 @@ function complete(raw){
  }
  return values.join('=');
 }
-module.exports={plan,forms,complete,parse};
+module.exports={plan,forms,complete,parse,indexed};

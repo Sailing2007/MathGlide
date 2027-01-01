@@ -29,7 +29,7 @@ function triggerLabel(code:string,auto?:ReadonlyMap<string,string>){
 }
 
 type Choice = vscode.QuickPickItem & {path?:string;copy?:string;preview?:string;sample?:string;more?:boolean;fallback?:boolean};
-export function showCatalog(entries:Entry[],templates:Templates,preference?:(code:string)=>number,auto?:ReadonlyMap<string,string>) {
+export function showCatalog(entries:Entry[],templates:Templates,preference?:(code:string)=>number,auto?:ReadonlyMap<string,string>,autoEntry=false) {
 	const picker=vscode.window.createQuickPick<Choice>();
 	const index=usageCatalog(entries,templates.size>0);
 	const supports=(item:Entry)=>item.examples?.some(x=>x.includes(" "));
@@ -71,7 +71,8 @@ export function showCatalog(entries:Entry[],templates:Templates,preference?:(cod
 			for(const item of items){
 				const row=usageRow(item,term,filter,en);
 				if(item===exact){row.copy=input;row.sample=undefined;}
-				const trigger=triggerLabel(row.copy,auto);
+				const trigger=autoEntry&&row.copy==="mk"?ui("正文词界自动","Auto at a text boundary"):
+					autoEntry&&row.copy==="dm"?ui("空行自动","Auto on an empty line"):triggerLabel(row.copy,auto);
 				row.description=[trigger,row.description].filter(Boolean).join(" · ");
 				const buttons=row.sample?[{iconPath:new vscode.ThemeIcon("copy"),tooltip:ui("复制示例  ","Copy example  ")+row.sample}]:[];
 				choices.push({...row,label:row.copy,preview:item.preview,buttons,alwaysShow:true});

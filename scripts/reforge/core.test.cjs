@@ -162,7 +162,11 @@ test('long document keeps real source coordinates and global guards',()=>{
 });
 test('Neovim aliases match existing actions and never claim Normal or Visual',()=>{
  const bindings=require('../../package.json').contributes.keybindings;
- for(const letter of 'mjrol'){
+ assert(!bindings.some(b=>b.key==='ctrl+j'));
+ const menu=bindings.find(b=>b.key==='ctrl+alt+j');
+ assert.equal(menu.command,'ultraSnips.reforge.choose');
+ assert(menu.when.includes('(!neovim.init || neovim.mode == insert)'));
+ for(const letter of 'mrol'){
   const shortcut=bindings.find(b=>b.key==='ctrl+alt+'+letter);
   const base=bindings.find(b=>b.key==='ctrl+'+letter);
   assert.equal(shortcut.command,base.command);
@@ -1261,4 +1265,40 @@ test('continuation guide only offers targets the previous cell can supply',()=>{
  assert.doesNotMatch(guide('\\frac{x}{y}+\\frac{a}{b}'),/\.ud/);
  assert.equal(guide('x','v'),'');
  assert.equal(guide(''),'');
+});
+
+test('newlines delimit arguments and only an explicit empty limit can disappear',()=>{
+ const {render,hint,plan}=require('../../src/reforge/modules.cjs');
+ const {guide}=require('../../src/reforge/status.cjs');
+ const body='(\\sigma_{j}-\\sigma_{i})^{2}';
+ for(const lang of ['markdown','quarto','latex']){
+  for(const raw of ['sum i<j {} '+body,'sum\r\ni<j\r\n\r\n'+body,'sum\ni<j\n\n(;s_{j}-;s_{i})^{2}']){
+   const text='$$\n'+raw+'\n$$';
+   const at=text.length-3;
+   const p=raw.includes('\n')?plan(text,at,lang):prepare(text,at,at,lang,'tab');
+   assert.deepEqual(p,{from:3,to:text.length-3,parts:['\\sum_{i<j} '+body]});
+  }
+  const text='$$\n\\begin{aligned}\nujd &= a \\\\\n&= b\n\\end{aligned}\n$$';
+  const at=text.indexOf('ujd')+3;
+  assert.deepEqual(prepare(text,at,at,lang,'tab')?.parts,['u_{d}']);
+ }
+ assert.equal(render(['sum','k','','ajk']),'\\sum_{k} a_{k}');
+ assert.equal(apply('$sum k {} ajk|$','tab'),'$\\sum_{k} a_{k}$');
+ assert.equal(render(['sum','','','x + y']),'\\sum x + y');
+ assert.equal(render(['int','','1','fr','x','b']),'\\int^{1} \\frac{x}{b}');
+ assert.equal(render(['fr','sum','i','','x','a + b']),'\\frac{\\sum_{i} x}{a + b}');
+ assert.match(hint('fr\nsum\ni\n\n',guide),/求和项.*Enter/);
+ assert.match(hint('fr\nx\nsum\ni\n\n',guide),/求和项.*Tab/);
+ assert.match(hint('fr\nsum\ni\n\nx\n',guide),/分母/);
+ for(const rows of [['fr','','x'],['fr','x'],['sum','i','',''],['rt','x','y'],['sum','x&y','z','x'],['fr','a','\\end{aligned}'],['sum','i','n','x%'],['rt','(x']])
+  assert.equal(render(rows),undefined,rows.join(' '));
+ for(const text of ['\x60$sum i {} x$\x60','sum i {} x','$$\nfr\na\nb\nc\n$$','$$\n\\text{sum i {} x}\n$$']){
+  const i=text.lastIndexOf('x')+1||text.length-3;
+  assert.equal(plan(text,i,'markdown'),undefined,text);
+ }
+});
+test('reverse entry requires the exact outside boundary of closed math',()=>{
+ const {reenter}=require('../../src/reforge/actions.cjs');
+ for(const [text,end] of [['若 $n$',4],['\\(x\\)',3],['$$\nx\n$$',4],['\\[x\\]',3],['若 $n$ ',undefined],['\x60$x$\x60',undefined],['$x',undefined],['$x$。',undefined]])
+  assert.equal(reenter(text,text.length,'markdown'),end,text);
 });

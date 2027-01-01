@@ -53,7 +53,10 @@ function plan(text,lang,auto,candidates,frame,prior,end=candidates.at(-1)?.to){
   const start=calls.mathAt(text,lang,from,to,to);
   if(start===undefined)continue;
   const head=text.slice(Math.max(start,text.lastIndexOf('\n',from)+1,from-512),to);
-  if(/(?:^|[=(\[+,\-\s])(?:fr|rt|sum|int|pm) [^&{}]*$/.test(head)||frame?.(head))continue;
+  const filling=/(?:^|[=(\[+,\-\s])(?:fr|rt|sum|int|pm) [^&{}]*$/.test(head)||frame?.(head);
+  // Reopening a parenthesized argument loses the live compact job.
+  // Keep the new Greek symbol visible without adding a field separator.
+  if(filling&&(!code.startsWith(';')||!/[([][^)\]&]*$/.test(head)))continue;
   const prev=edits.at(-1)??prior,before=text.slice(Math.max(start,from-80),from);
   const boundary=prev?.to===from||!/[A-Za-z0-9_\\]$/.test(before);
   let value=auto.get(code);
@@ -65,7 +68,8 @@ function plan(text,lang,auto,candidates,frame,prior,end=candidates.at(-1)?.to){
    if(digits){
     value=value.trimEnd()+'_{'+digits[1]+'}';
     to+=digits[0].length;
-   }else if(/[\s_^]/.test(text[to]||''))value=value.trimEnd();
+   }else if(filling)value=value.trimEnd()+'{}';
+   else if(/[\s_^]/.test(text[to]||''))value=value.trimEnd();
   }else if(functions.has(code)){
    if(!boundary||text[to]!=='(')continue;
    value=value.trimEnd();
@@ -185,6 +189,10 @@ function watch(v,ctx,load,held){
    if(edits[0]?.from===job.start)edits[0].value=' '+edits[0].value;
    else edits.unshift({from:job.start,to:job.start,value:' '});
   }
+  return edits;
+ }
+ function angles(job,text){
+  const edits=[];
   // Markdown may have inserted <> in one change. Only remove a matching
   // closer we actually observed, never an existing comparison or tag.
   for(const [i,pair] of job.closers.slice().reverse().entries()){
@@ -219,26 +227,40 @@ function watch(v,ctx,load,held){
      !editor.selection.isEmpty||doc.offsetAt(editor.selection.active)!==end||
      doc.offsetAt(doc.lineAt(doc.lineCount-1).range.end)>250000)return;
   const text=doc.getText(),state=load(doc);
+  if(!next&&state.autoEntry&&/(?:mk|dm)$/.test(job.tail)&&
+     require('./library.cjs').proseTrigger(text,end)&&
+     require('./context.cjs').scanContext(text,end,{language:doc.languageId==='latex'?'latex':'markdown'}).kind==='text'){
+   const entry=state.expand(text,end,end,'write');
+   if(entry&&entry.to===end&&/^[ \t]*(?:mk|dm)$/.test(text.slice(entry.from,end))){
+    const commit=require('./transaction.cjs').stage(v,'write',undefined,undefined,()=>load(doc)===state,state);
+    return commit?.();
+   }
+  }
   const parsed=job.call&&state.auto?calls.scan(text,job.start,end):undefined;
-  if(parsed?.active&&!next){pending=job;return;}
+  // Resolve an observed Markdown pair before a line break can move
+  // its closer into another argument. Keep the uncommitted call intact.
+  const remove=state.auto?angles(job,text):[];
+  if(parsed?.active&&!next&&!remove.length){pending=job;return;}
   // An empty TeX group separates a live Greek control word from the
   // next letter without using an argument-separating space.
-  const partial=job.compact&&state.auto&&!next;
+  const partial=(job.compact||parsed?.active)&&state.auto&&!next;
   const greekEdits=[];
-  if(partial){
+  if(partial&&!parsed?.active){
    const input=text.slice(job.compact,end);
-   if(input.length<=512&&!/[&%$#]/.test(input)&&!greek.normalize(input).includes('\\')&&
+   if(input.length<=512&&!/[&%$#]/.test(input)&&
       calls.mathAt(text,doc.languageId,job.compact,end,end)!==undefined){
     for(const {code,to} of hits(text,job.compact,end)){
      if(!code.startsWith(';')||!state.auto.has(code)||text[to-code.length-1]===';')continue;
+     if(text[to-code.length-1]==='\\'||calls.mathAt(text,doc.languageId,to-code.length,to,to)===undefined)continue;
      greekEdits.push({from:to-code.length,to,value:state.auto.get(code).trimEnd()+'{}'});
     }
    }
-   if(!greekEdits.length){pending=job;return;}
+   if(!greekEdits.length&&!remove.length){pending=job;return;}
   }
   const whole=field&&compact(job,state,text);
   if(field&&!whole)return;
   const edits=partial?greekEdits:whole?withPrefix(job,state,text,whole):editsFor(job,state,text,parsed);
+  edits.push(...remove);
   if(!edits.length){
    const tail=text.slice(job.start,end);
    if(!next&&/(?:\.{1,2}[a-z]{0,3}|xx;?)$/.test(tail))pending=job;
@@ -349,10 +371,10 @@ function watch(v,ctx,load,held){
    job.submitting=false;
   }
   if(job.submitting)return;
-  if(text!=='<>'&&!postfix.ending.test(job.tail)&&!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
+  if(!(/(?:mk|dm)$/.test(job.tail)&&load(doc).autoEntry)&&text!=='<>'&&!postfix.ending.test(job.tail)&&!job.retry&&!job.prior&&!job.script&&!timer&&!Array.from(accents).some(code=>job.tail.endsWith(code))&&
      !(job.call&&text===')')&&!/(?:[A-Za-z]\d|;[a-zA-Z]|\*\*|!=|<=|>=|~=|=>|->|sr|cb|invs|xx[A-Z(]?|[a-z]{2}\()$/.test(job.tail))return;
   clearTimeout(timer);
-  timer=setTimeout(()=>flush(),110);
+  timer=setTimeout(()=>flush(),job.closers.some(c=>c.ch==='>')?8:110);
  }
  ctx.subscriptions.push(v.workspace.onDidChangeTextDocument(changed),
   v.window.onDidChangeActiveTextEditor(reset),v.workspace.onDidChangeConfiguration(e=>{
@@ -363,6 +385,11 @@ function watch(v,ctx,load,held){
    if(e.selections.length!==1||!e.selections[0].isEmpty)return reset();
    const doc=e.textEditor.document,at=doc.offsetAt(e.selections[0].active);
    if(at===pending.end)return;
+   // During a batched commit VS Code can deliver each unlabelled caret
+   // one character behind its edit. Keep only the observed angle pair.
+   // flush still requires the exact final caret, editor and version.
+   if(e.kind===undefined&&at===pending.end-1&&pending.version===doc.version&&
+      pending.closers.some(c=>c.ch==='>'))return;
    if(pending.submitting)return reset();
    if(at===pending.end+1){
     const closer=doc.getText(new v.Range(doc.positionAt(at-1),doc.positionAt(at)));

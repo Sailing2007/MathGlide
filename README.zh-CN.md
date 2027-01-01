@@ -17,7 +17,7 @@
 
 在桌面版 VS Code 的扩展面板搜索 `@id:zhengze.mathglide` 并安装。
 
-本页介绍 `main` 分支的 **2.15** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
+本页介绍 `main` 分支的 **2.16** 版。如果商店提供的版本较早，可以[从源码构建 VSIX](CONTRIBUTING.md#build-a-vsix)。
 
 ## 写出第一句话
 
@@ -34,6 +34,8 @@
 也可以边想边写。在公式里写 `x`，按 **Ctrl+/**，写 `y+1`，按 **Tab**，再接着写 `+z`，就得到 `\frac{x}{y+1}+z`。使用内置词库时，直接写 `x/y` 再按 **Tab** 也可以。**Alt+/** 输入字面斜线。关闭 `ultraSnips.autoFraction.enabled` 可恢复普通斜线。
 
 在独立公式的最后一项后按 **Tab** 可以越过下一行的 `$$`。在括号或 `\boxed{…}` 内，先按 **Tab** 离开当前括号。例如在 `\left(x\,\right)` 的 `x` 后按 **Tab**，光标会越过间距命令和右括号。Markdown 公式中输入 `x<[y]` 时，MathGlide 会移除编辑器自动配对的 `>`，已有的比较符号保持原样。
+
+希望直接进入公式，可以开启 `ultraSnips.autoMathEntry`。在正文词界输入 `mk` 或在空行输入 `dm`，等公式出现即可继续写。默认需按 **Tab**。刚离开公式时，按 **Shift+Tab** 可以从结束符后返回。
 
 ### 从物理量写到正文
 
@@ -81,6 +83,30 @@ $$
 `nabla` 只写算子，`grad` 带可替换的函数，`curl` 带叉乘和向量场。接在 `nabla` 或单字母粗体向量后时，`xx` 自动变成叉乘。单独写叉乘用 `xx` 后按 **Tab**。
 
 试着连写 `F=q(E+vxxB)`、`E=-nabla(V)` 或 `xdot+xddot`，中途都不用按 Tab。单字母后的 `xx` 等到右侧出现大写变量、希腊短写或左括号才展开。已有的 `tdot`、`qdot`、`odot` 和 `vdots` 等保留原义，需要明确指定点记号时用 `dt` 加 **Tab**。
+
+### 一行填一个参数
+
+在独立公式的空白行输入 `sum`。按 **Tab** 可以直接打开模板，也可以按 **Enter** 逐行填参。底栏会显示正在填哪一项。下面的空行表示省略上限，写完最后一行按 **Tab**。
+
+```latex
+sum
+i<j
+
+(\sigma_{j}-\sigma_{i})^{2}
+```
+
+得到 `\sum_{i<j} (\sigma_{j}-\sigma_{i})^{2}`。单行也可以写 `sum i<j {} (\sigma_{j}-\sigma_{i})^{2}`。求和或积分的上下限都可以留空。
+
+逐行写 `chain2` 时，依次填写起始式和两行右侧。每行内部可以保留 LaTeX 空格。
+
+```latex
+chain2
+ujd
+\frac{1}{2}\sum_{i} s_{i}e_{i}
+\frac{1}{4G}\sum_{i}(\sigma_{i}-\sigma_{m})^{2}
+```
+
+最后按 **Tab** 得到左侧为 `u_{d}` 的两行 `aligned`。按一次撤销可恢复逐行输入。也可以单独用一行写 `fr`，接下来的两行就是分子和分母。逐行填参适用于底栏标有“Enter 逐行”的内置模板，需开启紧凑输入。
 
 ### 嵌套时怎么走？
 
@@ -175,9 +201,9 @@ oint   S   Bvv**dvec   S
 
 ## 修改已有公式
 
-在 `$a+b=c$` 中选中 `a+b`，按 **Ctrl+R**，得到 `$\sqrt{a+b}=c$`。需要组合多步操作时，按 **Ctrl+J** 打开预览。按 **→** 扩大范围，**←** 退回，**空格** 继续组合，**Enter** 一次提交，**Esc** 取消。
+在 `$a+b=c$` 中选中 `a+b`，按 **Ctrl+R**，得到 `$\sqrt{a+b}=c$`。需要组合多步操作时，按 **Ctrl+Alt+J** 打开预览。按 **→** 扩大范围，**←** 退回，**空格** 继续组合，**Enter** 一次提交，**Esc** 取消。
 
-选中完整的数学表达式，打开 **Ctrl+J** 后直接按 **Shift+U** 下方标注、**Shift+O** 上方标注、**Shift+B** 加框或 **Shift+C** 划消（需要 `cancel` 宏包）。标注后直接写说明，按 **Tab** 退出。小写仍用于搜索。开启 `ultraSnips.selectionShortcuts` 后，选中即可直接使用这些键，省去 **Ctrl+J**。默认关闭，方便用大写变量替换选区。
+选中完整的数学表达式，打开 **Ctrl+Alt+J** 后直接按 **Shift+U** 下方标注、**Shift+O** 上方标注、**Shift+B** 加框或 **Shift+C** 划消（需要 `cancel` 宏包）。标注后直接写说明，按 **Tab** 退出。小写仍用于搜索。开启 `ultraSnips.selectionShortcuts` 后，选中即可直接使用这些键，省去 **Ctrl+Alt+J**。默认关闭，方便用大写变量替换选区。
 
 在预览中输入 `ubr`，按 **Enter**，选中的 `a+b` 变成 `\underbrace{a+b}_{}`，光标落在空标注里。输入 `n` 后按 **Tab** 即可继续。用 `obr` 在上方标注，`box` 加框，`can` 划消（LaTeX 需加载 `cancel` 宏包）。未选中时，这些操作作用于可识别的整条公式，不跨行列分隔符。用 `unbox` 或 `uncancel` 拆掉整式外层的框或划消。
 

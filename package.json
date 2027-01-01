@@ -7,7 +7,7 @@
     "theme": "dark"
   },
   "description": "Write LaTeX in Markdown, Quarto and LaTeX files with composable shortcuts, multilingual search and nested Tab navigation.",
-  "version": "2.15.0",
+  "version": "2.16.0",
   "publisher": "zhengze",
   "license": "MIT",
   "engines": {
@@ -443,11 +443,6 @@
         "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && config.ultraSnips.selectionShortcuts && editorHasSelection && ultraSnips.reforge.selectionActions && !inSnippetMode"
       },
       {
-        "key": "ctrl+j",
-        "command": "ultraSnips.reforge.choose",
-        "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && (!neovim.init || !neovim.ctrlKeysInsert.j)"
-      },
-      {
         "key": "ctrl+l",
         "command": "ultraSnips.reforge.advance",
         "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && (!neovim.init || !neovim.ctrlKeysInsert.l)"
@@ -497,7 +492,7 @@
       {
         "key": "ctrl+alt+j",
         "command": "ultraSnips.reforge.choose",
-        "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && neovim.init && neovim.mode == insert"
+        "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto)"
       },
       {
         "key": "ctrl+alt+l",
@@ -527,7 +522,7 @@
       {
         "key": "shift+tab",
         "command": "ultraSnips.reforge.backward",
-        "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && ultraSnips.reforge.math && ultraSnips.reforge.cellEnd && !editorHasSelection && !inSnippetMode && !editorTabMovesFocus && !inlineSuggestionVisible && !inlineEditIsVisible && !tabShouldAcceptInlineEdit && !tabShouldJumpToInlineEdit"
+        "when": "config.ultraSnips.enabled && ultraSnips.reforge.ready && editorTextFocus && !editorReadonly && !editorHasMultipleSelections && !suggestWidgetVisible && !renameInputVisible && !inComposition && (!neovim.init || neovim.mode == insert) && (editorLangId == markdown || editorLangId == latex || editorLangId == quarto) && ((ultraSnips.reforge.math && ultraSnips.reforge.cellEnd) || ultraSnips.reforge.returnable) && !editorHasSelection && !inSnippetMode && !editorTabMovesFocus && !inlineSuggestionVisible && !inlineEditIsVisible && !tabShouldAcceptInlineEdit && !tabShouldJumpToInlineEdit"
       },
       {
         "key": "enter",
@@ -934,6 +929,11 @@
           "scope": "resource",
           "description": "%ultraSnips.formatOnInsertLeaveHelp%",
           "deprecationMessage": "%ultraSnips.retired%"
+        },
+        "ultraSnips.autoMathEntry": {
+          "type": "boolean",
+          "default": false,
+          "description": "%ultraSnips.autoMathEntryHelp%"
         },
         "ultraSnips.autoSymbols": {
           "type": "boolean",

@@ -141,6 +141,24 @@ const {layoutAt}=require('../src/reforge/layout.cjs');
 const guideMap=guides(parsed);
 const displayMode=require('../out/core/context').scanContext('$$\n\n$$',3).mode;
 const expansion=before=>matchFirstSnippet(parsed,{before,mode:displayMode})?.replacement;
+const modules=require('../src/reforge/modules.cjs');
+const moduleTemplates=modules.compile(parsed);
+let lineModules=0;
+for(const [code,t] of moduleTemplates){
+    const hit=expansion(code);
+    strict.deepEqual(hit?.insert,t.insert,code);
+    const args=t.tabstops.slice(0,-1).map((_,i)=>'x_{'+i+'}');
+    const raw=[code,...args].join('\n'),text='$$\n'+raw+'\n$$';
+    const result=modules.plan(text,3+raw.length,'markdown',undefined,moduleTemplates);
+    strict.equal(result?.parts[0],modules.fill(hit,args),code);
+    for(let n=0;n<args.length;n++){
+        const head=[code,...args.slice(0,n),''].join('\n');
+        const label=modules.hint(head,(name,index)=>require('../src/reforge/status.cjs').guide(name,index,guideMap),moduleTemplates);
+        strict(label.includes('【')&&label.includes((n+1)+'/'+args.length),code+' '+n+' '+label);
+    }
+    lineModules++;
+}
+console.log('Linear line modules',lineModules);
 let guided=0,layouts=0;
 for(const entry of catalogItems){
     if(entry.redirect)continue;
@@ -156,6 +174,9 @@ for(let n=1;n<=9;n++){
     for(const code of codes){
         const hit=expansion(code);
         strict(hit&&shape(code),code);
+        const args=hit.tabstops.slice(0,-1).map((_,i)=>'x_{'+i+'}');
+        const values=modules.render([code,...args],(name,fields)=>modules.fill(expansion(name),fields));
+        strict.equal(values,modules.fill(hit,args),code);
         const text='$$\n'+hit.insert+'\n$$';
         const stops=hit.tabstops.slice(0,-1).map(s=>3+s.from);
         const layout=layoutAt(text,stops[0]);

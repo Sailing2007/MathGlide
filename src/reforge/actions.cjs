@@ -142,20 +142,20 @@ function inlineExit(c,at){
  if(c.kind==='inlineMath'&&b?.closed&&at===b.inner_end&&b.inner_start<at&&
     !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)return b.outer_end;
 }
+function reenter(text,at,lang){
+ const close=/(?:\$\$?|\\[)\]]|\\end\{equation\*?\})$/.exec(text.slice(Math.max(0,at-24),at))?.[0];
+ if(!close)return;
+ const end=at-close.length;
+ const c=scanContext(text,end,{language:lang==='latex'?'latex':'markdown'}),b=c.mathBounds;
+ if(!b?.closed||b.outer_end!==at||b.inner_end!==end||b.inner_start>=end)return;
+ if(inlineExit(c,end)===at)return end;
+ if(displayExit(c,end,text)===at)return b.inner_start+text.slice(b.inner_start,end).trimEnd().length;
+}
 function jump(s,key,cycle=false){
  const {text,active,anchor,lang,items,prev}=s;
  if(active!==anchor||text.length>250000)return;
  if(key==='backward'&&prev?.key==='l'&&prev.anchor<active)
   return move(key,'退回结构位置',prev.anchor);
- // A committed expansion changes the version and invalidates the old
- // movement history. Recover the inline boundary from the current source.
- if(key==='backward'&&active>0&&text[active-1]==='$'){
-  const c=scanContext(text,active-1,{language:lang==='latex'?'latex':'markdown'});
-  const b=c.mathBounds;
-  if(c.kind==='inlineMath'&&b?.closed&&b.outer_end===active&&b.inner_start<b.inner_end&&
-     !c.comment&&!c.inlineCode&&!c.codeBlock&&!c.mode.textEnv&&!c.mode.snippetlessEnv)
-   return move(key,'回到行内公式',b.inner_end);
- }
  if(key==='l'&&!cycle){
   const c=scanContext(text,active,{language:lang==='latex'?'latex':'markdown'});
   const b=c.mathBounds;
@@ -225,6 +225,12 @@ function jump(s,key,cycle=false){
    }
   }
  }
+ // A committed expansion changes the version and invalidates the old
+ // movement history. Recover the inline boundary from the current source.
+ if(key==='backward'){
+  const end=reenter(text,active,lang);
+  if(end!==undefined)return move(key,'回到公式',end);
+ }
  const t=scope(text,active,lang)?.tree;
  if(!t)return;
  if(key==='backward'){
@@ -262,4 +268,4 @@ function validate(text,a,b,lang,item){
  const after=scope(text.slice(0,from)+insert+text.slice(to),item.b,lang)?.tree;
  return !!after&&after.from===before.from&&after.to===before.to+insert.length-(to-from);
 }
-module.exports={displayExit,inlineExit,resumeField,scope,preview,choices,validate,jump,holes,marker};
+module.exports={reenter,displayExit,inlineExit,resumeField,scope,preview,choices,validate,jump,holes,marker};

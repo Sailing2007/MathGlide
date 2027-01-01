@@ -1,7 +1,7 @@
 const v=require('vscode'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const tmp=process.env.LAB_DIR,mode=process.env.LAB_MODE;
 const firstTab=mode==='first-tab'||mode==='first-tab-vim';
-const vim=['vim','combined','natural-vim','derive-vim','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
+const vim=['vim','combined','modules-vim','natural-vim','derive-vim','chain-vim','wrappers-vim','first-tab-vim','aligned-vim','layouts-vim'].includes(mode);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const cmd=v.commands.executeCommand;
 async function connect(){
@@ -144,6 +144,63 @@ exports.run=async()=>{
    rows.push({name,pace,focused,cost,expected:compact(expected),actual:compact(actual),...(actual===expected?{}:{events,language:doc.languageId,focusedAtEnd:v.window.state.focused}),ok:expected===actual&&e.selections.length===1});
    await cmd('workbench.action.revertAndCloseActiveEditor');
   }
+  if(mode==='modules'||mode==='modules-vim'){
+   const display=x=>'$$\n'+x+'\n$$';
+   const aligned=(lhs,a,b)=>display('\\begin{aligned}\n'+lhs+' &= '+a+' \\\\\n&= '+b+'\n\\end{aligned}');
+   const body='(\\sigma_{j}-\\sigma_{i})^{2}',sum='\\sum_{i<j} '+body;
+   const first='\\frac{1}{2}\\sum_{i}s_{i}e_{i}',second='\\frac{1}{4G}\\sum_{i}(\\sigma_{i}-\\sigma_{m})^{2}';
+   const chain=aligned('u_{d}',first,second).replace('aligned}\n$$','aligned}|\n$$$$');
+   const block=display('|');
+   const line=['Enter'];
+   for(const pace of [30,75]){
+    await trial('paren-'+pace,'$|$',[...'(;s+;m)'],'$(\\sigma +\\mu )|$',pace);
+    await trial('reopen-'+pace,'$\\sum_{i} (|)$',[...';s',220,'Tab','+','Q'],'$\\sum_{i} (\\sigma )+Q|$',pace);
+    await trial('reenter-'+pace,'若 $n|$',['Tab','shift:Tab','+','x','Tab',{text:'成立'}],'若 $n+x$ 成立|',pace);
+    await trial('script-'+pace,aligned('|','a','b'),[...'ujd','Tab'],aligned('u_{d}|','a','b'),pace);
+    await trial('live-'+pace,block,[...'chain2','Tab',...'ujd','Tab','a','Tab','b','Tab'],aligned('u_{d}','a','b').replace('aligned}\n$$','aligned}|\n$$$$'),pace);
+   }
+   await trial('limits',block,[...'sum i {}',{hint:'求和项'},' ','x','Tab'],display('\\sum_{i} x|'));
+   await trial('limit-k',block,[...'sum','Enter','k','Enter','Enter',...'ajk','Tab'],display('\\sum_{k} a_{k}|'));
+   await trial('limit-k-cell',aligned('X','|','b'),[...'sum k {} ajk','Tab'],aligned('X','\\sum_{k} a_{k}|','b'));
+   await trial('limit-after-equals','$X=|$',[...'sum i {} x','Tab'],'$X=\\sum_{i} x|$');
+   await trial('limit-cell',aligned('X','|','b'),[...'sum i {} x','Tab'],aligned('X','\\sum_{i} x|','b'));
+   await trial('limit-tex',block,[{text:'sum i<j {} '+body},'Tab'],display(sum+'|'));
+   await trial('sum-lines',block,[...'sum',...line,{hint:'下限'},...'i<j',...line,{hint:'上限'},...line,{hint:'求和项'},{text:body},'Tab'],display(sum+'|'));
+   await trial('sum-typed',block,[...'sum i<j {} (;s',220,...'_{j}-;s_{i})^{2}','Tab'],display(sum+'|'));
+   await trial('nested-lines',block,[...'sum','Enter','i','Enter','Enter',...'fr','Enter','x','Enter',{hint:'分母'},'y','Tab'],display('\\sum_{i} \\frac{x}{y}|'));
+   await trial('chain-space',block,[{text:'chain2 u_{d} '+first+' '+second},'Tab'],chain);
+   const spaced=first.replace('}s','} s');
+   await trial('chain-gaps',block,[{text:'chain2 u_{d} '+spaced+' '+second},'Tab'],chain.replace(first,spaced));
+   await trial('chain-lines',block,[...'chain2','Enter',{hint:'起始式'},...'ujd','Enter',{hint:'第 1 行右侧'},{text:first},'Enter',{hint:'第 2 行右侧'},{text:second},'Tab'],chain);
+   await trial('chain-undo',block,[{text:'chain2\nujd\n'+first+'\n'+second},'Tab',240,'cmd:z'],display('chain2\nujd\n'+first+'\n'+second+'|'));
+   await trial('integral-lines',block,[...'iint',{hint:'Enter 逐行'},'Enter',{hint:'区域'},'S','Enter',{hint:'被积'},...'x+y','Enter',{hint:'微分量'},'A','Tab'],display('\\iint_{S} x+y\\mathrm{d}A|'));
+   await trial('matrix-lines',block,[...'mat2','Enter','a','Enter','b','Enter',{hint:'第 2 行 第 1 列'},'c','Enter','d','Tab'],display('\\begin{bmatrix}\na & b \\\\\nc & d\n\\end{bmatrix}|'));
+   await trial('omit-lower',block,[...'sum','Enter','Enter','n','Enter','x','Tab'],display('\\sum^{n} x|'));
+   await trial('nested-chain',block,[...'chain2','Enter',...'ujd','Enter',...'sum','Enter','i','Enter','Enter',{hint:'求和项'},'x','Enter',{hint:'第 2 行右侧'},'y','Tab'],aligned('u_{d}','\\sum_{i} x','y').replace('aligned}\n$$','aligned}|\n$$$$'));
+   await trial('paren-fraction','$\\frac{(|)}{a}$',[...';s',190,'Tab','+','x'],'$\\frac{(\\sigma )}{a+x|}$');
+   await trial('paren-aligned',aligned('F','(|)','b'),[...';s',230,'Tab','+','x'],aligned('F','(\\sigma )+x|','b'));
+   await trial('paren-resume','$sum i {} (|)$',[...';s'],'$sum i {} (\\sigma{}|)$');
+   await trial('paren-return','$sum i {} (|)$',[...';s',220,'ArrowRight','Tab'],'$\\sum_{i} (\\sigma)|$');
+   await trial('paren-return-fr','$fr (|) y$',[...';s',220,'ArrowRight','ArrowRight','ArrowRight','Tab'],'$\\frac{(\\sigma)}{y}|$');
+   await trial('paren-undo','$a+(|)$',[...';s',270,'cmd:z'],'$a+(;s|)$');
+   await trial('paren-text','$\\text{(|)}$',[...';s'],'$\\text{(;s|)}$');
+   await trial('lines-latex',block,[...'sum','Enter','i','Enter','Enter','x','Tab'],display('\\sum_{i} x|'),50,'tex');
+   await trial('lines-quarto',block,[...'sum','Enter','i','Enter','Enter','x','Tab'],display('\\sum_{i} x|'),50,'qmd');
+   await trial('back-display',display('x')+'|',[{hint:'Shift+Tab 返回公式'},'shift:Tab','+','y'],display('x+y|'));
+   await trial('back-latex','\\(x\\)|',['shift:Tab','+','y'],'\\(x+y|\\)',55,'tex');
+   await trial('default-mk','若|',[...'mk',{hint:'Tab 行内公式'}],'若mk|');
+   await v.workspace.getConfiguration('ultraSnips').update('autoMathEntry',true,v.ConfigurationTarget.Global);
+   await wait(260);
+   await trial('entry','若|',[...'mk',220,...'x','Tab',{text:'可知'}],'若 $x$ 可知|');
+   await trial('display-entry','|',[...'dm',220,...'x+y'],'$$\nx+y|\n$$');
+   await trial('full-energy','|',[...'dm',220,...'chain2','Enter',...'ujd','Enter',{text:first},'Enter',{text:second},'Tab',200,'Tab'],chain.replace('}|','}')+'|');
+   await trial('undo-entry','|',[...'mk',240,'cmd:z'],'mk|');
+   await trial('word','|',[...'bookmark mkd dm'],'bookmark mkd dm|');
+   await trial('paste','|',[{text:'mk'}],'mk|');
+   await trial('code','\x60|\x60',[...'mk'],'\x60mk|\x60');
+   await trial('in-math','$|$',[...'mk'],'$mk|$');
+   fs.writeFileSync(path.join(tmp,'result.json'),JSON.stringify({mode,version:v.version,extensions,rows}));return;
+  }
   if(mode==='natural'||mode==='natural-vim'){
    const group=Array(3).fill('shift:ArrowLeft');
    const work=x=>'$$\n\\begin{aligned}\nP_1 &= \\frac{U^{2}}{R_{1}} \\\\\nP_2 &= '+x+'\n\\end{aligned}\n$$';
@@ -164,8 +221,8 @@ exports.run=async()=>{
    await trial('word','$|$',[...'exxon+maxxB+xx+xxx'],'$exxon+maxxB+xx+xxx|$');
    await trial('suggest',work('|'),[{hint:'.ud(分母)'},...'.u',{hint:'.un(分子)'},...'d(R2)+Q'],work('\\frac{U^{2}}{R_{2}}+Q|'));
    await trial('default','$a+b|$',[...group,'B'],'$B|$');
-   await trial('menu','$a+b|=c$',[...group,{hint:'U 下方标注'},'ctrl:j',250,'U',200,'k','Tab','+','z'],'$\\underbrace{a+b}_{k}+z|=c$');
-   await trial('escape','$a+b|=c$',[...group,'ctrl:j',250,'Escape',200,'B'],'$B|=c$');
+   await trial('menu','$a+b|=c$',[...group,{hint:'U 下方标注'},'ctrl:alt:j',250,'U',200,'k','Tab','+','z'],'$\\underbrace{a+b}_{k}+z|=c$');
+   await trial('escape','$a+b|=c$',[...group,'ctrl:alt:j',250,'Escape',200,'B'],'$B|=c$');
    await v.workspace.getConfiguration('ultraSnips').update('selectionShortcuts',true,v.ConfigurationTarget.Global);
    await wait(240);
    await trial('box','$a+b|=c$',[...group,'B',180,'+','z'],'$\\boxed{a+b}+z|=c$');
@@ -294,7 +351,7 @@ exports.run=async()=>{
    return;
   }
   if(mode==='wrappers'||mode==='wrappers-vim'){
-   const menu=(word,accept='Enter')=>['ctrl:j',240,...word,100,accept,180];
+   const menu=(word,accept='Enter')=>['ctrl:alt:j',240,...word,100,accept,180];
    const group=Array(3).fill('shift:ArrowLeft');
    const set=async(key,value)=>{
     await v.workspace.getConfiguration('ultraSnips.bracketEnlargement').update(key,value,v.ConfigurationTarget.Global);
@@ -954,7 +1011,7 @@ exports.run=async()=>{
   await trial('root','$a+b|$',['ctrl:r','ArrowRight','.'],'$\\sqrt{a+b}$.|');
   await trial('convert','$\\frac{a}{b}|$',['ctrl:.','ArrowRight','.'],'$\\binom{a}{b}$.|');
   await trial('nested','Hi |',['ctrl:m','ctrl:/','a','Tab','ctrl:r','b','ctrl:l','ArrowRight','.'],'Hi $\\frac{a}{\\sqrt{b}}$.|');
-  await trial('menu','$a+b|$',['ctrl:j',300,'Escape'],'$a+b|$');
+  await trial('menu','$a+b|$',['ctrl:alt:j',300,'Escape'],'$a+b|$');
   await trial('plain slash','x|',['/','b'],'x/b|');
   await trial('literal','`$a|$`',['/','b'],'`$a/b|$`');
   await trial('latex','$|$',[...'fr a b','Tab','ArrowRight','.'],'$\\frac{a}{b}$.|',45,'tex');
@@ -964,8 +1021,8 @@ exports.run=async()=>{
   await trial('text fast','x|',['/','b'],'x/b|');
   await trial('exit fast','$a|$',['ctrl:shift:/',150,'/','b'],'$a/b|$');
   await trial('ime','题|',['ctrl:m','x','ArrowRight','.'],'题数 $x$.|');
-  await trial('cancelled','$\\sqrt{a+b}|$',['ctrl:j',260,'ArrowDown',100,'Escape'],'$\\sqrt{a+b}|$');
-  await trial('menu-change','$\\sqrt{a+b}|$',['ctrl:j',270,'ArrowDown','ArrowDown',120,'Enter'],'$a+b|$');
+  await trial('cancelled','$\\sqrt{a+b}|$',['ctrl:alt:j',260,'ArrowDown',100,'Escape'],'$\\sqrt{a+b}|$');
+  await trial('menu-change','$\\sqrt{a+b}|$',['ctrl:alt:j',270,'ArrowDown','ArrowDown',120,'Enter'],'$a+b|$');
   await trial('undo','$\\sqrt{a+b}|$',['ctrl:.',160,'cmd:z'],'$\\sqrt{a+b}|$');
   await trial('brackets','$\\left(x+y\\right)|$',['Backspace',']'],'$\\left(x+y\\right]|$');
   if(mode==='daily'||mode==='combined'){

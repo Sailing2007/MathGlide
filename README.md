@@ -17,7 +17,7 @@ Keep typing at the end of the sum. You can also reopen the file, select a term a
 
 Search for `@id:zhengze.mathglide` in the Extensions view of desktop VS Code.
 
-This guide covers **2.15** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
+This guide covers **2.16** on `main`. If the Marketplace offers an earlier version, [build a VSIX from source](https://github.com/Sailing2007/MathGlide/blob/main/CONTRIBUTING.md#build-a-vsix).
 
 ## Write your first equation
 
@@ -34,6 +34,8 @@ Let $\frac{x_{i}^{2}}{\sqrt{y_{j}}}+z$.
 Prefer to build a fraction as you go? Type `x`, press **Ctrl+/**, type `y+1` and press **Tab**. Continue with `+z` to get `\frac{x}{y+1}+z`. With the built-in snippets, `x/y` followed by **Tab** also works. Use **Alt+/** for a literal slash or disable `ultraSnips.autoFraction.enabled`.
 
 Press **Tab** after the last term of display math to move past the closing `$$`, even on the next line. Inside brackets or `\boxed{…}`, press **Tab** to leave the current pair first. For example, pressing **Tab** just after `x` in `\left(x\,\right)` skips the spacing command and the closing delimiter. In Markdown math, typing `x<[y]` removes the editor’s automatic `>` and keeps existing comparisons intact.
+
+Enable `ultraSnips.autoMathEntry` to enter math automatically. Type `mk` at a text boundary or `dm` on an empty line and wait for the delimiters to appear. By default both require **Tab**. Press **Shift+Tab** just after the closing delimiter to return to the formula.
 
 ### From a fraction back to prose
 
@@ -81,6 +83,30 @@ $$
 Use `nabla` for the operator alone, `grad` for a gradient with an editable function, or `curl` for a curl with a vector field. For a cross product, `xx` expands automatically after `nabla` or a single bold vector. On its own, use `xx` and **Tab**.
 
 Type `F=q(E+vxxB)`, `E=-nabla(V)` or `xdot+xddot` without Tab. After a single letter, `xx` waits for an uppercase variable, Greek shortcut or opening parenthesis. Existing triggers such as `tdot`, `qdot`, `odot` and `vdots` keep their meanings. Use `dt` and **Tab** for an explicit dot accent.
+
+### One argument per line
+
+On an empty line in display math, type `sum`. Press **Tab** to open the snippet or **Enter** to fill arguments on separate lines. Follow the active argument in the status bar. The blank line below omits the upper limit. Press **Tab** after the last line.
+
+```latex
+sum
+i<j
+
+(\sigma_{j}-\sigma_{i})^{2}
+```
+
+This produces `\sum_{i<j} (\sigma_{j}-\sigma_{i})^{2}`. The single-line equivalent is `sum i<j {} (\sigma_{j}-\sigma_{i})^{2}`. Either limit of a sum or integral may be empty.
+
+For `chain2`, enter the initial expression followed by the two right-hand sides. Spaces inside each line are preserved.
+
+```latex
+chain2
+ujd
+\frac{1}{2}\sum_{i} s_{i}e_{i}
+\frac{1}{4G}\sum_{i}(\sigma_{i}-\sigma_{m})^{2}
+```
+
+Press **Tab** to create two aligned rows starting with `u_{d}`. Undo once to recover the original lines. A nested `fr` on its own line takes the next two lines as numerator and denominator. With compact input enabled, supported built-ins show an **Enter** hint in the status bar.
 
 ### Writing nested expressions
 
@@ -175,9 +201,9 @@ After reopening a file or pressing Esc to end a snippet, you can keep filling th
 
 ## Edit an existing formula
 
-Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a larger edit, press **Ctrl+J**. Use **Right** to widen the range, **Left** to step back and **Space** to combine actions. **Enter** applies the preview. **Esc** cancels it.
+Select `a+b` in `$a+b=c$` and press **Ctrl+R** to get `$\sqrt{a+b}=c$`. For a larger edit, press **Ctrl+Alt+J**. Use **Right** to widen the range, **Left** to step back and **Space** to combine actions. **Enter** applies the preview. **Esc** cancels it.
 
-Select a complete math expression and press **Ctrl+J**, then **Shift+U** for an underbrace, **Shift+O** for an overbrace, **Shift+B** for a box or **Shift+C** for cancellation (requires the `cancel` package). Type a brace label and press **Tab** to continue. Lowercase letters still search. Enable `ultraSnips.selectionShortcuts` to skip **Ctrl+J**. It defaults to off so uppercase variables can replace selections.
+Select a complete math expression and press **Ctrl+Alt+J**, then **Shift+U** for an underbrace, **Shift+O** for an overbrace, **Shift+B** for a box or **Shift+C** for cancellation (requires the `cancel` package). Type a brace label and press **Tab** to continue. Lowercase letters still search. Enable `ultraSnips.selectionShortcuts` to skip **Ctrl+Alt+J**. It defaults to off so uppercase variables can replace selections.
 
 Type `ubr` in the preview and press **Enter**. The selection becomes `\underbrace{a+b}_{}` with the cursor in the empty label. Type `n`, then **Tab** to continue. Use `obr` for an overbrace, `box` for a box or `can` for a cancellation mark (requires the `cancel` package in LaTeX). With no selection these actions wrap the whole recognized equation, stopping at row or column boundaries. Use `unbox` or `uncancel` to remove an outer box or cancellation mark from the equation.
 

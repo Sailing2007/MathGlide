@@ -1,5 +1,5 @@
 const v=require('vscode'),{stage,confirmChild}=require('./transaction.cjs');
-const {displayExit,inlineExit,resumeField}=require('./actions.cjs');
+const {reenter,displayExit,inlineExit,resumeField}=require('./actions.cjs');
 const {layoutAt}=require('./layout.cjs');
 const {scanContext,clear:clearScan}=require('./context.cjs');
 exports.activate=ctx=>{
@@ -21,11 +21,11 @@ exports.activate=ctx=>{
   if(fast!==next){fast=next;void v.commands.executeCommand("setContext","ultraSnips.reforge.fast",fast);}
  }
  let enabled=false,prose=false,trigger=false,nested=false,cellEnd=false,gridEnd=false,cache,tabScope=false;
- let visual=false,guideTimer,contentTimer;
+ let outside=false,visual=false,guideTimer,contentTimer;
  function scope(){
   clearTimeout(contentTimer);
   const e=v.window.activeTextEditor;
-  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,grid=false,help='',bounds,spacingText,edge=false;
+  let gaps=false,next=false,canInsert=false,canExpand=false,canNest=false,atEnd=false,grid=false,help='',bounds,spacingText,edge=false,returnable=false;
   if(cache?.editor!==e){status.clear();clearScan();syncSlash(e);}
   if(cache&&e&&cache.editor===e&&cache.version===e.document.version&&cache.lang===e.document.languageId&&
      e.selections.length===1&&cache.sel?.isEqual(e.selection))return;
@@ -50,12 +50,18 @@ exports.activate=ctx=>{
      // returns from the extension host. Keep only Tab armed across the
      // closing delimiter and the initial selection of a formula line.
      if(canInsert&&state.closing){
+      returnable=reenter(text,at,d.languageId)!==undefined;
       const before=text[at-1]==='$'?at-1:text.slice(at-2,at)==='\\)'?at-2:-1;
       edge=before>=0&&inlineExit(scanContext(text,before,{language:d.languageId==='latex'?'latex':'markdown'}),before)===at||
        (p.character===0&&/\$|\\[([]/.test(d.lineAt(p.line).text.slice(0,256)));
      }
      canExpand=canInsert&&config.snippets.enabled&&(proseTrigger(text,at,state.line)||
       text[at-1]==='$'&&text[at]==='$'&&text[at-2]!=='$'&&text[at+1]!=='$');
+     if(config.parameterHints!=='off'&&!state.custom){
+      if(returnable)help='Shift+Tab 返回公式';
+      else if(canExpand&&!state.autoEntry&&/(?:mk|dm)$/.test(text.slice(at-2,at)))
+       help=text[at-1]==='k'?'mk · Tab 行内公式':'dm · Tab 独立公式';
+     }
      if(next&&config.snippets.enabled&&!state.custom){
       // Prime before the final key so a fast iint + Tab cannot skip the
       // template while VS Code is still updating the keybinding context.
@@ -88,9 +94,13 @@ exports.activate=ctx=>{
     const field=state.fieldHint(text,Math.min(a,b),Math.max(a,b));
     const legend=field?'':api.selectionGuide(text,a,b,d.languageId);
     direct=keys&&!!legend;
-    const menuKey=v.extensions.getExtension('asvetliakov.vscode-neovim')?.isActive?'Ctrl+Alt+J':'Ctrl+J';
+    const menuKey='Ctrl+Alt+J';
     if(hints)help=field||(legend?(direct?'选区 · ':menuKey+' → ')+legend:'');
    }
+  }
+  if(outside!==returnable){
+   outside=returnable;
+   void v.commands.executeCommand('setContext','ultraSnips.reforge.returnable',outside);
   }
   if(visual!==direct){
    visual=direct;
@@ -240,10 +250,15 @@ exports.activate=ctx=>{
    if(op==='slash'&&(state.custom||!state.config.snippets.enabled))return typeSlash();
    const nestedTab=op==='tab'&&args?.nested;
    const fallback=()=>v.commands.executeCommand(nestedTab?'jumpToNextSnippetPlaceholder':'tab');
+   let scriptEnd;
    if(nestedTab){
     if(!editor.selection.isEmpty||!state.nested)return fallback();
     const text=editor.document.getText(),at=editor.document.offsetAt(editor.selection.active);
     const code=state.nested(text,at);
+    if(code==='script'){
+     const p=require('./notation.cjs').plan(text,at,editor.document.languageId);
+     if(p&&!p.parts.includes(null))scriptEnd=p.from+p.parts.join('').length;
+    }
     // Recheck the live source. The context key can lag behind the
     // last keystroke or an idle expansion.
     if(code==='call'&&text[at]==='}'){
@@ -342,6 +357,8 @@ exports.activate=ctx=>{
     return fallback();
    }
    const result=!commit?'unsupported':op==='fr'||op==='slash'?await fraction.run(op,commit,wrapper):await commit();
+   if(result==='applied'&&scriptEnd!==undefined&&valid()&&editor===v.window.activeTextEditor&&
+      editor.selections.length===1&&editor.selection.isEmpty&&editor.document.offsetAt(editor.selection.active)===scriptEnd)return fallback();
    if(result==='refused'&&(fraction.offered||id!==request)){
     return false;
    }

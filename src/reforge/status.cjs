@@ -29,7 +29,9 @@ function shape(name,index=0){
  if(['mat','pmat','det'].includes(kind))
   return name+'  '+rows+' × '+cols+'  【第 '+(1+Math.floor(index/cols))+' 行 第 '+(1+index%cols)+' 列】';
  const roles={align:'左侧 右侧',chain:'起始式 逐行填右侧',cases:'表达式 条件',af:'手动对齐',gather:'居中公式'};
- const row=kind==='cases'?1+Math.floor(index/2):1;
+ if(kind==='chain'&&index>0)return name+'  '+rows+' 行  【第 '+index+' 行右侧】';
+ if(kind==='gather'||kind==='af')return name+'  '+rows+' 行  【第 '+(index+1)+' 行】';
+ const row=1+Math.floor(index/2);
  return name+'  '+rows+' 行  第 '+row+' 行  '+roles[kind].split(' ').map((s,i)=>i===index%2?'【'+s+'】':s).join(' ');
 }
 function guide(name,index,map=parameterLabels){
@@ -42,6 +44,8 @@ function guide(name,index,map=parameterLabels){
 function shorthand(head,frame,map=parameterLabels){
  head=head.split(/[\n&]/).at(-1);
  if(head.length>512)return '';
+ const limit=/(?:^|[=(\s])(sum|int) \S+ \{\}(?: |$)/.exec(head);
+ if(limit)return guide(limit[1],2)+' · 上限已省略';
  const code=/(?<![a-zA-Z0-9_\\])([a-zA-Z][a-zA-Z0-9]*)$/.exec(head)?.[1];
  if(code&&!forms.has(code)){
   const direct=guide(code,0,map);
@@ -51,7 +55,7 @@ function shorthand(head,frame,map=parameterLabels){
   const current=frame(head);
   if(current&&!forms.has(current.code))return guide(current.code,current.index);
  }
- const raw=require('./greek.cjs').normalize(head).split(/[{}\n&]/).at(-1).trimStart();
+ const raw=require('./greek.cjs').normalize(head).replace(/\{\}/g,'?').split(/[{}\n&]/).at(-1).trimStart();
  const first=/(?:^|[+=(,\-]) *(fr|rt|sum|int|pm)(?= |$)/.exec(raw);
  if(!first)return '';
  const words=raw.slice(first.index+first[0].length-first[1].length).split(' ');
@@ -75,6 +79,10 @@ function shorthand(head,frame,map=parameterLabels){
 function hint(text,at,b,state={},layout){
  if(!b||!b.closed||b.inner_start>at||b.inner_end<at||b.inner_end-b.inner_start>8192)return '';
  const source=text.slice(b.inner_start,b.inner_end),p=at-b.inner_start;
+ if(state.modulePlan&&b.mode==='blockMath'&&!layout){
+  const step=require('./modules.cjs').hint(source.slice(0,p),(code,i)=>guide(code,i,state.guides),state.modules);
+  if(step)return step;
+ }
  if(state.auto&&source.includes('(')){
   const start=layout?.cell?layout.cell.lo-b.inner_start:0;
   const left=Math.max(start,p-1024);
